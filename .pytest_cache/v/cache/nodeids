@@ -1,0 +1,18 @@
+[
+  "ai-service/tests/test_api.py::test_api_document_ingest_and_list",
+  "ai-service/tests/test_api.py::test_api_health_endpoint",
+  "ai-service/tests/test_api.py::test_api_rag_generate_interview",
+  "ai-service/tests/test_api.py::test_api_rag_search",
+  "ai-service/tests/test_chunking.py::test_chunking_clean_whitespace",
+  "ai-service/tests/test_chunking.py::test_chunking_small_document",
+  "ai-service/tests/test_chunking.py::test_chunking_with_overlap",
+  "ai-service/tests/test_embeddings.py::test_embedding_batch",
+  "ai-service/tests/test_embeddings.py::test_embedding_dimensions",
+  "ai-service/tests/test_embeddings.py::test_empty_string_embedding",
+  "ai-service/tests/test_prompts.py::test_rag_prompt_construction",
+  "ai-service/tests/test_retrieval.py::test_pipeline_default_knowledge_seeded",
+  "ai-service/tests/test_retrieval.py::test_pipeline_generate_rag_interview",
+  "ai-service/tests/test_retrieval.py::test_pipeline_semantic_search",
+  "ai-service/tests/test_vector_store.py::test_vector_store_add_and_search",
+  "ai-service/tests/test_vector_store.py::test_vector_store_deletion"
+]

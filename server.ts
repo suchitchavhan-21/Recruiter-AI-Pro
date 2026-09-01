@@ -5,10 +5,18 @@ import { createServer as createViteServer } from "vite";
 import { createExpressApp } from "./src/server/app";
 import { ENV } from "./src/server/config/env";
 import { runDatabaseSeed } from "./src/server/db/seed";
+import { startPythonAIService } from "./src/server/services/pythonService";
 
 const PORT = ENV.PORT || 3000;
 
 async function startServer() {
+  // Start the Python FastAPI RAG microservice in the background
+  try {
+    startPythonAIService();
+  } catch (pyErr) {
+    console.warn("[INIT] Python AI Service start note:", pyErr);
+  }
+
   // Initialize default database seeding if empty
   try {
     await runDatabaseSeed({ force: false });

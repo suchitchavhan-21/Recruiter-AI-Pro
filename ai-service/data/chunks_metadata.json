@@ -1,0 +1,122 @@
+[
+  {
+    "chunk_id": "1f82e6ef-449a-4e3e-85ba-6da84d66493a_c0",
+    "document_id": "1f82e6ef-449a-4e3e-85ba-6da84d66493a",
+    "document_title": "System Design & Distributed Scalability Guidelines",
+    "chunk_index": 0,
+    "total_chunks": 2,
+    "text": "Distributed Systems & High-Throughput System Design:\nKey topics include rate limiting with Redis token bucket algorithms, distributed cache invalidation strategies, database sharding versus read replicas, CAP theorem tradeoffs, p99 latency optimization, idempotent message queues (Kafka, RabbitMQ), and microservice fault tolerance with circuit breakers.",
+    "metadata": {
+      "role": "Backend / Staff Engineer",
+      "technology": "System Design, Redis, Kafka",
+      "source_type": "official_curriculum",
+      "created_at": "2026-09-01T20:12:28Z"
+    }
+  },
+  {
+    "chunk_id": "1f82e6ef-449a-4e3e-85ba-6da84d66493a_c1",
+    "document_id": "1f82e6ef-449a-4e3e-85ba-6da84d66493a",
+    "document_title": "System Design & Distributed Scalability Guidelines",
+    "chunk_index": 1,
+    "total_chunks": 2,
+    "text": "Distributed Systems & High-Throughput System Design:\nKey topics include rate limiting with Redis token bucket algorithms, distributed cache invalidation strategies, database sharding versus read replicas, CAP theorem tradeoffs, p99 latency optimization, idempotent message queues (Kafka, RabbitMQ), and microservice fault tolerance with circuit breakers.\n\nWhen evaluating staff and senior candidates, probe on single points of failure (SPOF), backpressure handling, and graceful degradation during network partitions.",
+    "metadata": {
+      "role": "Backend / Staff Engineer",
+      "technology": "System Design, Redis, Kafka",
+      "source_type": "official_curriculum",
+      "created_at": "2026-09-01T20:12:28Z"
+    }
+  },
+  {
+    "chunk_id": "d18826bc-b7b2-497e-854c-67f912b8735d_c0",
+    "document_id": "d18826bc-b7b2-497e-854c-67f912b8735d",
+    "document_title": "Modern Frontend & React Performance Benchmarks",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "Frontend Architecture & Web Vitals:\nKey evaluation areas include React Server Components (RSC), Next.js App Router hydration, Core Web Vitals (LCP, FID/INP, CLS), client-side memoization pitfalls (useMemo/useCallback abuse), state management (Zustand, Redux Toolkit), virtualized lists for high-density rendering, and accessible ARIA keyboard navigation. Candidates should articulate browser rendering pipeline stages (Recalculate Style, Layout, Paint, Composite).",
+    "metadata": {
+      "role": "Frontend / Full Stack Engineer",
+      "technology": "React, TypeScript, Next.js",
+      "source_type": "official_curriculum",
+      "created_at": "2026-09-01T20:12:28Z"
+    }
+  },
+  {
+    "chunk_id": "13df5cbf-037f-44b3-9d1c-02112341d5a1_c0",
+    "document_id": "13df5cbf-037f-44b3-9d1c-02112341d5a1",
+    "document_title": "AI/ML & RAG Architecture Interview Guide",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "AI Engineering, RAG & LLM Application Patterns:\nCritical interview topics include semantic chunking strategies (fixed-size vs sentence-boundary), vector database selection (FAISS, Chroma, Pinecone), embedding model dimensionality, cosine similarity vs inner product, hybrid search (BM25 lexical + vector dense), reranking (Cross-Encoders), hallucination mitigation, structured JSON schema enforcement, prompt engineering, and LLM evaluation metrics (faithfulness, answer relevance).",
+    "metadata": {
+      "role": "AI / ML / RAG Engineer",
+      "technology": "Python, RAG, FAISS, Gemini, LLMs",
+      "source_type": "official_curriculum",
+      "created_at": "2026-09-01T20:12:28Z"
+    }
+  },
+  {
+    "chunk_id": "8e770b9b-851c-4a12-a813-20fdf43bcd7a_c0",
+    "document_id": "8e770b9b-851c-4a12-a813-20fdf43bcd7a",
+    "document_title": "API Engineering Standard",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "RESTful API endpoints must use HTTP status codes, structured error payloads, and idempotent PUT/DELETE operations.",
+    "metadata": {
+      "role": "Backend Engineer",
+      "technology": "REST, OpenAPI",
+      "source_type": "interview_guide",
+      "difficulty": "all",
+      "tags": [],
+      "created_at": "2026-09-01T20:13:35Z"
+    }
+  },
+  {
+    "chunk_id": "de4ce674-98b8-4aa3-a352-b1c2575b3388_c0",
+    "document_id": "de4ce674-98b8-4aa3-a352-b1c2575b3388",
+    "document_title": "API Engineering Standard",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "RESTful API endpoints must use HTTP status codes, structured error payloads, and idempotent PUT/DELETE operations.",
+    "metadata": {
+      "role": "Backend Engineer",
+      "technology": "REST, OpenAPI",
+      "source_type": "interview_guide",
+      "difficulty": "all",
+      "tags": [],
+      "created_at": "2026-09-01T20:14:41Z"
+    }
+  },
+  {
+    "chunk_id": "e42bb74a-7372-4eca-be2a-53e292e647cf_c0",
+    "document_id": "e42bb74a-7372-4eca-be2a-53e292e647cf",
+    "document_title": "API Engineering Standard",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "RESTful API endpoints must use HTTP status codes, structured error payloads, and idempotent PUT/DELETE operations.",
+    "metadata": {
+      "role": "Backend Engineer",
+      "technology": "REST, OpenAPI",
+      "source_type": "interview_guide",
+      "difficulty": "all",
+      "tags": [],
+      "created_at": "2026-09-01T20:15:19Z"
+    }
+  },
+  {
+    "chunk_id": "d064b54c-1f6b-410f-a823-949fe4c82e67_c0",
+    "document_id": "d064b54c-1f6b-410f-a823-949fe4c82e67",
+    "document_title": "API Engineering Standard",
+    "chunk_index": 0,
+    "total_chunks": 1,
+    "text": "RESTful API endpoints must use HTTP status codes, structured error payloads, and idempotent PUT/DELETE operations.",
+    "metadata": {
+      "role": "Backend Engineer",
+      "technology": "REST, OpenAPI",
+      "source_type": "interview_guide",
+      "difficulty": "all",
+      "tags": [],
+      "created_at": "2026-09-01T20:18:58Z"
+    }
+  }
+]

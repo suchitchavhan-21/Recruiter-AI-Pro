@@ -1,0 +1,6 @@
+{
+  "ai-service/tests/test_api.py::TestClient": true,
+  "ai-service/tests/test_api.py::test_api_rag_search": true,
+  "ai-service/tests/test_retrieval.py::test_pipeline_semantic_search": true,
+  "ai-service/tests/test_retrieval.py::test_pipeline_generate_rag_interview": true
+}

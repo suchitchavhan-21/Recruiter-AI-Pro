@@ -9,6 +9,7 @@ import { resumeRouter } from "./routes/resume.routes";
 import { jobsRouter } from "./routes/jobs.routes";
 import { analyticsRouter } from "./routes/analytics.routes";
 import { adminRouter } from "./routes/admin.routes";
+import { ragRouter } from "./routes/rag.routes";
 
 // Import legacy handler bridges for 100% backward compatibility with all client components
 import { 
@@ -96,6 +97,7 @@ export function createExpressApp(): express.Application {
   app.use("/api/applications", jobsRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/admin", adminRouter);
+  app.use("/api/rag", ragRouter);
 
   // ----------------------------------------------------
   // DIRECT BACKWARD-COMPATIBLE API BRIDGES

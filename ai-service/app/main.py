@@ -1,0 +1,233 @@
+import os
+import io
+import time
+from typing import List, Optional
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, status
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+
+from app.config import settings
+from app.rag.pipeline import RAGPipeline
+from app.models.schemas import (
+    HealthResponse,
+    DocumentIngestRequest,
+    IngestResponse,
+    SearchQueryRequest,
+    SearchResponse,
+    RAGInterviewRequest,
+    RAGInterviewResponse
+)
+
+# Initialize FastAPI application
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    description="Production RAG and AI Service for AI Recruiter Pro with FAISS vector search, document ingestion, and retrieval-grounded LLM interview generation."
+)
+
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Global singleton RAG pipeline
+pipeline = RAGPipeline()
+
+# ----------------------------------------------------
+# 1. HEALTH & METRICS ENDPOINTS
+# ----------------------------------------------------
+
+@app.get("/health", response_model=HealthResponse, tags=["Health"])
+@app.get("/api/v1/health", response_model=HealthResponse, tags=["Health"])
+def get_health():
+    """Returns operational status, vector store ready flag, and knowledge index stats."""
+    stats = pipeline.vector_store.get_stats()
+    return HealthResponse(
+        status="ok",
+        service="AI Recruiter Pro Python AI Service",
+        version=settings.VERSION,
+        vector_store_ready=True,
+        document_count=stats.get("total_documents", 0),
+        total_chunks=stats.get("total_chunks", 0),
+        embedding_model=settings.EMBEDDING_MODEL
+    )
+
+@app.get("/api/v1/rag/stats", tags=["RAG"])
+def get_rag_stats():
+    """Returns vector database status, chunk counts, and model configurations."""
+    return {
+        "status": "active",
+        "vector_store": pipeline.vector_store.get_stats(),
+        "settings": {
+            "chunk_size": settings.CHUNK_SIZE,
+            "chunk_overlap": settings.CHUNK_OVERLAP,
+            "top_k": settings.TOP_K,
+            "similarity_threshold": settings.SIMILARITY_THRESHOLD,
+            "embedding_model": settings.EMBEDDING_MODEL,
+            "gemini_model": settings.GEMINI_MODEL
+        }
+    }
+
+# ----------------------------------------------------
+# 2. DOCUMENT INGESTION & MANAGEMENT
+# ----------------------------------------------------
+
+@app.post("/api/v1/documents/ingest", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"])
+def ingest_document(req: DocumentIngestRequest):
+    """
+    Ingests text content into the RAG pipeline.
+    Splits into chunks, generates vector embeddings, and stores in FAISS index.
+    """
+    try:
+        metadata_dict = req.metadata.model_dump() if req.metadata else {}
+        res = pipeline.ingest_text(
+            title=req.title,
+            content=req.content,
+            metadata=metadata_dict,
+            chunk_size=req.chunk_size,
+            chunk_overlap=req.chunk_overlap
+        )
+        if not res.success:
+            raise HTTPException(status_code=400, detail=res.message)
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
+
+@app.post("/api/v1/documents/upload", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"])
+async def upload_document_file(
+    file: UploadFile = File(...),
+    title: Optional[str] = Form(None),
+    role: Optional[str] = Form("General"),
+    technology: Optional[str] = Form("General"),
+    source_type: Optional[str] = Form("upload")
+):
+    """
+    Uploads and ingests a document file (.txt, .pdf, .docx, .md).
+    Extracts raw text, chunks, computes embeddings, and indexes into FAISS.
+    """
+    filename = file.filename or "uploaded_document.txt"
+    doc_title = title or os.path.splitext(filename)[0]
+    content = ""
+
+    file_bytes = await file.read()
+    if len(file_bytes) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    # 1. Text / Markdown
+    if filename.endswith((".txt", ".md", ".json", ".csv")):
+        try:
+            content = file_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            content = file_bytes.decode("latin-1", errors="ignore")
+
+    # 2. PDF Extraction using pypdf
+    elif filename.endswith(".pdf"):
+        try:
+            from pypdf import PdfReader
+            reader = PdfReader(io.BytesIO(file_bytes))
+            pages_text = []
+            for idx, page in enumerate(reader.pages):
+                extracted = page.extract_text()
+                if extracted:
+                    pages_text.append(extracted)
+            content = "\n\n".join(pages_text)
+            if not content.strip():
+                raise ValueError("No extractable text found in PDF.")
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to extract text from PDF: {str(e)}")
+
+    # 3. DOCX Extraction using python-docx
+    elif filename.endswith(".docx"):
+        try:
+            import docx
+            doc = docx.Document(io.BytesIO(file_bytes))
+            paras = [p.text for p in doc.paragraphs if p.text.strip()]
+            content = "\n\n".join(paras)
+            if not content.strip():
+                raise ValueError("No extractable text found in DOCX file.")
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Failed to extract text from DOCX: {str(e)}")
+    else:
+        raise HTTPException(status_code=400, detail=f"Unsupported file format '{filename}'. Supported formats: .txt, .md, .pdf, .docx")
+
+    # Ingest extracted text
+    metadata = {
+        "filename": filename,
+        "role": role,
+        "technology": technology,
+        "source_type": source_type,
+        "file_size": len(file_bytes)
+    }
+
+    res = pipeline.ingest_text(
+        title=doc_title,
+        content=content,
+        metadata=metadata
+    )
+    return res
+
+@app.get("/api/v1/documents", tags=["Documents"])
+def list_documents():
+    """Lists all knowledge base documents currently indexed in the vector database."""
+    return {
+        "success": True,
+        "documents": pipeline.vector_store.list_documents()
+    }
+
+@app.delete("/api/v1/documents/{document_id}", tags=["Documents"])
+def delete_document(document_id: str):
+    """Deletes a document and all its chunks from the vector database and rebuilds the FAISS index."""
+    deleted = pipeline.vector_store.delete_document(document_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Document not found.")
+    return {
+        "success": True,
+        "message": f"Document '{document_id}' successfully removed from vector index."
+    }
+
+# ----------------------------------------------------
+# 3. RETRIEVAL & SEARCH ENDPOINT
+# ----------------------------------------------------
+
+@app.post("/api/v1/rag/search", response_model=SearchResponse, tags=["RAG"])
+def search_knowledge_base(req: SearchQueryRequest):
+    """
+    Performs top-K semantic search over indexed knowledge chunks using cosine similarity.
+    """
+    try:
+        return pipeline.search(
+            query=req.query,
+            top_k=req.top_k or settings.TOP_K,
+            role_filter=req.role_filter,
+            tech_filter=req.tech_filter,
+            similarity_threshold=req.similarity_threshold
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Vector search failed: {str(e)}")
+
+# ----------------------------------------------------
+# 4. RAG-GROUNDED INTERVIEW GENERATION
+# ----------------------------------------------------
+
+@app.post("/api/v1/rag/generate-interview", response_model=RAGInterviewResponse, tags=["RAG"])
+def generate_rag_interview(req: RAGInterviewRequest):
+    """
+    Main RAG recruitment endpoint:
+    1. Extracts technical keywords and role requirements from the job description.
+    2. Retrieves top-K relevant knowledge base passages via FAISS vector similarity.
+    3. Builds a structured, context-grounded prompt.
+    4. Invokes Gemini with strict schema enforcement.
+    5. Returns structured role difficulty, extracted skills, company trends, and questions.
+    """
+    try:
+        return pipeline.generate_rag_interview(req)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"RAG interview generation failed: {str(e)}")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app.main:app", host=settings.HOST, port=settings.PORT, reload=False)

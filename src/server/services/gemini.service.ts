@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { ENV } from "../config/env";
+import { callPythonRAGGenerateInterview } from "./pythonService";
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -114,6 +115,34 @@ export async function analyzeJobDescription(params: {
   persona?: string;
   interviewerCount?: number;
 }): Promise<JDAnalysisResult> {
+  // 1. Attempt RAG-grounded retrieval via Python AI Microservice
+  try {
+    const ragResult = await callPythonRAGGenerateInterview({
+      jd: params.jd,
+      role: params.role,
+      companyName: params.companyName,
+      persona: params.persona,
+      interviewerCount: params.interviewerCount
+    });
+
+    if (ragResult && ragResult.questions && Array.isArray(ragResult.questions) && ragResult.questions.length >= 3) {
+      console.log(`[RAG ENGINE] Successfully generated ${ragResult.questions.length} RAG-grounded questions with FAISS retrieval.`);
+      return {
+        difficulty: ragResult.difficulty || "Senior",
+        skills: ragResult.skills || ["System Design", "Problem Solving"],
+        companyTrends: ragResult.companyTrends || "Modern engineering focus on reliability.",
+        questions: ragResult.questions.map((q: any, idx: number) => ({
+          id: q.id || idx + 1,
+          text: q.text,
+          type: q.type || "technical",
+          expectedFocus: q.expectedFocus || "Technical depth and concrete metrics"
+        }))
+      };
+    }
+  } catch (ragErr) {
+    console.warn("[RAG CALL NOTE] Falling back to standard Gemini service pipeline:", ragErr);
+  }
+
   const companyContext = params.companyName ? `at '${params.companyName}'` : "at a top technology firm";
   const count = params.interviewerCount || 1;
 

@@ -9,7 +9,8 @@ import {
   Sparkles,
   ChevronRight,
   FileText,
-  Sliders
+  Sliders,
+  Database
 } from "lucide-react";
 import { UserProfile } from "../types";
 
@@ -29,6 +30,7 @@ export default function Sidebar({
   const menuItems = [
     { id: "home", label: "Home", icon: LayoutDashboard },
     { id: "interview", label: "Interview", icon: Mic },
+    { id: "rag", label: "RAG Knowledge", icon: Database },
     { id: "resume", label: "Resume Scanner", icon: FileText },
     { id: "calibrate", label: "Voice Tuner", icon: Sliders },
     { id: "jobs", label: "Jobs", icon: Briefcase },

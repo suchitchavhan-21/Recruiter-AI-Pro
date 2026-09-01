@@ -73,10 +73,11 @@ import FeedbackReport from "./components/FeedbackReport";
 import AuthPage from "./components/AuthPage";
 import EnterpriseResumeScanner from "./components/EnterpriseResumeScanner";
 import VoiceCalibrator from "./components/VoiceCalibrator";
+import RAGKnowledgeHub from "./components/RAGKnowledgeHub";
 
 export default function App() {
   // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<"home" | "interview" | "jobs" | "dashboard" | "study" | "profile" | "resume" | "calibrate">("home");
+  const [activeTab, setActiveTab] = useState<"home" | "interview" | "jobs" | "dashboard" | "study" | "profile" | "resume" | "calibrate" | "rag">("home");
   
   // Real Authentication states
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -833,6 +834,11 @@ export default function App() {
           {/* TAB 8: VOICE CALIBRATOR */}
           {!isEvaluationLoading && activeTab === "calibrate" && (
             <VoiceCalibrator />
+          )}
+
+          {/* TAB 9: RAG KNOWLEDGE BASE & RETRIEVAL HUB */}
+          {!isEvaluationLoading && activeTab === "rag" && (
+            <RAGKnowledgeHub />
           )}
 
           {/* Copyright Footer */}

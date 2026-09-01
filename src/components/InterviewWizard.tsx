@@ -845,6 +845,14 @@ Core Competencies Required:
                   </span>
                 </div>
 
+                <div className="flex justify-between items-center py-1">
+                  <span className="text-slate-400">Knowledge Grounding:</span>
+                  <span className="text-emerald-400 font-mono text-[10px] bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                    FAISS RAG Active
+                  </span>
+                </div>
+
                 <div className="flex justify-between border-t border-white/10 pt-3 text-[10px] text-slate-400 leading-normal">
                   <div className="flex gap-1.5 items-start">
                     <Info className="h-3.5 w-3.5 text-slate-300 shrink-0 mt-0.5" />
