@@ -5,7 +5,7 @@ import { ENV } from "../config/env";
 let pythonProcess: ChildProcess | null = null;
 let isPythonServiceReady = false;
 
-const AI_SERVICE_URL = process.env.AI_SERVICE_URL || "http://127.0.0.1:8000";
+export const AI_SERVICE_URL = ENV.AI_SERVICE_URL;
 
 /**
  * Boots the Python FastAPI RAG microservice as a managed child process.

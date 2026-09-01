@@ -10,11 +10,15 @@ import { startPythonAIService } from "./src/server/services/pythonService";
 const PORT = ENV.PORT || 3000;
 
 async function startServer() {
-  // Start the Python FastAPI RAG microservice in the background
-  try {
-    startPythonAIService();
-  } catch (pyErr) {
-    console.warn("[INIT] Python AI Service start note:", pyErr);
+  // Optionally start the Python FastAPI RAG microservice in the background if explicitly enabled
+  if (ENV.START_AI_SERVICE) {
+    try {
+      startPythonAIService();
+    } catch (pyErr) {
+      console.warn("[INIT] Python AI Service start note (non-blocking):", pyErr);
+    }
+  } else {
+    console.log("[INIT] Python AI Service auto-start is disabled (default). RAG will connect to AI_SERVICE_URL when available or gracefully use Node/Gemini fallback.");
   }
 
   // Initialize default database seeding if empty

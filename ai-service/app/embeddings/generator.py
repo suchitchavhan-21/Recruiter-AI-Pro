@@ -7,8 +7,8 @@ from app.config import settings
 
 class EmbeddingGenerator:
     """
-    Production embedding generator supporting Gemini text-embedding-004
-    with graceful fallback to high-fidelity normalized lexical-semantic vectorization.
+    Embedding generator supporting Google Gemini semantic embedding model (text-embedding-004)
+    with a deterministic lexical-hash fallback for offline local unit testing environments.
     """
     DIMENSION = 768
 
@@ -16,6 +16,7 @@ class EmbeddingGenerator:
         self.api_key = api_key or settings.GEMINI_API_KEY
         self.model_name = model_name or settings.EMBEDDING_MODEL
         self._client = None
+        self._is_gemini_active = False
         self._init_client()
 
     def _init_client(self):
@@ -23,13 +24,21 @@ class EmbeddingGenerator:
             try:
                 from google import genai
                 self._client = genai.Client(api_key=self.api_key)
+                self._is_gemini_active = True
             except Exception as e:
-                print(f"[EMBEDDING INIT] Warning: Could not initialize Google GenAI client ({e}). Using local vectors.")
+                print(f"[EMBEDDING INIT] Warning: Could not initialize Google GenAI client ({e}). Using offline test fallback.")
+                self._is_gemini_active = False
 
-    def _generate_deterministic_vector(self, text: str) -> np.ndarray:
+    @property
+    def is_gemini_active(self) -> bool:
+        """Returns True if the upstream Gemini embedding client is configured."""
+        return self._is_gemini_active and self._client is not None
+
+    def _generate_offline_test_vector(self, text: str) -> np.ndarray:
         """
-        High-fidelity 768-dimensional deterministic semantic embedding generator
-        used as offline fallback. Uses subword n-gram hashing and positional weighting.
+        Deterministic 768-dimensional lexical/n-gram test vector for offline testing
+        when Gemini API credentials or network access are unavailable.
+        Note: This is a synthetic vector for test execution, not a neural semantic representation.
         """
         vec = np.zeros(self.DIMENSION, dtype=np.float32)
         if not text or not text.strip():
@@ -80,7 +89,7 @@ class EmbeddingGenerator:
             except Exception:
                 pass
 
-        return self._generate_deterministic_vector(text)
+        return self._generate_offline_test_vector(text)
 
     def embed_batch(self, texts: List[str]) -> np.ndarray:
         """Generates an (N, DIMENSION) float32 numpy array for a batch of strings."""

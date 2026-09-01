@@ -6,3 +6,20 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Python cache and runtime artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+ENV/
+env/
+
+# Runtime RAG Vector Store files
+ai-service/data/
+data/*.bin
+data/*.json
+!data/
+

@@ -71,8 +71,8 @@ class RAGPipeline:
                 print(f"[RAG PIPELINE] Gemini client initialization note: {e}")
 
     def seed_default_knowledge(self):
-        """Seeds default knowledge guides if store has no chunks."""
-        if len(self.vector_store.chunks_metadata) == 0:
+        """Seeds default knowledge guides if store has no chunks and no documents."""
+        if len(self.vector_store.chunks_metadata) == 0 and len(self.vector_store.list_documents()) == 0:
             for doc in DEFAULT_SEEDED_DOCS:
                 self.ingest_text(
                     title=doc["title"],

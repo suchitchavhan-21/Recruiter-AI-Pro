@@ -5,7 +5,8 @@ import {
   callPythonRAGIngest, 
   callPythonRAGListDocuments, 
   callPythonRAGDeleteDocument, 
-  callPythonRAGStats 
+  callPythonRAGStats,
+  AI_SERVICE_URL
 } from "../services/pythonService";
 import multer from "multer";
 
@@ -47,12 +48,13 @@ export async function ragSearchHandler(req: Request, res: Response) {
   try {
     const { query, top_k } = req.body;
     if (!query || typeof query !== "string") {
-      return res.status(400).json({ error: "Missing required query string." });
+      return res.status(400).json({ success: false, error: "Missing required query string." });
     }
     const results = await callPythonRAGSearch(query, top_k || 4);
     return res.json(results);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || "Failed to search knowledge base." });
+    console.warn("[RAG SEARCH ERROR]", error?.message || error);
+    return res.status(503).json({ success: false, error: error.message || "RAG knowledge search is currently unavailable." });
   }
 }
 
@@ -61,7 +63,8 @@ export async function listRAGDocumentsHandler(req: Request, res: Response) {
     const data = await callPythonRAGListDocuments();
     return res.json(data);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || "Failed to list knowledge documents." });
+    console.warn("[RAG LIST ERROR]", error?.message || error);
+    return res.status(503).json({ success: false, error: error.message || "RAG document listing is currently unavailable." });
   }
 }
 
@@ -69,12 +72,13 @@ export async function ingestRAGDocumentHandler(req: Request, res: Response) {
   try {
     const { title, content, metadata } = req.body;
     if (!title || !content) {
-      return res.status(400).json({ error: "Title and content are required." });
+      return res.status(400).json({ success: false, error: "Title and content are required." });
     }
     const result = await callPythonRAGIngest(title, content, metadata || {});
     return res.status(201).json(result);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || "Failed to ingest document." });
+    console.warn("[RAG INGEST ERROR]", error?.message || error);
+    return res.status(503).json({ success: false, error: error.message || "RAG document ingestion is currently unavailable." });
   }
 }
 
@@ -91,20 +95,22 @@ export async function uploadRAGFileHandler(req: Request, res: Response) {
     if (req.body.role) formData.append("role", req.body.role);
     if (req.body.technology) formData.append("technology", req.body.technology);
 
-    const response = await fetch("http://127.0.0.1:8000/api/v1/documents/upload", {
+    const response = await fetch(`${AI_SERVICE_URL}/api/v1/documents/upload`, {
       method: "POST",
-      body: formData
+      body: formData,
+      signal: AbortSignal.timeout(15000)
     });
 
     if (!response.ok) {
       const errText = await response.text();
-      return res.status(response.status).json({ error: `File upload failed: ${errText}` });
+      return res.status(response.status).json({ success: false, error: `File upload failed: ${errText}` });
     }
 
     const data = await response.json();
     return res.status(201).json(data);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || "Failed to upload file to RAG service." });
+    console.warn("[RAG UPLOAD ERROR]", error);
+    return res.status(503).json({ success: false, error: error.message || "RAG service is currently unavailable." });
   }
 }
 
@@ -112,11 +118,12 @@ export async function deleteRAGDocumentHandler(req: Request, res: Response) {
   try {
     const { id } = req.params;
     if (!id) {
-      return res.status(400).json({ error: "Missing document id." });
+      return res.status(400).json({ success: false, error: "Missing document id." });
     }
     const result = await callPythonRAGDeleteDocument(id);
     return res.json(result);
   } catch (error: any) {
-    return res.status(500).json({ error: error.message || "Failed to delete document." });
+    console.warn("[RAG DELETE ERROR]", error?.message || error);
+    return res.status(503).json({ success: false, error: error.message || "Failed to delete document from RAG service." });
   }
 }

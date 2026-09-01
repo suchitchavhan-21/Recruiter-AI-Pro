@@ -19,11 +19,15 @@ function getOrGenerateSecret(envVarName: string, fallbackName: string): string {
 }
 
 export const ENV = {
-  PORT: 3000,
+  PORT: parseInt(process.env.PORT || "3000", 10),
   NODE_ENV: process.env.NODE_ENV || "development",
   APP_URL: process.env.APP_URL || "http://localhost:3000",
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
   
+  // Python RAG Microservice Integration
+  AI_SERVICE_URL: process.env.AI_SERVICE_URL || "http://127.0.0.1:8000",
+  START_AI_SERVICE: process.env.START_AI_SERVICE === "true",
+
   // JWT & Security Secrets
   JWT_SECRET: getOrGenerateSecret("JWT_SECRET", "jwt_secret"),
   JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET", "jwt_refresh_secret"),

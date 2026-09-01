@@ -34,8 +34,23 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Global singleton RAG pipeline
-pipeline = RAGPipeline()
+# Lazy singleton RAG pipeline
+_pipeline_instance: Optional[RAGPipeline] = None
+
+def get_rag_pipeline() -> RAGPipeline:
+    """Returns the singleton RAGPipeline instance, initializing it lazily on first access."""
+    global _pipeline_instance
+    if _pipeline_instance is None:
+        _pipeline_instance = RAGPipeline()
+    return _pipeline_instance
+
+@app.on_event("startup")
+async def startup_event():
+    """Warm up RAG pipeline safely after server starts."""
+    try:
+        get_rag_pipeline()
+    except Exception as e:
+        print(f"[RAG STARTUP WARNING] Pipeline deferred initialization note: {e}")
 
 # ----------------------------------------------------
 # 1. HEALTH & METRICS ENDPOINTS
@@ -43,7 +58,7 @@ pipeline = RAGPipeline()
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
 @app.get("/api/v1/health", response_model=HealthResponse, tags=["Health"])
-def get_health():
+def get_health(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """Returns operational status, vector store ready flag, and knowledge index stats."""
     stats = pipeline.vector_store.get_stats()
     return HealthResponse(
@@ -57,7 +72,7 @@ def get_health():
     )
 
 @app.get("/api/v1/rag/stats", tags=["RAG"])
-def get_rag_stats():
+def get_rag_stats(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """Returns vector database status, chunk counts, and model configurations."""
     return {
         "status": "active",
@@ -77,7 +92,7 @@ def get_rag_stats():
 # ----------------------------------------------------
 
 @app.post("/api/v1/documents/ingest", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"])
-def ingest_document(req: DocumentIngestRequest):
+def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
     Ingests text content into the RAG pipeline.
     Splits into chunks, generates vector embeddings, and stores in FAISS index.
@@ -103,7 +118,8 @@ async def upload_document_file(
     title: Optional[str] = Form(None),
     role: Optional[str] = Form("General"),
     technology: Optional[str] = Form("General"),
-    source_type: Optional[str] = Form("upload")
+    source_type: Optional[str] = Form("upload"),
+    pipeline: RAGPipeline = Depends(get_rag_pipeline)
 ):
     """
     Uploads and ingests a document file (.txt, .pdf, .docx, .md).
@@ -171,7 +187,7 @@ async def upload_document_file(
     return res
 
 @app.get("/api/v1/documents", tags=["Documents"])
-def list_documents():
+def list_documents(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """Lists all knowledge base documents currently indexed in the vector database."""
     return {
         "success": True,
@@ -179,7 +195,7 @@ def list_documents():
     }
 
 @app.delete("/api/v1/documents/{document_id}", tags=["Documents"])
-def delete_document(document_id: str):
+def delete_document(document_id: str, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """Deletes a document and all its chunks from the vector database and rebuilds the FAISS index."""
     deleted = pipeline.vector_store.delete_document(document_id)
     if not deleted:
@@ -194,7 +210,7 @@ def delete_document(document_id: str):
 # ----------------------------------------------------
 
 @app.post("/api/v1/rag/search", response_model=SearchResponse, tags=["RAG"])
-def search_knowledge_base(req: SearchQueryRequest):
+def search_knowledge_base(req: SearchQueryRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
     Performs top-K semantic search over indexed knowledge chunks using cosine similarity.
     """
@@ -214,7 +230,7 @@ def search_knowledge_base(req: SearchQueryRequest):
 # ----------------------------------------------------
 
 @app.post("/api/v1/rag/generate-interview", response_model=RAGInterviewResponse, tags=["RAG"])
-def generate_rag_interview(req: RAGInterviewRequest):
+def generate_rag_interview(req: RAGInterviewRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
     Main RAG recruitment endpoint:
     1. Extracts technical keywords and role requirements from the job description.
