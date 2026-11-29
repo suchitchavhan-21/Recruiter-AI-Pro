@@ -479,7 +479,14 @@ export function buildInterviewEvalRequestConfig(params: {
   company: string;
   difficulty: string;
   interviewerCount?: number;
-  qaPairs: Array<{ questionId: number; questionText: string; type: string; answerText: string }>;
+  qaPairs: Array<{
+    questionId: number;
+    questionText: string;
+    type: string;
+    answerText: string;
+    followUpQuestion?: string;
+    followUpGap?: string;
+  }>;
 }) {
   const count = params.interviewerCount || 1;
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
@@ -491,10 +498,12 @@ Rubric:
 ${count > 1 ? "4. Provide calibrated panelFeedback for hr, technical, and hiringManager." : ""}`;
 
   const transcript = params.qaPairs
-    .map(
-      (qa, i) =>
-        `### Question ${i + 1} (${qa.type})\nPrompt: ${qa.questionText}\n${wrapUntrustedInput("untrusted_candidate_answer", qa.answerText || "(No response)", 6000)}`
-    )
+    .map((qa, i) => {
+      const followUpLine = qa.followUpQuestion
+        ? `\nAdaptive Follow-Up Probe Asked: ${wrapUntrustedInput("untrusted_followup_prompt", qa.followUpQuestion, 1000)}`
+        : "";
+      return `### Question ${i + 1} (${qa.type})\nPrompt: ${qa.questionText}${followUpLine}\n${wrapUntrustedInput("untrusted_candidate_answer", qa.answerText || "(No response)", 6000)}`;
+    })
     .join("\n\n");
 
   return {
@@ -600,7 +609,14 @@ export async function evaluateInterviewSession(params: {
   company: string;
   difficulty: string;
   interviewerCount?: number;
-  qaPairs: Array<{ questionId: number; questionText: string; type: string; answerText: string }>;
+  qaPairs: Array<{
+    questionId: number;
+    questionText: string;
+    type: string;
+    answerText: string;
+    followUpQuestion?: string;
+    followUpGap?: string;
+  }>;
 }): Promise<InterviewEvaluationResult> {
   const reqCfg = buildInterviewEvalRequestConfig(params);
 

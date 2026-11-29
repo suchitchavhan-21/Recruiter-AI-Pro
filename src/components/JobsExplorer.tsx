@@ -14,6 +14,7 @@ import {
 import { JobApplication, SavedSTARStory, UserProfile } from "../types";
 import { COMPANY_PRESETS } from "../data/companyRoles";
 import { apiFetch } from "../lib/api";
+import { useEscapeClose } from "../hooks/useEscapeClose";
 
 interface JobsExplorerProps {
   applications: JobApplication[];
@@ -55,6 +56,8 @@ export default function JobsExplorer({
   const [logNotes, setLogNotes] = useState("");
   const [logError, setLogError] = useState("");
   const [isSavingLog, setIsSavingLog] = useState(false);
+
+  useEscapeClose(isLogModalOpen, () => setIsLogModalOpen(false));
 
   const sectors = [
     { id: "all", label: "All Tracks" },
@@ -548,11 +551,20 @@ export default function JobsExplorer({
 
       {/* Manual Application Log Modal */}
       {isLogModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-[#111827] border border-[#27272A] max-w-md w-full rounded-2xl p-6 space-y-4 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+          onClick={() => setIsLogModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="log-application-modal-title"
+            className="bg-[#111827] border border-[#27272A] max-w-md w-full rounded-2xl p-6 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-center justify-between border-b border-[#27272A] pb-3">
               <div>
-                <h3 className="text-sm font-bold text-white">Log External Application</h3>
+                <h3 id="log-application-modal-title" className="text-sm font-bold text-white">Log External Application</h3>
                 <p className="text-[10px] text-slate-400">Saved locally to your SQLite workspace tracker.</p>
               </div>
               <button

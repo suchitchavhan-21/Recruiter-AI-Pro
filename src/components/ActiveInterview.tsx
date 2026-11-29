@@ -22,8 +22,8 @@ import { MessageSquare, Volume2, Sparkles, Smile, Radio } from "lucide-react";
 interface ActiveInterviewProps {
   questions: Question[];
   currentQuestionIndex: number;
-  onNextQuestion: (answer: string) => void;
-  onFinishInterview: (answer: string) => void;
+  onNextQuestion: (answer: string, followUpMeta?: { followUpQuestion?: string; followUpGap?: string }) => void;
+  onFinishInterview: (answer: string, followUpMeta?: { followUpQuestion?: string; followUpGap?: string }) => void;
   persona: string;
   companyName: string;
   roleName: string;
@@ -507,6 +507,9 @@ export default function ActiveInterview({
       recognition.stop();
       setIsListening(false);
     }
+    const capturedProbe = followUpProbe
+      ? { followUpQuestion: followUpProbe.followUpQuestion, followUpGap: followUpProbe.gapIdentified }
+      : undefined;
     setIsSpeaking(false);
     setDraftError(null);
     setFollowUpProbe(null);
@@ -517,9 +520,9 @@ export default function ActiveInterview({
     }
 
     if (isLastQuestion) {
-      onFinishInterview(submission);
+      onFinishInterview(submission, capturedProbe);
     } else {
-      onNextQuestion(submission);
+      onNextQuestion(submission, capturedProbe);
     }
   };
 

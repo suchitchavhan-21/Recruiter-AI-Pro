@@ -1,5 +1,6 @@
 import React from "react";
 import { X, Volume2, Sliders, Mic, Sparkles } from "lucide-react";
+import { useEscapeClose } from "../../hooks/useEscapeClose";
 
 interface AudioSettingsModalProps {
   isOpen: boolean;
@@ -28,25 +29,35 @@ export function AudioSettingsModal({
   onToggleVoice,
   onTestVoice
 }: AudioSettingsModalProps) {
+  useEscapeClose(isOpen, onClose);
   if (!isOpen) return null;
 
   return (
     <div 
       id="modal-boardroom-audio-settings"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 animate-fade-in"
+      onClick={onClose}
     >
-      <div className="w-full max-w-md liquid-glass-strong rounded-3xl p-6 border border-white/20 shadow-2xl space-y-5 text-left">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="audio-settings-modal-title"
+        className="w-full max-w-md liquid-glass-strong rounded-3xl p-6 border border-white/20 shadow-2xl space-y-5 text-left"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between border-b border-white/10 pb-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-indigo-600/30 border border-indigo-400/40 flex items-center justify-center text-indigo-300">
               <Sliders className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white font-display">Audio & Voice Synthesis Calibration</h3>
+              <h3 id="audio-settings-modal-title" className="text-sm font-bold text-white font-display">Audio & Voice Synthesis Calibration</h3>
               <p className="text-[10px] text-slate-400 font-mono">Real-time Recruiter TTS Parameters</p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close audio settings"
             onClick={onClose}
             className="p-1.5 liquid-glass-subtle hover:bg-white/10 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
           >

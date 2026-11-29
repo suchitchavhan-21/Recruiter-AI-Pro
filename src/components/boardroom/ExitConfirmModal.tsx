@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, LogOut, X, Check, Award, ArrowRight } from "lucide-react";
+import { useEscapeClose } from "../../hooks/useEscapeClose";
 
 interface ExitConfirmModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export function ExitConfirmModal({
   questionsAnswered,
   totalQuestions
 }: ExitConfirmModalProps) {
+  useEscapeClose(isOpen, onClose);
   if (!isOpen) return null;
 
   return (
@@ -27,6 +29,9 @@ export function ExitConfirmModal({
       onClick={onClose}
     >
       <div 
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exit-confirm-modal-title"
         className="w-full max-w-md liquid-glass-strong rounded-3xl p-6 border border-white/20 shadow-2xl space-y-5 text-left"
         onClick={(e) => e.stopPropagation()}
       >
@@ -36,13 +41,15 @@ export function ExitConfirmModal({
               <AlertTriangle className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white font-display">Leave Live Boardroom?</h3>
+              <h3 id="exit-confirm-modal-title" className="text-base font-bold text-white font-display">Leave Live Boardroom?</h3>
               <p className="text-xs text-slate-400 font-mono">
                 Progress: {questionsAnswered} of {totalQuestions} questions completed
               </p>
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close modal"
             onClick={onClose}
             className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
           >

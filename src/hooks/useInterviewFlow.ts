@@ -116,20 +116,28 @@ export function useInterviewFlow({
     }
   };
 
-  const handleNextQuestion = (answerText: string) => {
+  const handleNextQuestion = (
+    answerText: string,
+    followUpMeta?: { followUpQuestion?: string; followUpGap?: string }
+  ) => {
     if (!activeSessionQuestions) return;
     const currentQ = activeSessionQuestions[currentQuestionIndex];
     const newAnswer: QAHistory = {
       questionId: currentQ.id,
       questionText: currentQ.text,
       type: currentQ.type,
-      answerText
+      answerText,
+      ...(followUpMeta?.followUpQuestion ? { followUpQuestion: followUpMeta.followUpQuestion } : {}),
+      ...(followUpMeta?.followUpGap ? { followUpGap: followUpMeta.followUpGap } : {})
     };
     setActiveAnswers((prev) => [...prev, newAnswer]);
     setCurrentQuestionIndex((prev) => prev + 1);
   };
 
-  const handleFinishInterview = async (answerText: string) => {
+  const handleFinishInterview = async (
+    answerText: string,
+    followUpMeta?: { followUpQuestion?: string; followUpGap?: string }
+  ) => {
     if (!activeSessionQuestions) return;
 
     const currentQ = activeSessionQuestions[currentQuestionIndex];
@@ -139,7 +147,9 @@ export function useInterviewFlow({
         questionId: currentQ.id,
         questionText: currentQ.text,
         type: currentQ.type,
-        answerText
+        answerText,
+        ...(followUpMeta?.followUpQuestion ? { followUpQuestion: followUpMeta.followUpQuestion } : {}),
+        ...(followUpMeta?.followUpGap ? { followUpGap: followUpMeta.followUpGap } : {})
       }
     ];
 

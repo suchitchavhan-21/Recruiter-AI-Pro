@@ -12,6 +12,7 @@ import {
   GitBranch,
   Terminal
 } from "lucide-react";
+import { useEscapeClose } from "../../hooks/useEscapeClose";
 
 interface PresentationModalProps {
   isOpen: boolean;
@@ -28,14 +29,22 @@ export function PresentationModal({
 }: PresentationModalProps) {
   const [activeTab, setActiveTab] = useState<"architecture" | "whiteboard" | "resume" | "rubric">("architecture");
 
+  useEscapeClose(isOpen, onClose);
   if (!isOpen) return null;
 
   return (
     <div 
       id="modal-boardroom-presentation"
       className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl flex items-center justify-center p-4 sm:p-6 animate-fade-in"
+      onClick={onClose}
     >
-      <div className="w-full max-w-4xl liquid-glass-strong rounded-3xl border border-white/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="presentation-modal-title"
+        className="w-full max-w-4xl liquid-glass-strong rounded-3xl border border-white/20 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -43,7 +52,7 @@ export function PresentationModal({
               <Monitor className="w-4 h-4" />
             </div>
             <div className="text-left">
-              <h3 className="text-sm font-bold text-white font-display">Executive Boardroom Screen Share</h3>
+              <h3 id="presentation-modal-title" className="text-sm font-bold text-white font-display">Executive Boardroom Screen Share</h3>
               <p className="text-[10px] text-slate-400 font-mono">
                 {companyName ? `${companyName} • ` : ""}Target Architecture Case Study
               </p>
@@ -83,6 +92,8 @@ export function PresentationModal({
             </div>
 
             <button
+              type="button"
+              aria-label="Close presentation overlay"
               onClick={onClose}
               className="p-2 liquid-glass-subtle hover:bg-white/10 text-slate-400 hover:text-white rounded-xl transition-colors cursor-pointer"
             >

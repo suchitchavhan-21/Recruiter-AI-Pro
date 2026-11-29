@@ -9,6 +9,7 @@ import Sidebar from "./components/Sidebar";
 import BottomNav from "./components/BottomNav";
 import HomeDashboard from "./components/HomeDashboard";
 import AuthPage from "./components/AuthPage";
+import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
 
 const InterviewWizard = lazy(() => import("./components/InterviewWizard"));
 const ActiveInterview = lazy(() => import("./components/ActiveInterview"));
@@ -209,22 +210,29 @@ export default function App() {
       <>
         <ToastBanner notification={notification} topClass="top-5" />
         {interviewFlow.isEvaluationLoading && <EvaluationLoadingState fullscreen />}
-        <ActiveInterview
-          questions={interviewFlow.activeSessionQuestions}
-          currentQuestionIndex={interviewFlow.currentQuestionIndex}
-          onNextQuestion={interviewFlow.handleNextQuestion}
-          onFinishInterview={interviewFlow.handleFinishInterview}
-          persona={interviewFlow.activeInterviewerPersona}
-          companyName={interviewFlow.activeCompany}
-          roleName={interviewFlow.activeRole}
-          interviewerCount={interviewFlow.activeInterviewerCount}
-          currentUser={workspace.currentUser}
-          onExitSession={() => {
+        <WorkspaceErrorBoundary
+          onResetWorkspace={() => {
             interviewFlow.setActiveSessionQuestions(null);
             navigateTo("home");
-            showNotification("Exited live simulation session.", "info");
           }}
-        />
+        >
+          <ActiveInterview
+            questions={interviewFlow.activeSessionQuestions}
+            currentQuestionIndex={interviewFlow.currentQuestionIndex}
+            onNextQuestion={interviewFlow.handleNextQuestion}
+            onFinishInterview={interviewFlow.handleFinishInterview}
+            persona={interviewFlow.activeInterviewerPersona}
+            companyName={interviewFlow.activeCompany}
+            roleName={interviewFlow.activeRole}
+            interviewerCount={interviewFlow.activeInterviewerCount}
+            currentUser={workspace.currentUser}
+            onExitSession={() => {
+              interviewFlow.setActiveSessionQuestions(null);
+              navigateTo("home");
+              showNotification("Exited live simulation session.", "info");
+            }}
+          />
+        </WorkspaceErrorBoundary>
       </>
     );
   }
@@ -252,6 +260,8 @@ export default function App() {
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-1 glass-pill p-1 rounded-xl">
               <button
+                type="button"
+                aria-label="Switch to Light Mode"
                 onClick={() => handleSetTheme("nordic-slate")}
                 title="Light Mode (Sun)"
                 className={`p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer ${
@@ -263,6 +273,8 @@ export default function App() {
                 <Sun className="h-3.5 w-3.5" />
               </button>
               <button
+                type="button"
+                aria-label="Switch to Dark Mode"
                 onClick={() => handleSetTheme("cosmic-dark")}
                 title="Present Mode (Moon)"
                 className={`p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer ${
@@ -312,14 +324,15 @@ export default function App() {
             />
           )}
 
-          <Suspense
-            fallback={
-              <div className="py-20 text-center space-y-3 animate-fade-in">
-                <Loader className="h-7 w-7 text-[#6D5EF8] animate-spin mx-auto" />
-                <p className="text-xs text-slate-400 font-mono">Loading workspace module...</p>
-              </div>
-            }
-          >
+          <WorkspaceErrorBoundary onResetWorkspace={() => handleSetTab("home")}>
+            <Suspense
+              fallback={
+                <div className="py-20 text-center space-y-3 animate-fade-in">
+                  <Loader className="h-7 w-7 text-[#6D5EF8] animate-spin mx-auto" />
+                  <p className="text-xs text-slate-400 font-mono">Loading workspace module...</p>
+                </div>
+              }
+            >
             {!interviewFlow.isEvaluationLoading && activeTab === "interview" && (
               <>
                 {!interviewFlow.activeSessionQuestions && !interviewFlow.latestFeedbackReport && (
@@ -414,7 +427,8 @@ export default function App() {
             {!interviewFlow.isEvaluationLoading && activeTab === "calibrate" && <VoiceCalibrator />}
 
             {!interviewFlow.isEvaluationLoading && activeTab === "rag" && <RAGKnowledgeHub />}
-          </Suspense>
+            </Suspense>
+          </WorkspaceErrorBoundary>
 
           {activeTab === "profile" && (
             <footer

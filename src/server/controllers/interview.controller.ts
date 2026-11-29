@@ -151,11 +151,19 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     questionText: string;
     type: "technical" | "behavioral";
     answerText: string;
+    followUpQuestion?: string;
+    followUpGap?: string;
   }> = rawPairs.map((q: any, idx: number) => ({
     questionId: typeof q.questionId === "number" ? q.questionId : (idx + 1),
     questionText: q.questionText || q.text || `Question ${idx + 1}`,
     type: q.type === "behavioral" ? "behavioral" : "technical",
-    answerText: q.answerText || q.answer || "(No answer provided)"
+    answerText: q.answerText || q.answer || "(No answer provided)",
+    ...(typeof q.followUpQuestion === "string" && q.followUpQuestion.trim()
+      ? { followUpQuestion: q.followUpQuestion.trim().slice(0, 1000) }
+      : {}),
+    ...(typeof q.followUpGap === "string" && q.followUpGap.trim()
+      ? { followUpGap: q.followUpGap.trim().slice(0, 500) }
+      : {})
   }));
 
   try {

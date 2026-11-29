@@ -449,6 +449,8 @@ export default function FeedbackReport({
               `Question ${idx + 1}`,
             questionType: recordedAnswer?.type || questionObj?.type || "technical",
             userAnswer: recordedAnswer?.answerText || "",
+            followUpQuestion: recordedAnswer?.followUpQuestion || "",
+            followUpGap: recordedAnswer?.followUpGap || "",
             qScore,
             critique: breakdown?.critique || breakdown?.feedback || "No per-question critique recorded for this turn.",
             modelAnswer: breakdown?.modelAnswer || evaluation.idealAnswers?.[idx] || "",
@@ -638,8 +640,21 @@ export default function FeedbackReport({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm font-semibold text-white leading-relaxed">
-                    "{activeTurn.questionText}"
+                  <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm font-semibold text-white leading-relaxed space-y-2">
+                    <p>"{activeTurn.questionText}"</p>
+                    {activeTurn.followUpQuestion && (
+                      <div className="p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-400/25 space-y-0.5 text-xs font-normal">
+                        <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-indigo-300 block">
+                          Adaptive Follow-Up Probe
+                        </span>
+                        <p className="text-slate-100">"{activeTurn.followUpQuestion}"</p>
+                        {activeTurn.followUpGap && (
+                          <span className="text-[10px] font-mono text-slate-400 block">
+                            Gap probed: {activeTurn.followUpGap}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -705,6 +720,15 @@ export default function FeedbackReport({
                           </span>
                         )}
                       </div>
+
+                      {turn.followUpQuestion && (
+                        <div className="p-2.5 rounded-lg bg-indigo-500/10 border border-indigo-400/20 text-xs space-y-0.5">
+                          <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-indigo-300 block">
+                            Adaptive Follow-Up Probe
+                          </span>
+                          <p className="text-slate-200">"{turn.followUpQuestion}"</p>
+                        </div>
+                      )}
 
                       {turn.userAnswer && (
                         <div className="p-3 bg-slate-900/60 border border-[#27272A] rounded-lg text-xs text-slate-300 leading-relaxed">

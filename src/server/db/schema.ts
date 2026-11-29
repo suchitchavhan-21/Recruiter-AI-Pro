@@ -67,6 +67,8 @@ export interface InterviewSessionRecord {
     questionText: string;
     type: "technical" | "behavioral";
     answerText: string;
+    followUpQuestion?: string;
+    followUpGap?: string;
     durationSeconds?: number;
     interrupted?: boolean;
     confidenceScore?: number;

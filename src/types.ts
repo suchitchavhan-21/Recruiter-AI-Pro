@@ -25,6 +25,8 @@ export interface QAHistory {
   questionText: string;
   type: "technical" | "behavioral";
   answerText: string;
+  followUpQuestion?: string;
+  followUpGap?: string;
 }
 
 export interface PanelInterviewerFeedback {

@@ -33,7 +33,7 @@ export default function Sidebar({
     { id: "rag", label: "RAG Knowledge", icon: Database },
     { id: "resume", label: "Resume Scanner", icon: FileText },
     { id: "calibrate", label: "Voice Tuner", icon: Sliders },
-    { id: "jobs", label: "Jobs", icon: Briefcase },
+    { id: "jobs", label: "Roles & Tracker", icon: Briefcase },
     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
     { id: "study", label: "Study Hub", icon: BookOpen },
     { id: "profile", label: "Profile", icon: User }
