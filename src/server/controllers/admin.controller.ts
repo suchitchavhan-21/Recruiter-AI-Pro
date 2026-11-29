@@ -2,23 +2,35 @@ import { Response } from "express";
 import bcrypt from "bcryptjs";
 import { 
   listAllUsers, 
+  countAllUsers,
   findUserById, 
   updateUserById, 
   deleteUserById, 
   listAllActivities, 
+  countAllActivities,
   resetDatabaseState, 
-  insertAuditLog, 
-  insertActivity 
+  insertAuditLog 
 } from "../db/repository";
-import { AuthenticatedRequest } from "../middleware/auth";
+import { AuthenticatedRequest, verifyAdminPasscodeSafe } from "../middleware/auth";
 import { ENV } from "../config/env";
 
-// 1. LIST ALL USERS
+// 1. LIST ALL USERS (Paginated)
 export async function adminListUsersHandler(req: AuthenticatedRequest, res: Response) {
-  const users = await listAllUsers();
+  const limitRaw = parseInt(String(req.query.limit || "50"), 10);
+  const offsetRaw = parseInt(String(req.query.offset || "0"), 10);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, limitRaw)) : 50;
+  const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+
+  const [users, total] = await Promise.all([
+    listAllUsers({ limit, offset }),
+    countAllUsers()
+  ]);
 
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
     users: users.map(u => ({
       id: u.id,
       fullName: u.fullName,
@@ -38,6 +50,15 @@ export async function adminListUsersHandler(req: AuthenticatedRequest, res: Resp
 export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, res: Response) {
   const { id } = req.params;
   const { status } = req.body; // "active" | "inactive" | "blocked"
+  const allowedStatuses = ["active", "inactive", "blocked"] as const;
+  const targetStatus = status || "inactive";
+
+  if (!allowedStatuses.includes(targetStatus)) {
+    return res.status(400).json({
+      success: false,
+      error: { code: "INVALID_STATUS", message: "Status must be one of: active, inactive, blocked." }
+    });
+  }
 
   const user = await findUserById(id);
   if (!user) {
@@ -52,21 +73,28 @@ export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, re
     });
   }
 
-  const updated = await updateUserById(id, { accountStatus: status || "inactive" });
+  const updated = await updateUserById(id, { accountStatus: targetStatus });
 
   await insertAuditLog({
     adminUserId: req.user!.userId,
     adminEmail: req.user!.email,
     action: "USER_STATUS_CHANGE",
     targetUserId: id,
-    details: `Changed account status of ${user.email} to ${status || "inactive"}.`,
+    details: `Changed account status of ${user.email} to ${targetStatus}.`,
     ipAddress: req.ip || "127.0.0.1"
   });
 
   return res.status(200).json({
     success: true,
-    message: `Account status updated to ${status}.`,
-    user: updated
+    message: `Account status updated to ${targetStatus}.`,
+    user: updated ? {
+      id: updated.id,
+      fullName: updated.fullName,
+      email: updated.email,
+      role: updated.role,
+      accountStatus: updated.accountStatus,
+      updatedAt: updated.updatedAt
+    } : null
   });
 }
 
@@ -138,25 +166,56 @@ export async function adminDeleteUserHandler(req: AuthenticatedRequest, res: Res
   });
 }
 
-// 5. LIST SYSTEM AUDIT LOGS & ACTIVITIES
+// 5. LIST SYSTEM AUDIT LOGS & ACTIVITIES (Paginated)
 export async function adminListActivitiesHandler(req: AuthenticatedRequest, res: Response) {
-  const activities = await listAllActivities();
+  const limitRaw = parseInt(String(req.query.limit || "100"), 10);
+  const offsetRaw = parseInt(String(req.query.offset || "0"), 10);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(200, limitRaw)) : 100;
+  const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+
+  const [activities, total] = await Promise.all([
+    listAllActivities({ limit, offset }),
+    countAllActivities()
+  ]);
 
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
     activities
   });
 }
 
 // 6. RESET DEMO DATABASE
 export async function adminResetDatabaseHandler(req: AuthenticatedRequest, res: Response) {
+  if (ENV.NODE_ENV === "production" && !ENV.ALLOW_ADMIN_DB_RESET) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "PRODUCTION_RESET_DISABLED",
+        message: "Database reset is disabled in production unless ALLOW_ADMIN_DB_RESET=true."
+      }
+    });
+  }
+
+  if (req.body?.confirm !== "RESET_DATABASE") {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "CONFIRMATION_REQUIRED",
+        message: "Explicit confirmation required: send { \"confirm\": \"RESET_DATABASE\" } to proceed."
+      }
+    });
+  }
+
   await resetDatabaseState(req.user?.userId);
 
   await insertAuditLog({
     adminUserId: req.user!.userId,
     adminEmail: req.user!.email,
     action: "DATABASE_RESET",
-    details: "Admin triggered complete test database reset.",
+    details: "Admin triggered confirmed database reset.",
     ipAddress: req.ip || "127.0.0.1"
   });
 
@@ -169,15 +228,37 @@ export async function adminResetDatabaseHandler(req: AuthenticatedRequest, res: 
 // 7. VERIFY ADMIN PASSCODE
 export async function verifyAdminPasscodeHandler(req: AuthenticatedRequest, res: Response) {
   const { passcode } = req.body;
-  if (!passcode || !ENV.ADMIN_PASSCODE) {
-    return res.status(400).json({ success: false, error: { code: "PASSCODE_REQUIRED", message: "Passcode required." } });
+  if (!passcode || typeof passcode !== "string" || !ENV.ADMIN_PASSCODE || ENV.ADMIN_PASSCODE.trim().length < 8) {
+    return res.status(400).json({
+      success: false,
+      error: { code: "PASSCODE_UNAVAILABLE", message: "Administrator passcode verification is not configured or passcode is missing." }
+    });
   }
 
-  if (passcode.trim() === ENV.ADMIN_PASSCODE.trim()) {
+  if (verifyAdminPasscodeSafe(passcode)) {
     if (req.user?.userId) {
       await updateUserById(req.user.userId, { role: "admin" });
+      await insertAuditLog({
+        adminUserId: req.user.userId,
+        adminEmail: req.user.email,
+        action: "ADMIN_ROLE_ELEVATED",
+        targetUserId: req.user.userId,
+        details: `User ${req.user.email} elevated to admin via passcode.`,
+        ipAddress: req.ip || "127.0.0.1"
+      });
     }
     return res.status(200).json({ success: true, message: "Administrative authorization confirmed." });
+  }
+
+  if (req.user?.userId) {
+    await insertAuditLog({
+      adminUserId: req.user.userId,
+      adminEmail: req.user.email,
+      action: "ADMIN_PASSCODE_FAILED",
+      targetUserId: req.user.userId,
+      details: `Failed admin passcode elevation attempt by ${req.user.email}.`,
+      ipAddress: req.ip || "127.0.0.1"
+    });
   }
 
   return res.status(403).json({ success: false, error: { code: "INVALID_PASSCODE", message: "Invalid administrator passcode." } });

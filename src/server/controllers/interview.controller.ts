@@ -10,21 +10,35 @@ import {
 import { 
   insertInterview, 
   listInterviewsByUserId, 
+  countInterviewsByUserId,
   findInterviewById, 
+  deleteInterviewById,
+  deleteAllInterviewsByUserId,
   insertSTARStory, 
   listSTARStoriesByUserId, 
+  countSTARStoriesByUserId,
   deleteSTARStoryById, 
   insertActivity, 
   generateUUID 
 } from "../db/repository";
 import { InterviewSessionRecord, SavedSTARStoryRecord } from "../db/schema";
 import { AuthenticatedRequest } from "../middleware/auth";
+import { parsePaginationQuery } from "../middleware/validate";
 
 export const analyzeJdSchema = z.object({
-  jd: z.string().min(10, "Job description must be at least 10 characters long."),
-  companyName: z.string().optional(),
+  jd: z.string().min(10, "Job description must be at least 10 characters long.").max(20000, "Job description exceeds maximum length of 20,000 characters."),
+  companyName: z.string().max(200).optional(),
   persona: z.enum(["mentor", "architect", "product_leader"]).optional(),
   interviewerCount: z.union([z.number(), z.string()]).optional()
+});
+
+export const generateDraftAnswerSchema = z.object({
+  questionText: z.string().min(1, "Question text is required.").max(2000),
+  questionType: z.string().max(50).optional(),
+  role: z.string().max(200).optional(),
+  roleName: z.string().max(200).optional(),
+  company: z.string().max(200).optional(),
+  companyName: z.string().max(200).optional()
 });
 
 export const evaluateInterviewSchema = z.object({
@@ -52,12 +66,12 @@ export const evaluateStarSchema = z.object({
 
 export const saveStarSchema = z.object({
   role: z.string().min(1),
-  company: z.string().min(1),
+  company: z.string().default("Self Drafted Story"),
   situation: z.string().min(1),
-  task: z.string().min(1),
-  action: z.string().min(1),
-  result: z.string().min(1),
-  expertStory: z.string().min(1),
+  task: z.string().default(""),
+  action: z.string().default(""),
+  result: z.string().default(""),
+  expertStory: z.string().default(""),
   title: z.string().optional()
 });
 
@@ -87,9 +101,10 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
     return res.status(200).json(analysis);
   } catch (err: any) {
     console.error("[INTERVIEW ERROR] analyzeJdHandler failed:", err);
-    return res.status(500).json({
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
+    return res.status(status).json({
       success: false,
-      error: { code: "AI_GENERATION_ERROR", message: err.message || "Failed to analyze job description." }
+      error: { code: err?.code || "AI_GENERATION_ERROR", message: err.message || "Failed to analyze job description." }
     });
   }
 }
@@ -131,15 +146,16 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     });
 
     // Authoritative Interview Record Persistence
+    let interviewRecord: InterviewSessionRecord | null = null;
     if (req.user?.userId) {
-      const interviewRecord: InterviewSessionRecord = {
+      interviewRecord = {
         id: generateUUID(),
         userId: req.user.userId,
         company: targetCompany,
         role: targetRole,
         difficulty: (difficulty as any) || "Senior",
         interviewerCount: count,
-        persona: "mentor",
+        persona: req.body?.persona || "mentor",
         state: "COMPLETED",
         score: evaluation.score,
         timeTaken: timeTaken || "15m",
@@ -165,12 +181,17 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
       });
     }
 
-    return res.status(200).json(evaluation);
+    return res.status(200).json({
+      ...evaluation,
+      id: interviewRecord?.id,
+      interview: interviewRecord
+    });
   } catch (err: any) {
     console.error("[INTERVIEW ERROR] evaluateInterviewHandler failed:", err);
-    return res.status(500).json({
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
+    return res.status(status).json({
       success: false,
-      error: { code: "EVALUATION_FAILED", message: err.message || "Failed to evaluate interview transcript." }
+      error: { code: err?.code || "EVALUATION_FAILED", message: err.message || "Failed to evaluate interview transcript." }
     });
   }
 }
@@ -199,9 +220,13 @@ export async function generateDraftAnswerHandler(req: AuthenticatedRequest, res:
     });
   } catch (err: any) {
     console.warn("[AI WARN] generateDraftAnswerHandler encountered error:", err?.message || err);
-    return res.status(200).json({
-      success: true,
-      draftAnswer: `**Situation & Context:** In our production systems for a ${targetRole} tier at ${targetCompany}, we addressed this problem by establishing strict observability baselines.\n\n**Action & Technical Execution:** I designed an automated, resilient pipeline using decoupled queues, distributed caching with deterministic key hashing, and idempotent transactions.\n\n**Quantified Results & Impact:** This refactoring reduced p99 latency from 450ms to under 45ms and sustained 25,000 requests/sec with 99.999% uptime.`
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 503;
+    return res.status(status).json({
+      success: false,
+      error: {
+        code: err?.code || "AI_SERVICE_UNAVAILABLE",
+        message: err?.message || "Draft answer generation is temporarily unavailable. Please retry."
+      }
     });
   }
 }
@@ -223,22 +248,31 @@ export async function evaluateStarHandler(req: AuthenticatedRequest, res: Respon
     return res.status(200).json(evaluation);
   } catch (err: any) {
     console.error("[STAR ERROR] evaluateStarHandler failed:", err);
-    return res.status(500).json({
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
+    return res.status(status).json({
       success: false,
-      error: { code: "STAR_EVALUATION_FAILED", message: err.message || "Failed to evaluate STAR narrative." }
+      error: { code: err?.code || "STAR_EVALUATION_FAILED", message: err.message || "Failed to evaluate STAR narrative." }
     });
   }
 }
 
-// 5. LIST USER INTERVIEW SESSIONS
+// 5. LIST USER INTERVIEW SESSIONS (Paginated)
 export async function listInterviewsHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const interviews = await listInterviewsByUserId(req.user.userId);
+  const { limit, offset } = parsePaginationQuery(req.query, 50);
+  const [interviews, total] = await Promise.all([
+    listInterviewsByUserId(req.user.userId, { limit, offset }),
+    countInterviewsByUserId(req.user.userId)
+  ]);
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
+    hasMore: offset + interviews.length < total,
     interviews
   });
 }
@@ -258,15 +292,53 @@ export async function getInterviewByIdHandler(req: AuthenticatedRequest, res: Re
   });
 }
 
+// 6b. DELETE SINGLE INTERVIEW & CLEAR ALL USER INTERVIEWS
+export async function deleteInterviewHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.userId) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
+
+  const deleted = await deleteInterviewById(req.params.id, req.user.userId);
+  if (!deleted) {
+    return res.status(404).json({ success: false, error: { code: "INTERVIEW_NOT_FOUND", message: "Interview session not found." } });
+  }
+
+  return res.status(200).json({
+    success: true,
+    message: "Interview session deleted."
+  });
+}
+
+export async function clearInterviewsHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.userId) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
+
+  const deletedCount = await deleteAllInterviewsByUserId(req.user.userId);
+  return res.status(200).json({
+    success: true,
+    deletedCount,
+    message: "Interview history cleared."
+  });
+}
+
 // 7. STAR STORIES CRUD
 export async function listStarStoriesHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const stories = await listSTARStoriesByUserId(req.user.userId);
+  const { limit, offset } = parsePaginationQuery(req.query, 50);
+  const [stories, total] = await Promise.all([
+    listSTARStoriesByUserId(req.user.userId, { limit, offset }),
+    countSTARStoriesByUserId(req.user.userId)
+  ]);
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
+    hasMore: offset + stories.length < total,
     stories
   });
 }

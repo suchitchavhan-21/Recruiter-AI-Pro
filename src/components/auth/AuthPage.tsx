@@ -20,10 +20,17 @@ export { COUNTRY_CODES };
 export interface AuthPageProps {
   onLoginSuccess: (user: User) => void;
   showNotification: (msg: string, type: "success" | "error" | "info") => void;
+  initialView?: AuthView;
+  initialResetToken?: string;
 }
 
-export function AuthPage({ onLoginSuccess, showNotification }: AuthPageProps) {
-  const [view, setView] = useState<AuthView>("login");
+export function AuthPage({
+  onLoginSuccess,
+  showNotification,
+  initialView = "login",
+  initialResetToken = ""
+}: AuthPageProps) {
+  const [view, setView] = useState<AuthView>(initialView);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [registerErrors, setRegisterErrors] = useState<string[]>([]);
@@ -31,7 +38,7 @@ export function AuthPage({ onLoginSuccess, showNotification }: AuthPageProps) {
   const [resetError, setResetError] = useState("");
   
   // Recovery & verification state
-  const [resetToken, setResetToken] = useState("");
+  const [resetToken, setResetToken] = useState(initialResetToken);
   const [forgotSuccessNotice, setForgotSuccessNotice] = useState("");
   const [unverifiedUser, setUnverifiedUser] = useState<{ email: string; verificationLink?: string } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
@@ -144,6 +151,9 @@ export function AuthPage({ onLoginSuccess, showNotification }: AuthPageProps) {
     try {
       await AuthService.resetPassword(data);
       showNotification("Password updated successfully. You can now sign in with your new password.", "success");
+      if (window.location.pathname === "/reset-password") {
+        window.history.replaceState({}, "", "/");
+      }
       setView("login");
     } catch (err: any) {
       setResetError(err.message || "Failed to update password.");
@@ -238,6 +248,9 @@ export function AuthPage({ onLoginSuccess, showNotification }: AuthPageProps) {
                 onSubmit={handleResetPassword}
                 onNavigateLogin={() => {
                   setResetError("");
+                  if (window.location.pathname === "/reset-password") {
+                    window.history.replaceState({}, "", "/");
+                  }
                   setView("login");
                 }}
               />

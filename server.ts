@@ -45,6 +45,12 @@ async function startServer() {
 
     console.log(`🚀 Starting server in PRODUCTION mode serving static assets from: ${finalDistPath}`);
     app.use(express.static(finalDistPath));
+    app.all("/api/*", (_req, res) => {
+      res.status(404).json({
+        success: false,
+        error: { code: "NOT_FOUND", message: "API endpoint not found." }
+      });
+    });
     app.get("*", (req, res) => {
       res.sendFile(path.join(finalDistPath, "index.html"));
     });

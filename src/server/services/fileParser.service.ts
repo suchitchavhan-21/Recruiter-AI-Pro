@@ -1,19 +1,38 @@
 import mammoth from "mammoth";
 
-// Dynamic import or require for pdf-parse to avoid ESM/CJS discrepancies
 async function parsePdfBuffer(buffer: Buffer): Promise<string> {
   try {
     const pdfParseModule: any = await import("pdf-parse");
-    const pdfParse = pdfParseModule.default || pdfParseModule;
-    const data = await pdfParse(buffer);
-    return data?.text || "";
+    if (typeof pdfParseModule.PDFParse === "function") {
+      const parser = new pdfParseModule.PDFParse({ data: buffer });
+      try {
+        const result = await parser.getText();
+        if (result?.text && result.text.trim()) {
+          return result.text;
+        }
+      } finally {
+        await parser.destroy().catch(() => {});
+      }
+    } else {
+      const legacyPdfParse = pdfParseModule.default || pdfParseModule;
+      if (typeof legacyPdfParse === "function") {
+        const data = await legacyPdfParse(buffer);
+        if (data?.text && data.text.trim()) {
+          return data.text;
+        }
+      }
+    }
   } catch (err) {
     console.error("[FILE PARSE] PDF parsing error:", err);
-    // Fallback extraction from raw strings if binary parsing fails
-    const rawStr = buffer.toString("utf-8");
-    const cleanMatches = rawStr.match(/[A-Za-z0-9\s.,;:'"()\-–—/@]{4,}/g);
-    return cleanMatches ? cleanMatches.join(" ").substring(0, 15000) : "Failed to extract clean text from PDF binary.";
   }
+
+  // Fallback extraction only for uncompressed plain ASCII runs if binary PDF fails
+  const rawStr = buffer.toString("latin1");
+  const cleanMatches = rawStr.match(/[A-Za-z0-9\s.,;:'"()\-–—/@]{6,}/g);
+  if (cleanMatches && cleanMatches.length > 0) {
+    return cleanMatches.join(" ").substring(0, 15000);
+  }
+  throw new Error("Unable to extract readable text from PDF document.");
 }
 
 async function parseDocxBuffer(buffer: Buffer): Promise<string> {

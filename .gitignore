@@ -17,9 +17,16 @@ venv/
 ENV/
 env/
 
-# Runtime RAG Vector Store files
+# Runtime RAG Vector Store files and local databases
 ai-service/data/
 data/*.bin
 data/*.json
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.sqlite*
+data/*.tmp.*
 !data/
+local_database.json
+
 

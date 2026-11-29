@@ -6,9 +6,23 @@ import {
   callPythonRAGListDocuments, 
   callPythonRAGDeleteDocument, 
   callPythonRAGStats,
+  PythonServiceHttpError,
   AI_SERVICE_URL
 } from "../services/pythonService";
 import multer from "multer";
+
+function sendRagProxyError(res: Response, error: unknown, fallbackMessage: string) {
+  if (error instanceof PythonServiceHttpError) {
+    return res.status(error.statusCode).json({
+      success: false,
+      error: error.message
+    });
+  }
+  return res.status(503).json({
+    success: false,
+    error: (error as any)?.message || fallbackMessage
+  });
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -54,7 +68,7 @@ export async function ragSearchHandler(req: Request, res: Response) {
     return res.json(results);
   } catch (error: any) {
     console.warn("[RAG SEARCH ERROR]", error?.message || error);
-    return res.status(503).json({ success: false, error: error.message || "RAG knowledge search is currently unavailable." });
+    return sendRagProxyError(res, error, "RAG knowledge search is currently unavailable.");
   }
 }
 
@@ -64,7 +78,7 @@ export async function listRAGDocumentsHandler(req: Request, res: Response) {
     return res.json(data);
   } catch (error: any) {
     console.warn("[RAG LIST ERROR]", error?.message || error);
-    return res.status(503).json({ success: false, error: error.message || "RAG document listing is currently unavailable." });
+    return sendRagProxyError(res, error, "RAG document listing is currently unavailable.");
   }
 }
 
@@ -78,7 +92,7 @@ export async function ingestRAGDocumentHandler(req: Request, res: Response) {
     return res.status(201).json(result);
   } catch (error: any) {
     console.warn("[RAG INGEST ERROR]", error?.message || error);
-    return res.status(503).json({ success: false, error: error.message || "RAG document ingestion is currently unavailable." });
+    return sendRagProxyError(res, error, "RAG document ingestion is currently unavailable.");
   }
 }
 
@@ -110,7 +124,7 @@ export async function uploadRAGFileHandler(req: Request, res: Response) {
     return res.status(201).json(data);
   } catch (error: any) {
     console.warn("[RAG UPLOAD ERROR]", error);
-    return res.status(503).json({ success: false, error: error.message || "RAG service is currently unavailable." });
+    return sendRagProxyError(res, error, "RAG service is currently unavailable.");
   }
 }
 
@@ -124,6 +138,6 @@ export async function deleteRAGDocumentHandler(req: Request, res: Response) {
     return res.json(result);
   } catch (error: any) {
     console.warn("[RAG DELETE ERROR]", error?.message || error);
-    return res.status(503).json({ success: false, error: error.message || "Failed to delete document from RAG service." });
+    return sendRagProxyError(res, error, "Failed to delete document from RAG service.");
   }
 }

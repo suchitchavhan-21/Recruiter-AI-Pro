@@ -1,17 +1,21 @@
 import { Response } from "express";
 import multer from "multer";
+import { z } from "zod";
 import { extractDocumentText } from "../services/fileParser.service";
 import { scanResumeContent } from "../services/gemini.service";
-import { 
-  insertResume, 
-  listResumesByUserId, 
-  deleteResumeById, 
-  insertActivity, 
-  generateUUID 
+import {
+  insertResume,
+  listResumesByUserId,
+  countResumesByUserId,
+  updateResumeForUser,
+  deleteResumeById,
+  insertActivity,
+  generateUUID
 } from "../db/repository";
 import { ResumeRecord } from "../db/schema";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { ENV } from "../config/env";
+import { parsePaginationQuery } from "../middleware/validate";
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -30,7 +34,19 @@ const upload = multer({
 
 export const resumeUploadMiddleware = upload.single("resume");
 
-// 1. UPLOAD & SCAN RESUME
+export const updateResumeSchema = z.object({
+  atsScore: z.number().min(0).max(100),
+  matchScore: z.number().min(0).max(100).optional()
+});
+
+function isAcceptedResumeFile(mimeType: string, fileName: string): boolean {
+  return (
+    ENV.ALLOWED_MIME_TYPES.includes(mimeType) ||
+    /\.(pdf|docx|doc|txt)$/i.test(fileName)
+  );
+}
+
+// 1. UPLOAD & SCAN RESUME (supports multipart file, JSON base64Data, or plain resumeText)
 export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
@@ -38,7 +54,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
 
   let resumeText = "";
   let fileName = "Uploaded_Resume.pdf";
-  let fileSize = 102400;
+  let fileSize = 0;
   let mimeType = "application/pdf";
   const targetRole = req.body?.targetRole || "Senior Software Engineer";
 
@@ -56,7 +72,46 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
         error: { code: "PARSING_FAILED", message: parseErr.message || "Failed to extract text from document." }
       });
     }
-  } else if (req.body?.resumeText) {
+  } else if (typeof req.body?.base64Data === "string" && req.body.base64Data.trim().length > 0) {
+    fileName = req.body.fileName || "Uploaded_Resume.pdf";
+    mimeType = req.body.fileType || "application/pdf";
+
+    if (!isAcceptedResumeFile(mimeType, fileName)) {
+      return res.status(400).json({
+        success: false,
+        error: { code: "INVALID_FILE_FORMAT", message: "Invalid file format. Only PDF, DOCX, and TXT files are accepted." }
+      });
+    }
+
+    const base64Payload = req.body.base64Data.includes(",")
+      ? req.body.base64Data.split(",")[1]
+      : req.body.base64Data;
+    const buffer = Buffer.from(base64Payload, "base64");
+    fileSize = buffer.length;
+
+    if (fileSize === 0) {
+      return res.status(400).json({
+        success: false,
+        error: { code: "EMPTY_FILE", message: "Uploaded file payload is empty." }
+      });
+    }
+    if (fileSize > ENV.MAX_FILE_SIZE_BYTES) {
+      return res.status(413).json({
+        success: false,
+        error: { code: "FILE_TOO_LARGE", message: "Resume file exceeds maximum 10MB limit." }
+      });
+    }
+
+    try {
+      const extracted = await extractDocumentText(buffer, mimeType, fileName);
+      resumeText = extracted.text;
+    } catch (parseErr: any) {
+      return res.status(400).json({
+        success: false,
+        error: { code: "PARSING_FAILED", message: parseErr.message || "Failed to extract text from document." }
+      });
+    }
+  } else if (typeof req.body?.resumeText === "string" && req.body.resumeText.trim().length > 0) {
     resumeText = req.body.resumeText;
     fileName = req.body.fileName || "Pasted_Resume.txt";
     fileSize = Buffer.byteLength(resumeText, "utf8");
@@ -107,34 +162,94 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       metadata: { atsScore: analysis.atsScore, fileName }
     });
 
+    const roadmapRecommendations = (analysis.suggestions || []).map((s, idx) => ({
+      id: s.id || `r-${idx + 1}`,
+      priority: s.points >= 6 ? "High Priority" : s.points >= 4 ? "Medium Priority" : "Low Priority",
+      issue: s.title,
+      explanation: s.short,
+      current: s.before,
+      suggested: s.after,
+      atsGain: `+${s.points}%`,
+      recruiterBenefit: s.short
+    }));
+
     return res.status(200).json({
       success: true,
+      resumeId: resumeRecord.id,
+      atsScore: analysis.atsScore,
+      atsMatch: analysis.atsMatch,
+      parsedText: resumeText,
+      recruiterExecutiveSummary: analysis.summary,
+      roadmapRecommendations,
+      roleAlignment: {
+        targetRoleAlignmentScore: analysis.atsMatch,
+        detectedCurrentRole: analysis.targetRole || targetRole,
+        targetRoleAlignmentFeedback: analysis.summary,
+        presentTechSkills: analysis.sections?.skills?.found || [],
+        missingTechSkills: analysis.sections?.skills?.missing || []
+      },
       resume: resumeRecord,
       analysis
     });
   } catch (err: any) {
     console.error("[RESUME SCAN ERROR]:", err);
-    return res.status(500).json({
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
+    return res.status(status).json({
       success: false,
-      error: { code: "SCAN_FAILED", message: err.message || "Failed to audit resume." }
+      error: { code: err?.code || "SCAN_FAILED", message: err.message || "Failed to audit resume." }
     });
   }
 }
 
-// 2. LIST USER RESUMES
+// 2. LIST USER RESUMES (Paginated)
 export async function listResumesHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const resumes = await listResumesByUserId(req.user.userId);
+  const { limit, offset } = parsePaginationQuery(req.query, 50);
+  const [resumes, total] = await Promise.all([
+    listResumesByUserId(req.user.userId, { limit, offset }),
+    countResumesByUserId(req.user.userId)
+  ]);
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
+    hasMore: offset + resumes.length < total,
     resumes
   });
 }
 
-// 3. DELETE RESUME
+// 3. UPDATE RESUME SCORE (after applying optimizations)
+export async function updateResumeScoreHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.userId) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
+
+  const { id } = req.params;
+  const { atsScore, matchScore } = req.body;
+
+  const updated = await updateResumeForUser(id, req.user.userId, {
+    atsScore: Math.round(atsScore),
+    ...(typeof matchScore === "number" ? { matchScore: Math.round(matchScore) } : {})
+  });
+
+  if (!updated) {
+    return res.status(404).json({
+      success: false,
+      error: { code: "RESUME_NOT_FOUND", message: "Resume record not found." }
+    });
+  }
+
+  return res.status(200).json({
+    success: true,
+    resume: updated
+  });
+}
+
+// 4. DELETE RESUME
 export async function deleteResumeHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });

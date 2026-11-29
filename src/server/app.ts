@@ -1,7 +1,9 @@
 import express from "express";
 import cookieParser from "cookie-parser";
-import { applySecurityHeaders } from "./middleware/security";
+import { applySecurityHeaders, createRateLimiter, csrfProtectionMiddleware, ensureCsrfTokenCookie } from "./middleware/security";
 import { centralErrorHandler } from "./middleware/errorHandler";
+import { ENV } from "./config/env";
+import { getDatabase } from "./db/sqlite";
 import { authRouter } from "./routes/auth.routes";
 import { profileRouter } from "./routes/profile.routes";
 import { interviewRouter } from "./routes/interview.routes";
@@ -32,19 +34,25 @@ import {
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
   listInterviewsHandler,
+  getInterviewByIdHandler,
+  deleteInterviewHandler,
+  clearInterviewsHandler,
   listStarStoriesHandler, 
   saveStarStoryHandler, 
   deleteStarStoryHandler,
   analyzeJdSchema,
   evaluateInterviewSchema,
+  generateDraftAnswerSchema,
   evaluateStarSchema,
   saveStarSchema
 } from "./controllers/interview.controller";
 import { 
   uploadAndScanResumeHandler, 
   listResumesHandler, 
+  updateResumeScoreHandler,
   deleteResumeHandler, 
-  resumeUploadMiddleware 
+  resumeUploadMiddleware,
+  updateResumeSchema
 } from "./controllers/resume.controller";
 import { 
   submitApplicationHandler, 
@@ -77,13 +85,58 @@ export function createExpressApp(): express.Application {
   // Security Headers Middleware
   app.use(applySecurityHeaders);
 
-  // Health Check Endpoint
+  // Sliding-window rate limiters for API endpoints (including direct bridge routes)
+  const generalLimiter = createRateLimiter({
+    windowMs: ENV.RATE_LIMIT_WINDOW_MS,
+    max: ENV.RATE_LIMIT_MAX_GENERAL,
+    message: "Too many API requests. Please slow down and try again shortly."
+  });
+  const authLimiter = createRateLimiter({
+    windowMs: ENV.RATE_LIMIT_WINDOW_MS,
+    max: ENV.RATE_LIMIT_MAX_AUTH,
+    message: "Too many authentication attempts. Please wait 1 minute before trying again."
+  });
+  const aiLimiter = createRateLimiter({
+    windowMs: ENV.RATE_LIMIT_WINDOW_MS,
+    max: ENV.RATE_LIMIT_MAX_AI,
+    message: "AI rate limit reached. Please wait a moment before sending additional requests."
+  });
+
+  app.use("/api", generalLimiter);
+  app.use("/api", csrfProtectionMiddleware);
+
+  // CSRF Token Bootstrap Endpoint
+  app.get("/api/csrf-token", (req, res) => {
+    const csrfToken = ensureCsrfTokenCookie(req, res);
+    res.status(200).json({ success: true, csrfToken });
+  });
+
+  // Health Check Endpoint (validates SQLite database connectivity and AI readiness)
   app.get("/api/health", (req, res) => {
-    res.status(200).json({
-      status: "ok",
+    let dbOk = false;
+    try {
+      const row = getDatabase().prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+      dbOk = row?.ok === 1;
+    } catch {
+      dbOk = false;
+    }
+
+    const geminiConfigured = Boolean(
+      ENV.GEMINI_API_KEY &&
+      ENV.GEMINI_API_KEY.trim().length > 10 &&
+      !ENV.GEMINI_API_KEY.startsWith("mock_")
+    );
+
+    const status = dbOk ? "ok" : "degraded";
+    res.status(dbOk ? 200 : 503).json({
+      status,
       timestamp: new Date().toISOString(),
       service: "Recruiter AI Pro Engine",
-      version: "2.0.0"
+      version: "2.0.0",
+      checks: {
+        database: dbOk ? "ok" : "error",
+        geminiConfigured
+      }
     });
   });
 
@@ -104,13 +157,13 @@ export function createExpressApp(): express.Application {
   // (Guarantees every frontend button & fetch url continues working instantly)
   // ----------------------------------------------------
   // Auth Bridges
-  app.post("/api/register", validateBody(registerSchema), registerHandler);
-  app.post("/api/login", validateBody(loginSchema), loginHandler);
+  app.post("/api/register", authLimiter, validateBody(registerSchema), registerHandler);
+  app.post("/api/login", authLimiter, validateBody(loginSchema), loginHandler);
   app.post("/api/logout", requireAuth, logoutHandler);
   app.post("/api/refresh-token", refreshTokenHandler);
   app.get("/api/verify-email", verifyEmailHandler);
-  app.post("/api/forgot-password", validateBody(forgotPasswordSchema), forgotPasswordHandler);
-  app.post("/api/reset-password", validateBody(resetPasswordSchema), resetPasswordHandler);
+  app.post("/api/forgot-password", authLimiter, validateBody(forgotPasswordSchema), forgotPasswordHandler);
+  app.post("/api/reset-password", authLimiter, validateBody(resetPasswordSchema), resetPasswordHandler);
   app.get("/api/me", requireAuth, getMeHandler);
 
   // Profile Bridges
@@ -123,19 +176,23 @@ export function createExpressApp(): express.Application {
 
   // Interview & AI Bridges
   app.get("/api/interviews", requireAuth, listInterviewsHandler);
+  app.delete("/api/interviews", requireAuth, clearInterviewsHandler);
   app.get("/api/interviews/history", requireAuth, listInterviewsHandler);
-  app.post("/api/analyze-jd", requireAuth, validateBody(analyzeJdSchema), analyzeJdHandler);
-  app.post("/api/evaluate-interview", requireAuth, validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
-  app.post("/api/generate-draft-answer", requireAuth, generateDraftAnswerHandler);
-  app.post("/api/evaluate-star", requireAuth, validateBody(evaluateStarSchema), evaluateStarHandler);
+  app.get("/api/interviews/:id", requireAuth, getInterviewByIdHandler);
+  app.delete("/api/interviews/:id", requireAuth, deleteInterviewHandler);
+  app.post("/api/analyze-jd", requireAuth, aiLimiter, validateBody(analyzeJdSchema), analyzeJdHandler);
+  app.post("/api/evaluate-interview", requireAuth, aiLimiter, validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
+  app.post("/api/generate-draft-answer", requireAuth, aiLimiter, validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
+  app.post("/api/evaluate-star", requireAuth, aiLimiter, validateBody(evaluateStarSchema), evaluateStarHandler);
   app.get("/api/star-stories", requireAuth, listStarStoriesHandler);
   app.post("/api/star-stories", requireAuth, validateBody(saveStarSchema), saveStarStoryHandler);
   app.delete("/api/star-stories/:id", requireAuth, deleteStarStoryHandler);
 
   // Resume Bridges
-  app.post("/api/scan-resume", requireAuth, resumeUploadMiddleware, uploadAndScanResumeHandler);
-  app.post("/api/resumes", requireAuth, resumeUploadMiddleware, uploadAndScanResumeHandler);
+  app.post("/api/scan-resume", requireAuth, aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
+  app.post("/api/resumes", requireAuth, aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
   app.get("/api/resumes", requireAuth, listResumesHandler);
+  app.patch("/api/resumes/:id", requireAuth, validateBody(updateResumeSchema), updateResumeScoreHandler);
   app.delete("/api/resumes/:id", requireAuth, deleteResumeHandler);
 
   // Job Application Bridges

@@ -6,11 +6,14 @@ import {
   evaluateStarHandler, 
   listInterviewsHandler, 
   getInterviewByIdHandler, 
+  deleteInterviewHandler,
+  clearInterviewsHandler,
   listStarStoriesHandler, 
   saveStarStoryHandler, 
   deleteStarStoryHandler,
   analyzeJdSchema,
   evaluateInterviewSchema,
+  generateDraftAnswerSchema,
   evaluateStarSchema,
   saveStarSchema
 } from "../controllers/interview.controller";
@@ -32,14 +35,15 @@ interviewRouter.use(requireAuth);
 interviewRouter.post("/analyze-jd", aiLimiter, validateBody(analyzeJdSchema), analyzeJdHandler);
 interviewRouter.post("/evaluate", aiLimiter, validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
 interviewRouter.post("/evaluate-interview", aiLimiter, validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
-interviewRouter.post("/generate-draft-answer", aiLimiter, generateDraftAnswerHandler);
+interviewRouter.post("/generate-draft-answer", aiLimiter, validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
 interviewRouter.post("/evaluate-star", aiLimiter, validateBody(evaluateStarSchema), evaluateStarHandler);
 
 interviewRouter.get("/", listInterviewsHandler);
+interviewRouter.delete("/", clearInterviewsHandler);
 interviewRouter.get("/history", listInterviewsHandler);
 interviewRouter.get("/history/:id", getInterviewByIdHandler);
-interviewRouter.get("/:id", getInterviewByIdHandler);
-
 interviewRouter.get("/star-stories", listStarStoriesHandler);
 interviewRouter.post("/star-stories", validateBody(saveStarSchema), saveStarStoryHandler);
 interviewRouter.delete("/star-stories/:id", deleteStarStoryHandler);
+interviewRouter.get("/:id", getInterviewByIdHandler);
+interviewRouter.delete("/:id", deleteInterviewHandler);

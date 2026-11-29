@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { apiFetch } from "./lib/api";
+import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
 import { 
   Sparkles, 
   Terminal, 
@@ -58,26 +59,97 @@ import {
   UserProfile,
   UserActivity
 } from "./types";
-import { COMPANY_PRESETS } from "./data/companyRoles";
 
 import Sidebar from "./components/Sidebar";
 import BottomNav from "./components/BottomNav";
 import HomeDashboard from "./components/HomeDashboard";
-import InterviewWizard from "./components/InterviewWizard";
-import ActiveInterview from "./components/ActiveInterview";
-import JobsExplorer from "./components/JobsExplorer";
-import AnalyticsView from "./components/AnalyticsView";
-import StudyHub from "./components/StudyHub";
-import ProfileSettings from "./components/ProfileSettings";
-import FeedbackReport from "./components/FeedbackReport";
 import AuthPage from "./components/AuthPage";
-import EnterpriseResumeScanner from "./components/EnterpriseResumeScanner";
-import VoiceCalibrator from "./components/VoiceCalibrator";
-import RAGKnowledgeHub from "./components/RAGKnowledgeHub";
+
+const InterviewWizard = lazy(() => import("./components/InterviewWizard"));
+const ActiveInterview = lazy(() => import("./components/ActiveInterview"));
+const JobsExplorer = lazy(() => import("./components/JobsExplorer"));
+const AnalyticsView = lazy(() => import("./components/AnalyticsView"));
+const StudyHub = lazy(() => import("./components/StudyHub"));
+const ProfileSettings = lazy(() => import("./components/ProfileSettings"));
+const FeedbackReport = lazy(() => import("./components/FeedbackReport"));
+const EnterpriseResumeScanner = lazy(() => import("./components/EnterpriseResumeScanner"));
+const VoiceCalibrator = lazy(() => import("./components/VoiceCalibrator"));
+const RAGKnowledgeHub = lazy(() => import("./components/RAGKnowledgeHub"));
+
+function mapBackendInterview(rec: any): InterviewSession {
+  const created = rec.createdAt || new Date().toISOString();
+  return {
+    id: rec.id,
+    timestamp: new Date(created).toLocaleDateString() + " " + new Date(created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    company: rec.company || "Target Company",
+    role: rec.role || "Software Engineer",
+    persona: rec.persona || "mentor",
+    analysis: {
+      difficulty: rec.difficulty || "Senior",
+      skills: [],
+      companyTrends: "",
+      questions: Array.isArray(rec.questions) ? rec.questions : []
+    },
+    answers: Array.isArray(rec.answers) ? rec.answers : [],
+    evaluation: rec.evaluation || {
+      overallRating: "No Hire",
+      overallFeedback: "",
+      strengths: [],
+      improvements: [],
+      questionBreakdown: []
+    },
+    score: typeof rec.score === "number" ? rec.score : 0,
+    interviewerCount: rec.interviewerCount || 1
+  };
+}
+
+function mapBackendStory(rec: any): SavedSTARStory {
+  const created = rec.createdAt || new Date().toISOString();
+  return {
+    id: rec.id,
+    timestamp: new Date(created).toLocaleDateString(),
+    role: rec.role || rec.title || "STAR Story",
+    company: rec.company || "Self Drafted Story",
+    situation: rec.situation || "",
+    task: rec.task || "",
+    action: rec.action || "",
+    result: rec.result || "",
+    expertStory: rec.expertStory || "",
+    title: rec.title,
+    createdAt: rec.createdAt
+  };
+}
+
+function mapBackendApplication(rec: any): JobApplication {
+  const companyName = rec.company || "Company";
+  return {
+    id: rec.id,
+    timestamp: rec.appliedAt || rec.createdAt || new Date().toISOString(),
+    companyId: companyName.toLowerCase().replace(/[^a-z0-9]+/g, ""),
+    companyName,
+    roleTitle: rec.role || "Software Engineer",
+    roleCategory: rec.roleCategory || "Engineering",
+    applicantName: rec.applicantName || "Candidate",
+    applicantEmail: rec.applicantEmail || "",
+    coverLetter: rec.coverLetter || "",
+    status: rec.status || "Submitted",
+    appliedSlot: "SQLite Tracked Application",
+    screeningFeedback: rec.notes || "",
+    matchScore: typeof rec.matchScore === "number" ? rec.matchScore : 0
+  };
+}
 
 export default function App() {
-  // Navigation Tabs
-  const [activeTab, setActiveTab] = useState<"home" | "interview" | "jobs" | "dashboard" | "study" | "profile" | "resume" | "calibrate" | "rag">("home");
+  const initialRoute = React.useMemo(
+    () => parseAppRoute(window.location.pathname, window.location.search),
+    []
+  );
+
+  // Navigation Tabs & URL-synced routing
+  const [activeTab, setActiveTab] = useState<AppTab>(initialRoute.tab);
+  const [deepLinkedInterviewId, setDeepLinkedInterviewId] = useState<string | null>(
+    initialRoute.interviewId || null
+  );
   
   // Real Authentication states
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -96,9 +168,16 @@ export default function App() {
   const [activeRole, setActiveRole] = useState("");
   const [activeInterviewerCount, setActiveInterviewerCount] = useState<number>(1);
 
-  // Post-Interview Evaluation states
+  // Post-Interview Evaluation & Replay metadata states
   const [isEvaluationLoading, setIsEvaluationLoading] = useState(false);
   const [latestFeedbackReport, setLatestFeedbackReport] = useState<FeedbackType | null>(null);
+  const [activeReplayMeta, setActiveReplayMeta] = useState<{
+    company?: string;
+    role?: string;
+    persona?: string;
+    interviewerCount?: number;
+    timestamp?: string;
+  } | null>(null);
 
   // Priority Referral Slot modal
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
@@ -129,18 +208,85 @@ export default function App() {
     setTimeout(() => setNotification(null), 4000);
   };
 
-  // Fetch workspace data locally on mount
-  const checkActiveAuthSession = async () => {
+  // Fetch persisted workspace data from SQLite backend
+  const loadWorkspaceData = useCallback(async (targetInterviewId?: string | null) => {
+    try {
+      const [intRes, storyRes, appsRes] = await Promise.all([
+        apiFetch("/api/interviews"),
+        apiFetch("/api/star-stories"),
+        apiFetch("/api/applications")
+      ]);
+
+      let mappedSessions: InterviewSession[] = [];
+      if (intRes.ok) {
+        const intData = await intRes.json();
+        if (Array.isArray(intData.interviews)) {
+          mappedSessions = intData.interviews.map(mapBackendInterview);
+          setSessionsHistory(mappedSessions);
+        }
+      }
+
+      if (storyRes.ok) {
+        const storyData = await storyRes.json();
+        if (Array.isArray(storyData.stories)) {
+          setSavedStarStories(storyData.stories.map(mapBackendStory));
+        }
+      }
+
+      if (appsRes.ok) {
+        const appsData = await appsRes.json();
+        if (Array.isArray(appsData.applications)) {
+          setApplications(appsData.applications.map(mapBackendApplication));
+        }
+      }
+
+      if (targetInterviewId) {
+        const matched = mappedSessions.find((s) => s.id === targetInterviewId);
+        if (matched) {
+          setLatestFeedbackReport(matched.evaluation);
+          setActiveAnswers(matched.answers);
+          setActiveReplayMeta({
+            company: matched.company,
+            role: matched.role,
+            persona: matched.persona,
+            interviewerCount: matched.interviewerCount,
+            timestamp: matched.timestamp
+          });
+        } else {
+          const singleRes = await apiFetch(`/api/interviews/${encodeURIComponent(targetInterviewId)}`);
+          if (singleRes.ok) {
+            const singleData = await singleRes.json();
+            if (singleData?.interview) {
+              const singleMapped = mapBackendInterview(singleData.interview);
+              setLatestFeedbackReport(singleMapped.evaluation);
+              setActiveAnswers(singleMapped.answers);
+              setActiveReplayMeta({
+                company: singleMapped.company,
+                role: singleMapped.role,
+                persona: singleMapped.persona,
+                interviewerCount: singleMapped.interviewerCount,
+                timestamp: singleMapped.timestamp
+              });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Failed loading workspace data from SQLite:", err);
+    }
+  }, []);
+
+  // Fetch active auth session on mount / login
+  const checkActiveAuthSession = useCallback(async (targetInterviewId?: string | null) => {
     try {
       const res = await apiFetch("/api/profile");
       if (res.ok) {
         const data = await res.json();
         const userObj = data.user || data;
         if (userObj && (userObj.id || userObj.email || userObj.fullName || userObj.name)) {
-          setCurrentUser({
+          const mappedUser: UserProfile = {
             id: userObj.id,
             name: userObj.fullName || userObj.name || "Candidate",
-            fullName: userObj.fullName || userObj.name || "Candidate",
             email: userObj.email || "",
             roleTitle: userObj.role === "admin" ? "System Administrator" : "Candidate Engineer",
             joinedAt: userObj.createdAt || userObj.joinedAt || new Date().toISOString(),
@@ -148,19 +294,29 @@ export default function App() {
             role: userObj.role || "candidate",
             profilePhoto: userObj.profilePhoto || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120",
             phoneNumber: userObj.phoneNumber || ""
-          });
-        } else {
-          setCurrentUser(null);
+          };
+          setCurrentUser(mappedUser);
+          setApplyCandidateName(mappedUser.name);
+          setApplyCandidateEmail(mappedUser.email);
+          await loadWorkspaceData(targetInterviewId);
+          return;
         }
-      } else {
-        setCurrentUser(null);
       }
+      setCurrentUser(null);
     } catch (err) {
       console.error("Auth session check failed:", err);
       setCurrentUser(null);
     }
-    setApplications(seedApplicationsList());
-  };
+  }, [loadWorkspaceData]);
+
+  const navigateTo = useCallback((tab: AppTab, interviewId?: string) => {
+    setActiveTab(tab);
+    setDeepLinkedInterviewId(interviewId || null);
+    const nextPath = routeToPath(tab, interviewId);
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ tab, interviewId }, "", nextPath);
+    }
+  }, []);
 
   const handleUpdateCurrentUser = (updated: any) => {
     const userObj = updated.user || updated;
@@ -177,89 +333,139 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await apiFetch("/api/logout", { method: "POST" });
-      setCurrentUser(null);
-      setActiveTab("home");
-      showNotification("Session logged out successfully.", "success");
     } catch (err) {
       console.error("Logout failed:", err);
+    } finally {
       setCurrentUser(null);
+      setSessionsHistory([]);
+      setSavedStarStories([]);
+      setApplications([]);
+      setLatestFeedbackReport(null);
+      setActiveReplayMeta(null);
+      setActiveSessionQuestions(null);
+      navigateTo("home");
+      showNotification("Session logged out successfully.", "success");
     }
   };
 
-  // Seed standard opportunities inside the jobs dashboard
-  const seedApplicationsList = () => {
-    const list: JobApplication[] = [];
-    COMPANY_PRESETS.forEach(comp => {
-      comp.roles.forEach((role, idx) => {
-        list.push({
-          id: `${comp.id}-role-${idx}`,
-          timestamp: new Date(Date.now() - idx * 3 * 3600 * 1000).toISOString(),
-          companyId: comp.id,
-          companyName: comp.name,
-          roleTitle: role.title,
-          roleCategory: role.category,
-          applicantName: currentUser?.name || "Anonymous Candidate",
-          applicantEmail: currentUser?.email || "candidate@example.com",
-          coverLetter: "",
-          status: idx % 3 === 0 ? "Interview Scheduled" : "Screening",
-          appliedSlot: idx % 2 === 0 ? "Fast-Track Referral Slot (Priority A)" : "Standard Direct Application Slot",
-          screeningFeedback: "ATS Match: calibrated. Complete your mock interview loop with AI recruiter to schedule coordinator call.",
-          matchScore: idx % 2 === 0 ? 89 : 82,
-          jdFullText: role.text,
-          skillsRequired: comp.id === "google" ? ["JAX", "Distributed Infrastructure", "LLMs", "Systems Design"] : 
-                          comp.id === "stripe" ? ["SQL", "PCI-DSS", "mTLS Encryption", "Double-Entry Ledger"] : 
-                          ["Software Architecture", "Systems Design", "Technical Communication", "API Design"],
-          location: comp.id === "google" ? "Mountain View, CA" : comp.id === "stripe" ? "San Francisco, CA" : "Remote, US",
-          salaryRange: comp.id === "google" ? "$185,000 - $240,000" : comp.id === "stripe" ? "$170,000 - $210,000" : "$160,000 - $200,000",
-          remoteBadge: idx % 2 === 0,
-          difficultyBadge: idx % 3 === 0 ? "Staff" : idx % 3 === 1 ? "Senior" : "Mid",
-          category: role.category,
-          industryContext: comp.industry
-        });
-      });
-    });
-    return list;
-  };
-
-  // Mount logic
+  // Mount logic + URL popstate listener
   useEffect(() => {
-    checkActiveAuthSession();
-
-    // Recover history from local store
-    try {
-      const storedHistory = localStorage.getItem("recruiter_ai_sessions");
-      if (storedHistory) setSessionsHistory(JSON.parse(storedHistory));
-
-      const storedStories = localStorage.getItem("recruiter_ai_saved_stories");
-      if (storedStories) setSavedStarStories(JSON.parse(storedStories));
-    } catch (err) {
-      console.warn("Recovering storage drills failed:", err);
+    if (initialRoute.verifiedEmail !== undefined) {
+      showNotification(
+        `Email verified${initialRoute.verifiedEmail ? ` for ${initialRoute.verifiedEmail}` : ""}! You can now sign in.`,
+        "success"
+      );
+      window.history.replaceState({}, "", routeToPath(initialRoute.tab, initialRoute.interviewId));
     }
-  }, []);
 
-  const saveSessionsHistory = (newHistory: InterviewSession[]) => {
-    setSessionsHistory(newHistory);
-    localStorage.setItem("recruiter_ai_sessions", JSON.stringify(newHistory));
+    checkActiveAuthSession(initialRoute.interviewId);
+
+    const onPopState = () => {
+      const parsed = parseAppRoute(window.location.pathname, window.location.search);
+      setActiveTab(parsed.tab);
+      setDeepLinkedInterviewId(parsed.interviewId || null);
+      if (parsed.tab === "interview" && parsed.interviewId) {
+        setSessionsHistory((current) => {
+          const found = current.find((s) => s.id === parsed.interviewId);
+          if (found) {
+            setLatestFeedbackReport(found.evaluation);
+            setActiveAnswers(found.answers);
+            setActiveReplayMeta({
+              company: found.company,
+              role: found.role,
+              persona: found.persona,
+              interviewerCount: found.interviewerCount,
+              timestamp: found.timestamp
+            });
+          }
+          return current;
+        });
+      } else {
+        setLatestFeedbackReport(null);
+        setActiveReplayMeta(null);
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [checkActiveAuthSession, initialRoute]);
+
+  const handleDeleteSession = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/interviews/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error("Failed to delete interview session.");
+      }
+      setSessionsHistory((prev) => prev.filter((s) => s.id !== id));
+      if (deepLinkedInterviewId === id) {
+        setLatestFeedbackReport(null);
+        navigateTo("dashboard");
+      }
+      showNotification("Previous mock session deleted.", "success");
+    } catch (err: any) {
+      showNotification(err?.message || "Failed to delete mock session.", "error");
+    }
   };
 
-  const handleDeleteSession = (id: string) => {
-    const updated = sessionsHistory.filter(s => s.id !== id);
-    saveSessionsHistory(updated);
-    showNotification("Previous mock session deleted.", "success");
+  const handleClearAllSessions = async () => {
+    try {
+      const res = await apiFetch("/api/interviews", { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error("Failed to clear interview history.");
+      }
+      setSessionsHistory([]);
+      setLatestFeedbackReport(null);
+      showNotification("All previous mock sessions cleared.", "success");
+    } catch (err: any) {
+      showNotification(err?.message || "Failed to clear interview history.", "error");
+    }
   };
 
-  const handleClearAllSessions = () => {
-    saveSessionsHistory([]);
-    showNotification("All previous mock sessions cleared.", "success");
+  const handleSaveStarStory = async (story: SavedSTARStory): Promise<boolean> => {
+    try {
+      const res = await apiFetch("/api/star-stories", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          role: story.role,
+          company: story.company || "Self Drafted Story",
+          situation: story.situation,
+          task: story.task || "",
+          action: story.action || "",
+          result: story.result || "",
+          expertStory: story.expertStory || "",
+          title: story.title || story.role
+        })
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || "Failed to save STAR story.");
+      }
+      const data = await res.json();
+      const persisted = data?.story ? mapBackendStory(data.story) : story;
+      setSavedStarStories((prev) => [persisted, ...prev]);
+      return true;
+    } catch (err: any) {
+      showNotification(err?.message || "Failed to save STAR story.", "error");
+      return false;
+    }
   };
 
-  const saveStarStories = (newStories: SavedSTARStory[]) => {
-    setSavedStarStories(newStories);
-    localStorage.setItem("recruiter_ai_saved_stories", JSON.stringify(newStories));
+  const handleDeleteStarStory = async (id: string) => {
+    try {
+      const res = await apiFetch(`/api/star-stories/${encodeURIComponent(id)}`, { method: "DELETE" });
+      if (!res.ok) {
+        throw new Error("Failed to delete STAR story.");
+      }
+      setSavedStarStories((prev) => prev.filter((s) => s.id !== id));
+      showNotification("STAR story removed.", "success");
+    } catch (err: any) {
+      showNotification(err?.message || "Failed to delete STAR story.", "error");
+    }
   };
 
-  const saveApplications = (newApps: JobApplication[]) => {
-    setApplications(newApps);
+  const handleApplicationPersisted = (newApp: JobApplication) => {
+    setApplications((prev) => [newApp, ...prev]);
   };
 
   // Trigger JD analysis & formulate questions
@@ -334,7 +540,7 @@ export default function App() {
     if (!activeSessionQuestions) return;
 
     const currentQ = activeSessionQuestions[currentQuestionIndex];
-    let finalAnswers = [...activeAnswers, {
+    const finalAnswers = [...activeAnswers, {
       questionId: currentQ.id,
       questionText: currentQ.text,
       type: currentQ.type,
@@ -342,7 +548,7 @@ export default function App() {
     }];
 
     // If we finished early (i.e. currentQuestionIndex is not the last index),
-    // append all remaining questions as "[Skipped/Ended interview early]" so they appear in the final report
+    // append remaining questions as "[Skipped/Ended interview early]" so they appear in the final report
     if (currentQuestionIndex < activeSessionQuestions.length - 1) {
       for (let i = currentQuestionIndex + 1; i < activeSessionQuestions.length; i++) {
         finalAnswers.push({
@@ -354,8 +560,6 @@ export default function App() {
       }
     }
 
-    setActiveAnswers(finalAnswers);
-    setActiveSessionQuestions(null); // Exit active simulator
     setIsEvaluationLoading(true);
 
     try {
@@ -380,147 +584,51 @@ export default function App() {
         throw new Error(typeof errMsg === "string" ? errMsg : JSON.stringify(errMsg));
       }
 
-      const report: FeedbackType = await res.json();
+      const report: FeedbackType & { id?: string; interview?: any } = await res.json();
+      setActiveAnswers(finalAnswers);
+      setActiveSessionQuestions(null);
       setLatestFeedbackReport(report);
 
       let computedScore = Number(report.score);
-      if (isNaN(computedScore)) {
-        if (report.questionBreakdown && report.questionBreakdown.length > 0) {
-          const valid = report.questionBreakdown.map(q => Number(q.score)).filter(s => !isNaN(s));
-          if (valid.length > 0) {
-            computedScore = Math.round(valid.reduce((a, b) => a + b, 0) / valid.length);
-          }
+      if (isNaN(computedScore) && report.questionBreakdown && report.questionBreakdown.length > 0) {
+        const valid = report.questionBreakdown.map(q => Number(q.score)).filter(s => !isNaN(s));
+        if (valid.length > 0) {
+          computedScore = Math.round(valid.reduce((a, b) => a + b, 0) / valid.length);
         }
       }
-      if (isNaN(computedScore)) {
-        const isStrong = report.overallRating?.toLowerCase().includes("strong");
-        const isLean = report.overallRating?.toLowerCase().includes("lean");
-        computedScore = isStrong ? 88 : isLean ? 74 : 45;
-      }
-      computedScore = Math.max(0, Math.min(100, Math.round(computedScore)));
+      computedScore = isNaN(computedScore) ? 0 : Math.max(0, Math.min(100, Math.round(computedScore)));
 
-      // Persist as a historical drill
-      const newSession: InterviewSession = {
-        id: "session-" + Date.now(),
-        timestamp: new Date().toLocaleDateString() + " " + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        company: activeCompany,
-        role: activeRole,
-        persona: activeInterviewerPersona,
-        analysis: activeAnalysis || { difficulty: "Senior", skills: [], companyTrends: "", questions: [] },
-        answers: finalAnswers,
-        evaluation: report,
-        score: computedScore,
-        interviewerCount: activeInterviewerCount
-      };
-      
-      saveSessionsHistory([newSession, ...sessionsHistory]);
-      showNotification("Interview evaluation fully calibrated!", "success");
+      // Persist in local state using the authoritative SQLite ID returned by /api/evaluate-interview
+      const persistedId = report.interview?.id || report.id || ("session-" + Date.now());
+      const newSession: InterviewSession = report.interview
+        ? mapBackendInterview(report.interview)
+        : {
+            id: persistedId,
+            timestamp: new Date().toLocaleDateString() + " " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+            company: activeCompany,
+            role: activeRole,
+            persona: activeInterviewerPersona,
+            analysis: activeAnalysis || { difficulty: "Senior", skills: [], companyTrends: "", questions: [] },
+            answers: finalAnswers,
+            evaluation: report,
+            score: computedScore,
+            interviewerCount: activeInterviewerCount
+          };
+
+      setSessionsHistory((prev) => [newSession, ...prev]);
+      setActiveReplayMeta({
+        company: newSession.company,
+        role: newSession.role,
+        persona: newSession.persona,
+        interviewerCount: newSession.interviewerCount,
+        timestamp: newSession.timestamp
+      });
+      navigateTo("interview", persistedId);
+      showNotification("Interview evaluation completed!", "success");
 
     } catch (err: any) {
-      showNotification("Server evaluation timed out. Generating dynamic assessment report.", "error");
-      
-      const isAnswerEmptyHeuristic = (textStr?: string): boolean => {
-        if (!textStr) return true;
-        const trimmed = textStr.trim().toLowerCase();
-        return (
-          trimmed === "" ||
-          trimmed === "skip" ||
-          trimmed === "skipped" ||
-          trimmed === "no answer" ||
-          trimmed === "n/a" ||
-          trimmed.startsWith("[skipped") ||
-          trimmed.includes("[skipped/ended interview early]") ||
-          trimmed.length < 5
-        );
-      };
-
-      let nonSkipped = 0;
-      let totalWords = 0;
-      finalAnswers.forEach(qa => {
-        const txt = (qa.answerText || "").trim();
-        if (!isAnswerEmptyHeuristic(txt)) {
-          nonSkipped++;
-          totalWords += txt.split(/\s+/).filter(w => w.length > 0).length;
-        }
-      });
-
-      const avgWords = nonSkipped > 0 ? totalWords / nonSkipped : 0;
-      let computedScore = 82;
-      let rating = "Strong Hire";
-      let feedbackText = "Solid structural responses provided across the interview questions.";
-
-      if (nonSkipped === 0) {
-        computedScore = 0;
-        rating = "No Hire";
-        feedbackText = "No responses were provided during this interview simulation. All questions were skipped or left blank.";
-      } else if (avgWords < 10) {
-        computedScore = 20;
-        rating = "No Hire";
-        feedbackText = "Responses provided were extremely short or fragmented, lacking necessary depth and architectural context.";
-      } else if (avgWords < 25) {
-        computedScore = 55;
-        rating = "Lean Hire";
-        feedbackText = "Answers were brief but identified core concepts. Further elaboration on trade-offs and metrics is recommended.";
-      }
-
-      const questionBreakdown = finalAnswers.map((qa, idx) => {
-        const txt = (qa.answerText || "").trim();
-        const empty = isAnswerEmptyHeuristic(txt);
-        const words = txt.split(/\s+/).filter(w => w.length > 0).length;
-        let qScore = empty ? 0 : words < 10 ? 25 : words < 25 ? 60 : 85;
-        const critiqueText = empty ? "Skipped question." : words < 10 ? "Response was very brief." : "Good response covering key points.";
-        const modelText = `A principal engineer would outline a clear situation, technical trade-offs, and metrics for "${qa.questionText}".`;
-        return {
-          questionId: idx + 1,
-          questionText: qa.questionText || `Question ${idx + 1}`,
-          critique: critiqueText,
-          feedback: critiqueText,
-          score: qScore,
-          modelAnswer: modelText,
-          modelAnswerSuggestion: modelText
-        };
-      });
-
-      const fallbackReport: FeedbackType = {
-        overallRating: rating,
-        overallFeedback: feedbackText,
-        score: computedScore,
-        strengths: nonSkipped > 0 ? ["Attempted questions with relevant concepts.", "Good communication style."] : [],
-        improvements: ["Elaborate with specific metrics and STAR formatting.", "Detail architectural trade-offs."],
-        questionBreakdown,
-        mistakesMade: nonSkipped === 0 ? ["No responses provided."] : ["Could expand on operational metrics."],
-        practicePlan: ["Practice speaking and writing structured STAR responses."],
-        panelFeedback: {
-          hr: {
-            score: computedScore,
-            feedback: nonSkipped === 0 ? "No behavioral responses provided." : "Demonstrated baseline communication.",
-            strengths: nonSkipped > 0 ? ["Clear phrasing"] : [],
-            weaknesses: nonSkipped === 0 ? ["No response"] : ["Lacks STAR metrics"]
-          },
-          technical: {
-            score: computedScore,
-            feedback: nonSkipped === 0 ? "No technical answers provided." : "Showed domain familiarity.",
-            strengths: nonSkipped > 0 ? ["Tech awareness"] : [],
-            weaknesses: nonSkipped === 0 ? ["No response"] : ["Needs deeper system trade-offs"]
-          }
-        }
-      };
-
-      setLatestFeedbackReport(fallbackReport);
-
-      const newSession: InterviewSession = {
-        id: "session-" + Date.now(),
-        timestamp: new Date().toLocaleDateString(),
-        company: activeCompany,
-        role: activeRole,
-        persona: activeInterviewerPersona,
-        analysis: activeAnalysis || { difficulty: "Senior", skills: [], companyTrends: "", questions: [] },
-        answers: finalAnswers,
-        evaluation: fallbackReport,
-        score: computedScore,
-        interviewerCount: activeInterviewerCount
-      };
-      saveSessionsHistory([newSession, ...sessionsHistory]);
+      // Do NOT invent scores using word-count heuristics on AI failure; preserve the session so user can retry.
+      showNotification(err?.message || "Interview evaluation service is temporarily unavailable. Please try submitting again.", "error");
     } finally {
       setIsEvaluationLoading(false);
     }
@@ -530,7 +638,8 @@ export default function App() {
   const handlePracticeJobDirect = (company: string, role: string, jdText: string) => {
     setActiveCompany(company);
     setActiveRole(role);
-    setActiveTab("interview");
+    setLatestFeedbackReport(null);
+    navigateTo("interview");
     
     handleStartSimulation({
       company: company,
@@ -542,7 +651,7 @@ export default function App() {
     });
   };
 
-  // Handle priority referral submit
+  // Handle priority referral submit (persisted to SQLite)
   const handleReferralSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedJobForApply) return;
@@ -552,11 +661,13 @@ export default function App() {
     try {
       const isAttached = applySelectedStoryId !== "custom";
       const attachedStory = savedStarStories.find(s => s.id === applySelectedStoryId);
-      
-      const score = isAttached ? Math.floor(Math.random() * 8) + 90 : Math.floor(Math.random() * 12) + 74;
-      const feedbackText = isAttached 
-        ? `Fast-Track Approved: Attached STAR Story ('${attachedStory?.title}') quantified measurable high-scale outcome.` 
-        : `Profile screened. Match rate is ${score}%.`;
+      const avgSessionScore = sessionsHistory.length > 0
+        ? Math.round(sessionsHistory.reduce((acc, s) => acc + (s.score || 0), 0) / sessionsHistory.length)
+        : 0;
+      const computedMatchScore = Math.min(100, avgSessionScore > 0 ? avgSessionScore + (isAttached ? 5 : 0) : (isAttached ? 85 : 70));
+      const feedbackText = isAttached
+        ? `Fast-Track Channel: Attached STAR Story ('${attachedStory?.title || attachedStory?.role || "Story"}').`
+        : `Submitted via ${applySelectedSlot}.`;
 
       const res = await apiFetch("/api/applications", {
         method: "POST",
@@ -564,27 +675,36 @@ export default function App() {
         body: JSON.stringify({
           company: selectedJobForApply.companyName,
           role: selectedJobForApply.roleTitle,
+          roleCategory: selectedJobForApply.roleCategory || "Engineering",
+          applicantName: applyCandidateName.trim() || currentUser?.name || "Candidate",
+          applicantEmail: applyCandidateEmail.trim() || currentUser?.email || "",
           status: isAttached ? "Interview Scheduled" : "Screening",
+          coverLetter: applyCoverLetter,
+          matchScore: computedMatchScore,
           notes: applyCoverLetter || feedbackText,
           interviewDate: ""
         })
       });
 
-      if (res.ok) {
-        showNotification(`Priority application processed for ${selectedJobForApply.roleTitle}!`, "success");
-        // Reload list
-        const resApps = await apiFetch("/api/applications");
-        if (resApps.ok) {
-          const apps = await resApps.json();
-          setApplications(apps);
-        }
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || "Failed to submit application.");
       }
 
-    } catch (err) {
+      showNotification(`Priority application submitted for ${selectedJobForApply.roleTitle}!`, "success");
+      const resApps = await apiFetch("/api/applications");
+      if (resApps.ok) {
+        const appsData = await resApps.json();
+        if (Array.isArray(appsData?.applications)) {
+          setApplications(appsData.applications.map(mapBackendApplication));
+        }
+      }
+      setIsApplyModalOpen(false);
+    } catch (err: any) {
       console.error("Referral submit error:", err);
+      showNotification(err?.message || "Failed to submit application.", "error");
     } finally {
       setIsSubmittingReferral(false);
-      setIsApplyModalOpen(false);
     }
   };
 
@@ -596,36 +716,67 @@ export default function App() {
   };
 
   const handleSetTab = (tab: string) => {
-    setActiveTab(tab as any);
+    setLatestFeedbackReport(null);
+    navigateTo(tab as AppTab);
   };
 
   if (!currentUser) {
     return (
       <AuthPage 
-        onLoginSuccess={() => checkActiveAuthSession()} 
-        showNotification={showNotification} 
+        onLoginSuccess={() => checkActiveAuthSession(deepLinkedInterviewId)} 
+        showNotification={showNotification}
+        initialView={initialRoute.authMode === "reset" ? "reset" : "login"}
+        initialResetToken={initialRoute.resetToken || ""}
       />
     );
   }
 
   if (currentUser && activeSessionQuestions) {
     return (
-      <ActiveInterview 
-        questions={activeSessionQuestions} 
-        currentQuestionIndex={currentQuestionIndex} 
-        onNextQuestion={handleNextQuestion} 
-        onFinishInterview={handleFinishInterview} 
-        persona={activeInterviewerPersona} 
-        companyName={activeCompany} 
-        roleName={activeRole} 
-        interviewerCount={activeInterviewerCount}
-        currentUser={currentUser}
-        onExitSession={() => {
-          setActiveSessionQuestions(null);
-          setActiveTab("home");
-          showNotification("Exited live simulation session.", "info");
-        }}
-      />
+      <>
+        {notification && (
+          <div className={`fixed top-5 right-6 z-50 p-4 rounded-xl border shadow-lg max-w-sm animate-slide-up flex gap-3 items-start text-xs font-mono ${
+            notification.type === "success" 
+              ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" 
+              : notification.type === "error" 
+              ? "bg-rose-500/10 border-rose-500/20 text-rose-400" 
+              : "bg-indigo-500/10 border-indigo-500/20 text-indigo-400"
+          }`}>
+            <span className="w-2 h-2 rounded-full bg-current mt-1.5 shrink-0" />
+            <p>{notification.message}</p>
+          </div>
+        )}
+        {isEvaluationLoading && (
+          <div className="fixed inset-0 z-50 bg-[#09090B]/95 backdrop-blur-xl flex items-center justify-center p-6">
+            <div className="text-center max-w-xl mx-auto space-y-5 animate-fade-in">
+              <div className="relative w-14 h-14 mx-auto flex items-center justify-center">
+                <Loader className="h-10 w-10 text-[#6D5EF8] animate-spin" />
+                <Sparkles className="h-4 w-4 text-[#6D5EF8] absolute m-auto animate-pulse" />
+              </div>
+              <h3 className="text-base font-bold text-white">Compiling AI Evaluation Scorecard...</h3>
+              <p className="text-xs text-slate-400 font-mono leading-relaxed">
+                Aggregating system design trade-offs, quantifying communication pace, measuring keyword metrics, and rating answers against elite hiring bars. One moment...
+              </p>
+            </div>
+          </div>
+        )}
+        <ActiveInterview 
+          questions={activeSessionQuestions} 
+          currentQuestionIndex={currentQuestionIndex} 
+          onNextQuestion={handleNextQuestion} 
+          onFinishInterview={handleFinishInterview} 
+          persona={activeInterviewerPersona} 
+          companyName={activeCompany} 
+          roleName={activeRole} 
+          interviewerCount={activeInterviewerCount}
+          currentUser={currentUser}
+          onExitSession={() => {
+            setActiveSessionQuestions(null);
+            navigateTo("home");
+            showNotification("Exited live simulation session.", "info");
+          }}
+        />
+      </>
     );
   }
 
@@ -728,118 +879,143 @@ export default function App() {
             <HomeDashboard 
               currentUser={currentUser} 
               sessionsHistory={sessionsHistory} 
-              onStartInterview={() => setActiveTab("interview")}
-              onExploreCompanies={() => setActiveTab("jobs")}
-              onNavigateToStudy={() => setActiveTab("study")}
-              onNavigateToResume={() => setActiveTab("resume")}
-              onNavigateToCalibrate={() => setActiveTab("calibrate")}
+              onStartInterview={() => handleSetTab("interview")}
+              onExploreCompanies={() => handleSetTab("jobs")}
+              onNavigateToStudy={() => handleSetTab("study")}
+              onNavigateToResume={() => handleSetTab("resume")}
+              onNavigateToCalibrate={() => handleSetTab("calibrate")}
             />
           )}
 
-          {/* TAB 2: INTERVIEW SIMULATOR */}
-          {!isEvaluationLoading && activeTab === "interview" && (
-            <>
-              {!activeSessionQuestions && !latestFeedbackReport && (
-                <InterviewWizard 
-                  onStartSimulation={handleStartSimulation} 
-                  isAnalyzing={isWizardAnalyzing} 
-                />
-              )}
+          <Suspense
+            fallback={
+              <div className="py-20 text-center space-y-3 animate-fade-in">
+                <Loader className="h-7 w-7 text-[#6D5EF8] animate-spin mx-auto" />
+                <p className="text-xs text-slate-400 font-mono">Loading workspace module...</p>
+              </div>
+            }
+          >
+            {/* TAB 2: INTERVIEW SIMULATOR */}
+            {!isEvaluationLoading && activeTab === "interview" && (
+              <>
+                {!activeSessionQuestions && !latestFeedbackReport && (
+                  <InterviewWizard 
+                    onStartSimulation={handleStartSimulation} 
+                    isAnalyzing={isWizardAnalyzing} 
+                    sessionsHistory={sessionsHistory}
+                  />
+                )}
 
-              {activeSessionQuestions && (
-                <ActiveInterview 
-                  questions={activeSessionQuestions} 
-                  currentQuestionIndex={currentQuestionIndex} 
-                  onNextQuestion={handleNextQuestion} 
-                  onFinishInterview={handleFinishInterview} 
-                  persona={activeInterviewerPersona} 
-                  companyName={activeCompany} 
-                  roleName={activeRole} 
-                  interviewerCount={activeInterviewerCount}
-                />
-              )}
+                {activeSessionQuestions && (
+                  <ActiveInterview 
+                    questions={activeSessionQuestions} 
+                    currentQuestionIndex={currentQuestionIndex} 
+                    onNextQuestion={handleNextQuestion} 
+                    onFinishInterview={handleFinishInterview} 
+                    persona={activeInterviewerPersona} 
+                    companyName={activeCompany} 
+                    roleName={activeRole} 
+                    interviewerCount={activeInterviewerCount}
+                  />
+                )}
 
-              {latestFeedbackReport && !activeSessionQuestions && (
-                <FeedbackReport 
-                  evaluation={latestFeedbackReport} 
-                  onBackToDashboard={() => {
-                    setLatestFeedbackReport(null);
-                    setActiveTab("home");
-                  }} 
-                  onNavigateToStudy={() => {
-                    setLatestFeedbackReport(null);
-                    setActiveTab("study");
-                  }} 
-                  questions={activeAnswers.map(ans => ({ id: ans.questionId, text: ans.questionText, expectedFocus: "", type: ans.type }))}
-                />
-              )}
-            </>
-          )}
+                {latestFeedbackReport && !activeSessionQuestions && (
+                  <FeedbackReport 
+                    evaluation={latestFeedbackReport} 
+                    onBackToDashboard={() => {
+                      setLatestFeedbackReport(null);
+                      setActiveReplayMeta(null);
+                      navigateTo("home");
+                    }} 
+                    onNavigateToStudy={() => {
+                      setLatestFeedbackReport(null);
+                      setActiveReplayMeta(null);
+                      navigateTo("study");
+                    }} 
+                    questions={activeAnswers.map(ans => ({ id: ans.questionId, text: ans.questionText, expectedFocus: "", type: ans.type }))}
+                    answers={activeAnswers}
+                    sessionMeta={activeReplayMeta || undefined}
+                  />
+                )}
+              </>
+            )}
 
-          {/* TAB 3: JOBS BOARD */}
-          {!isEvaluationLoading && activeTab === "jobs" && (
-            <JobsExplorer 
-              applications={applications} 
-              onPracticeJob={handlePracticeJobDirect} 
-              onOpenApplyModal={handleOpenReferralModal} 
-              onSaveApplications={saveApplications}
-              savedStarStories={savedStarStories}
-              currentUser={currentUser}
-            />
-          )}
+            {/* TAB 3: JOBS BOARD */}
+            {!isEvaluationLoading && activeTab === "jobs" && (
+              <JobsExplorer 
+                applications={applications} 
+                onPracticeJob={handlePracticeJobDirect} 
+                onOpenApplyModal={handleOpenReferralModal} 
+                onApplicationSubmitted={handleApplicationPersisted}
+                savedStarStories={savedStarStories}
+                currentUser={currentUser}
+              />
+            )}
 
-          {/* TAB 4: CALIBRATION METRICS / ANALYTICS */}
-          {!isEvaluationLoading && activeTab === "dashboard" && (
-            <AnalyticsView 
-              currentUser={currentUser} 
-              sessionsHistory={sessionsHistory} 
-              onStartInterview={() => setActiveTab("interview")}
-              onDeleteSession={handleDeleteSession}
-              onClearAllSessions={handleClearAllSessions}
-              onViewFeedback={(feedback) => {
-                setLatestFeedbackReport(feedback);
-                setActiveTab("interview");
-              }}
-            />
-          )}
+            {/* TAB 4: CALIBRATION METRICS / ANALYTICS */}
+            {!isEvaluationLoading && activeTab === "dashboard" && (
+              <AnalyticsView 
+                currentUser={currentUser} 
+                sessionsHistory={sessionsHistory} 
+                onStartInterview={() => handleSetTab("interview")}
+                onDeleteSession={handleDeleteSession}
+                onClearAllSessions={handleClearAllSessions}
+                onViewFeedback={(feedback, sessionId) => {
+                  const matched = sessionId ? sessionsHistory.find(s => s.id === sessionId) : undefined;
+                  if (matched) {
+                    setActiveAnswers(matched.answers);
+                    setActiveReplayMeta({
+                      company: matched.company,
+                      role: matched.role,
+                      persona: matched.persona,
+                      interviewerCount: matched.interviewerCount,
+                      timestamp: matched.timestamp
+                    });
+                  }
+                  setLatestFeedbackReport(feedback);
+                  navigateTo("interview", sessionId);
+                }}
+              />
+            )}
 
-          {/* TAB 5: STUDY WORKBOOK CORE */}
-          {!isEvaluationLoading && activeTab === "study" && (
-            <StudyHub 
-              currentUser={currentUser} 
-              savedStarStories={savedStarStories} 
-              onSaveStarStory={(story) => saveStarStories([story, ...savedStarStories])} 
-              onDeleteStarStory={(id) => saveStarStories(savedStarStories.filter(s => s.id !== id))} 
-              onUseTemplate={handlePracticeJobDirect}
-            />
-          )}
+            {/* TAB 5: STUDY WORKBOOK CORE */}
+            {!isEvaluationLoading && activeTab === "study" && (
+              <StudyHub 
+                currentUser={currentUser} 
+                savedStarStories={savedStarStories} 
+                onSaveStarStory={handleSaveStarStory} 
+                onDeleteStarStory={handleDeleteStarStory} 
+                onUseTemplate={handlePracticeJobDirect}
+              />
+            )}
 
-          {/* TAB 6: SETTINGS PROFILE */}
-          {!isEvaluationLoading && activeTab === "profile" && (
-            <ProfileSettings 
-              currentUser={currentUser} 
-              sessionsHistory={sessionsHistory}
-              savedStarStories={savedStarStories}
-              applications={applications}
-              onLogout={handleLogout}
-              onUpdateUser={handleUpdateCurrentUser}
-            />
-          )}
+            {/* TAB 6: SETTINGS PROFILE */}
+            {!isEvaluationLoading && activeTab === "profile" && (
+              <ProfileSettings 
+                currentUser={currentUser} 
+                sessionsHistory={sessionsHistory}
+                savedStarStories={savedStarStories}
+                applications={applications}
+                onLogout={handleLogout}
+                onUpdateUser={handleUpdateCurrentUser}
+              />
+            )}
 
-          {/* TAB 7: ATS RESUME SCANNER */}
-          {!isEvaluationLoading && activeTab === "resume" && (
-            <EnterpriseResumeScanner currentUser={currentUser} />
-          )}
+            {/* TAB 7: ATS RESUME SCANNER */}
+            {!isEvaluationLoading && activeTab === "resume" && (
+              <EnterpriseResumeScanner currentUser={currentUser} />
+            )}
 
-          {/* TAB 8: VOICE CALIBRATOR */}
-          {!isEvaluationLoading && activeTab === "calibrate" && (
-            <VoiceCalibrator />
-          )}
+            {/* TAB 8: VOICE CALIBRATOR */}
+            {!isEvaluationLoading && activeTab === "calibrate" && (
+              <VoiceCalibrator />
+            )}
 
-          {/* TAB 9: RAG KNOWLEDGE BASE & RETRIEVAL HUB */}
-          {!isEvaluationLoading && activeTab === "rag" && (
-            <RAGKnowledgeHub />
-          )}
+            {/* TAB 9: RAG KNOWLEDGE BASE & RETRIEVAL HUB */}
+            {!isEvaluationLoading && activeTab === "rag" && (
+              <RAGKnowledgeHub />
+            )}
+          </Suspense>
 
           {/* Copyright Footer */}
           {activeTab === "profile" && (

@@ -7,6 +7,44 @@ let isPythonServiceReady = false;
 
 export const AI_SERVICE_URL = ENV.AI_SERVICE_URL;
 
+export class PythonServiceHttpError extends Error {
+  statusCode: number;
+
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.name = "PythonServiceHttpError";
+    this.statusCode = statusCode;
+  }
+}
+
+async function fetchPythonJson(
+  url: string,
+  init: RequestInit | undefined,
+  actionName: string,
+  timeoutMs: number
+): Promise<any> {
+  const res = await fetch(url, {
+    ...init,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    let detail = res.statusText;
+    if (bodyText) {
+      try {
+        const parsed = JSON.parse(bodyText);
+        detail = parsed?.detail || parsed?.error?.message || parsed?.error || bodyText;
+      } catch {
+        detail = bodyText;
+      }
+    }
+    throw new PythonServiceHttpError(res.status, `${actionName} failed: ${detail}`);
+  }
+
+  return await res.json();
+}
+
 /**
  * Boots the Python FastAPI RAG microservice as a managed child process.
  */
@@ -19,16 +57,22 @@ export function startPythonAIService(): void {
   console.log(`[PYTHON AI SERVICE] Spawning FastAPI microservice from: ${aiServiceDir}`);
 
   try {
-    pythonProcess = spawn("python3", ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], {
+    pythonProcess = spawn(ENV.PYTHON_BIN, ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], {
       cwd: aiServiceDir,
       env: {
         ...process.env,
         PYTHONPATH: aiServiceDir,
         GEMINI_API_KEY: ENV.GEMINI_API_KEY || "",
-        GEMINI_MODEL: "gemini-2.5-flash",
-        EMBEDDING_MODEL: "text-embedding-004"
+        GEMINI_MODEL: "gemini-4-hydrogen",
+        EMBEDDING_MODEL: "gemini-embedding-001"
       },
       stdio: ["ignore", "pipe", "pipe"]
+    });
+
+    pythonProcess.on("error", (err) => {
+      console.warn(`[PYTHON AI SERVICE] Failed to spawn '${ENV.PYTHON_BIN}':`, err.message);
+      pythonProcess = null;
+      isPythonServiceReady = false;
     });
 
     pythonProcess.stdout?.on("data", (data) => {
@@ -127,70 +171,56 @@ export async function callPythonRAGGenerateInterview(params: {
  * Searches the RAG Vector Knowledge Base.
  */
 export async function callPythonRAGSearch(query: string, topK: number = 4): Promise<any> {
-  const res = await fetch(`${AI_SERVICE_URL}/api/v1/rag/search`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, top_k: topK }),
-    signal: AbortSignal.timeout(8000)
-  });
-  if (!res.ok) {
-    throw new Error(`RAG search failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return fetchPythonJson(
+    `${AI_SERVICE_URL}/api/v1/rag/search`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, top_k: topK })
+    },
+    "RAG search",
+    8000
+  );
 }
 
 /**
  * Ingests a text document into the RAG knowledge base.
  */
 export async function callPythonRAGIngest(title: string, content: string, metadata: any = {}): Promise<any> {
-  const res = await fetch(`${AI_SERVICE_URL}/api/v1/documents/ingest`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, content, metadata }),
-    signal: AbortSignal.timeout(10000)
-  });
-  if (!res.ok) {
-    throw new Error(`RAG ingestion failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return fetchPythonJson(
+    `${AI_SERVICE_URL}/api/v1/documents/ingest`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, content, metadata })
+    },
+    "RAG ingestion",
+    10000
+  );
 }
 
 /**
  * Lists all indexed documents in the RAG knowledge base.
  */
 export async function callPythonRAGListDocuments(): Promise<any> {
-  const res = await fetch(`${AI_SERVICE_URL}/api/v1/documents`, {
-    signal: AbortSignal.timeout(5000)
-  });
-  if (!res.ok) {
-    throw new Error(`RAG list documents failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/documents`, undefined, "RAG list documents", 5000);
 }
 
 /**
  * Deletes a document from the RAG knowledge base.
  */
 export async function callPythonRAGDeleteDocument(documentId: string): Promise<any> {
-  const res = await fetch(`${AI_SERVICE_URL}/api/v1/documents/${documentId}`, {
-    method: "DELETE",
-    signal: AbortSignal.timeout(5000)
-  });
-  if (!res.ok) {
-    throw new Error(`RAG delete document failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return fetchPythonJson(
+    `${AI_SERVICE_URL}/api/v1/documents/${encodeURIComponent(documentId)}`,
+    { method: "DELETE" },
+    "RAG delete document",
+    5000
+  );
 }
 
 /**
  * Fetches RAG pipeline stats.
  */
 export async function callPythonRAGStats(): Promise<any> {
-  const res = await fetch(`${AI_SERVICE_URL}/api/v1/rag/stats`, {
-    signal: AbortSignal.timeout(5000)
-  });
-  if (!res.ok) {
-    throw new Error(`RAG stats failed: ${res.statusText}`);
-  }
-  return await res.json();
+  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/rag/stats`, undefined, "RAG stats", 5000);
 }

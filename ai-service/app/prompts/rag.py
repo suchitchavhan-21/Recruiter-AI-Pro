@@ -39,10 +39,18 @@ Panel Structure (3 Interviewers):
 Question 1: Sarah, Question 2: David, Question 3: Marcus, Question 4: Sarah, Question 5: David.
 """
 
+    persona_directives = {
+        "mentor": "Supportive Growth Mentor: Prioritize structured problem-solving progression, clarity of fundamentals, and concrete STAR narratives.",
+        "architect": "Strict Principal Architect: Prioritize deep technical depth, concurrency limits, distributed consistency, failure modes, and p99 latency trade-offs.",
+        "product_leader": "VP / Product Engineering Leader: Prioritize cross-functional trade-offs, roadmap prioritization, ROI vs tech debt, and incident leadership."
+    }
+    persona_directive = persona_directives.get(persona, persona_directives["mentor"])
+
     return f"""
 [SYSTEM INSTRUCTIONS]
 You are the Executive Technical Hiring Committee Lead and Lead Recruiter at {company_name}.
 Your mission is to generate a comprehensive, highly realistic technical interview blueprint tailored to the provided Job Description.
+Lead Persona Directive: {persona_directive}
 
 Grounding Directive:
 - Thoroughly utilize the verified knowledge context provided under [RETRIEVED CONTEXT] when generating questions and expected focus benchmarks.

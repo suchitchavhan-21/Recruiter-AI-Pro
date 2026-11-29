@@ -2,10 +2,13 @@ import { Router } from "express";
 import { 
   uploadAndScanResumeHandler, 
   listResumesHandler, 
+  updateResumeScoreHandler,
   deleteResumeHandler, 
-  resumeUploadMiddleware 
+  resumeUploadMiddleware,
+  updateResumeSchema
 } from "../controllers/resume.controller";
 import { requireAuth } from "../middleware/auth";
+import { validateBody } from "../middleware/validate";
 import { createRateLimiter } from "../middleware/security";
 import { ENV } from "../config/env";
 
@@ -22,4 +25,5 @@ resumeRouter.use(requireAuth);
 resumeRouter.post("/scan", aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
 resumeRouter.post("/upload", aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
 resumeRouter.get("/", listResumesHandler);
+resumeRouter.patch("/:id", validateBody(updateResumeSchema), updateResumeScoreHandler);
 resumeRouter.delete("/:id", deleteResumeHandler);

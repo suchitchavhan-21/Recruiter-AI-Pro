@@ -1,23 +1,71 @@
-// Enterprise API Fetch Utility with HttpOnly Cookie credentials and Bearer Token redundancy
+const CSRF_COOKIE_NAME = "csrf_token";
+let cachedCsrfToken: string | null = null;
+
+function readCookie(name: string): string | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.substring(prefix.length));
+    }
+  }
+  return null;
+}
+
+async function resolveCsrfToken(): Promise<string | null> {
+  const fromCookie = readCookie(CSRF_COOKIE_NAME);
+  if (fromCookie) {
+    cachedCsrfToken = fromCookie;
+    return fromCookie;
+  }
+  if (cachedCsrfToken) {
+    return cachedCsrfToken;
+  }
+  try {
+    const res = await window.fetch("/api/csrf-token", { credentials: "include" });
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.csrfToken) {
+        cachedCsrfToken = data.csrfToken;
+        return data.csrfToken;
+      }
+    }
+  } catch {
+    // Ignore CSRF prefetch error; server will validate if cookies are present
+  }
+  return null;
+}
+
+// Enterprise API Fetch Utility with HttpOnly Cookie credentials, CSRF protection, and Bearer Token redundancy
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = typeof input === "string" ? input : (input instanceof URL ? input.toString() : input.url);
   const options: RequestInit = { ...init };
+  const method = (options.method || "GET").toUpperCase();
+  const isApiCall = url.startsWith("/api/") || url.includes(window.location.origin + "/api/");
 
   // 1. Ensure credentials: 'include' for secure cookie transfer across frames
   if (!options.credentials) {
     options.credentials = "include";
   }
 
-  // 2. Inject Bearer token if it exists in local storage and the request is to a relative API endpoint
-  if (url.startsWith("/api/") || url.includes(window.location.origin + "/api/")) {
+  // 2. Inject Bearer token and CSRF token on API requests
+  if (isApiCall) {
+    const headers = new Headers(options.headers || {});
     const token = localStorage.getItem("access_token");
-    if (token) {
-      const headers = new Headers(options.headers || {});
-      if (!headers.has("Authorization")) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
-      options.headers = headers;
+    if (token && !headers.has("Authorization")) {
+      headers.set("Authorization", `Bearer ${token}`);
     }
+
+    const isMutating = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
+    if (isMutating && !headers.has("X-CSRF-Token")) {
+      const csrfToken = await resolveCsrfToken();
+      if (csrfToken) {
+        headers.set("X-CSRF-Token", csrfToken);
+      }
+    }
+    options.headers = headers;
   }
 
   // 3. Execute the actual fetch request
@@ -26,7 +74,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   // 4. Transparent token refresh interception on 401 Unauthorized
   if (
     response.status === 401 &&
-    (url.startsWith("/api/") || url.includes(window.location.origin + "/api/")) &&
+    isApiCall &&
     !url.includes("/api/auth/login") &&
     !url.includes("/api/login") &&
     !url.includes("/api/auth/register") &&
@@ -37,18 +85,27 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     const refreshToken = localStorage.getItem("refresh_token");
     if (refreshToken) {
       try {
+        const csrfToken = await resolveCsrfToken();
+        const refreshHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+          "X-Refresh-Token": refreshToken
+        };
+        if (csrfToken) {
+          refreshHeaders["X-CSRF-Token"] = csrfToken;
+        }
+
         const refreshResponse = await window.fetch("/api/auth/refresh", {
           method: "POST",
           credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-            "X-Refresh-Token": refreshToken,
-          },
-          body: JSON.stringify({ refreshToken }),
+          headers: refreshHeaders,
+          body: JSON.stringify({ refreshToken })
         });
 
         if (refreshResponse.ok) {
           const refreshData = await refreshResponse.json();
+          if (refreshData?.csrfToken) {
+            cachedCsrfToken = refreshData.csrfToken;
+          }
           if (refreshData && refreshData.accessToken) {
             localStorage.setItem("access_token", refreshData.accessToken);
             if (refreshData.refreshToken) {
@@ -59,6 +116,10 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
             const retryInit = { ...options };
             const retryHeaders = new Headers(retryInit.headers || {});
             retryHeaders.set("Authorization", `Bearer ${refreshData.accessToken}`);
+            const updatedCsrf = readCookie(CSRF_COOKIE_NAME) || cachedCsrfToken;
+            if (updatedCsrf) {
+              retryHeaders.set("X-CSRF-Token", updatedCsrf);
+            }
             retryInit.headers = retryHeaders;
 
             return window.fetch(input, retryInit);
@@ -72,10 +133,11 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
 
   // 5. Post-fetch processing: capture tokens or clear on logout
   if (
-    url.includes("/login") || 
-    url.includes("/register") || 
-    url.includes("/refresh") || 
-    url.includes("/verify-email")
+    url.includes("/login") ||
+    url.includes("/register") ||
+    url.includes("/refresh") ||
+    url.includes("/verify-email") ||
+    url.includes("/csrf-token")
   ) {
     try {
       const clone = response.clone();
@@ -86,6 +148,9 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
       if (data && data.refreshToken) {
         localStorage.setItem("refresh_token", data.refreshToken);
       }
+      if (data && data.csrfToken) {
+        cachedCsrfToken = data.csrfToken;
+      }
     } catch {
       // Ignore JSON parsing errors
     }
@@ -95,14 +160,11 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   if (url.includes("/logout")) {
     localStorage.removeItem("access_token");
     localStorage.removeItem("refresh_token");
+    cachedCsrfToken = null;
   }
 
   // Clear token if server responds with 401 Unauthorized (and refresh failed/was not possible)
-  if (
-    response.status === 401 && 
-    (url.startsWith("/api/") || url.includes(window.location.origin + "/api/")) && 
-    !url.includes("/login")
-  ) {
+  if (response.status === 401 && isApiCall && !url.includes("/login")) {
     localStorage.removeItem("access_token");
   }
 

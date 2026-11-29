@@ -77,7 +77,7 @@ interface AnalyticsViewProps {
   onStartInterview: () => void;
   onDeleteSession?: (id: string) => void;
   onClearAllSessions?: () => void;
-  onViewFeedback?: (feedback: any) => void;
+  onViewFeedback?: (feedback: any, sessionId?: string) => void;
 }
 
 export default function AnalyticsView({ 
@@ -141,7 +141,7 @@ export default function AnalyticsView({
     : 0;
 
   // Personalized greeting details
-  const userFirstName = currentUser?.name?.split(" ")[0] || "Suchit";
+  const userFirstName = currentUser?.name?.split(" ")[0] || "Candidate";
   const currentStreak = calculateStreak(sessionsHistory);
   
   // Dynamic ATS calculations from suggestions checked/applied
@@ -860,7 +860,7 @@ Generated automatically by Recruiter AI Pro Suite.
                       key={s.id || idx} 
                       onClick={() => {
                         if (hasFeedback && onViewFeedback) {
-                          onViewFeedback(s.evaluation);
+                          onViewFeedback(s.evaluation, s.id);
                         }
                       }}
                       className={`flex items-center justify-between py-3 px-3 rounded-xl transition-all ${
@@ -882,9 +882,9 @@ Generated automatically by Recruiter AI Pro Suite.
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono ${
-                          (s.score || 85) >= 85 ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
+                          (s.score ?? 0) >= 85 ? "bg-emerald-500/10 text-emerald-400" : (s.score ?? 0) >= 70 ? "bg-amber-500/10 text-amber-400" : "bg-rose-500/10 text-rose-400"
                         }`}>
-                          {s.score || 85}% Score
+                          {s.score ?? 0}% Score
                         </span>
                         {onDeleteSession && (
                           <button

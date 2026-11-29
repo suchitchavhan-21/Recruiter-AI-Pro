@@ -26,12 +26,13 @@ import {
 } from "lucide-react";
 import { JobApplication, SavedSTARStory, UserProfile } from "../types";
 import { COMPANY_PRESETS } from "../data/companyRoles";
+import { apiFetch } from "../lib/api";
 
 interface JobsExplorerProps {
   applications: JobApplication[];
   onPracticeJob: (company: string, role: string, jdText: string) => void;
   onOpenApplyModal: (job: JobApplication) => void;
-  onSaveApplications?: (newApps: JobApplication[]) => void;
+  onApplicationSubmitted?: (newApp: JobApplication) => void;
   savedStarStories?: SavedSTARStory[];
   currentUser?: UserProfile | null;
 }
@@ -40,7 +41,7 @@ export default function JobsExplorer({
   applications,
   onPracticeJob,
   onOpenApplyModal,
-  onSaveApplications,
+  onApplicationSubmitted,
   savedStarStories = [],
   currentUser = null
 }: JobsExplorerProps) {
@@ -65,9 +66,10 @@ export default function JobsExplorer({
   const [coverCommentary, setCoverCommentary] = useState("");
   const [applyConsent, setApplyConsent] = useState(true);
   
-  // Simulated submission loader sequence
+  // Submission progress & error state
   const [submissionProgress, setSubmissionProgress] = useState(0);
   const [submissionStepMsg, setSubmissionStepMsg] = useState("");
+  const [applyError, setApplyError] = useState("");
 
   const sectors = [
     { id: "all", label: "All Sectors" },
@@ -172,44 +174,33 @@ export default function JobsExplorer({
     return matchesSearch && matchesSector;
   });
 
-  // Filtered applied tracker list (all applications actually applied by user or seeded)
-  const submittedApplications = applications.filter(app => {
-    // Treat any app starting with referral- or where applicant email matches user's active email,
-    // or if the list has been seeded
-    return app.id.startsWith("referral-") || app.applicantName !== "Anonymous Candidate";
-  });
+  // Filtered applied tracker list (all applications persisted in SQLite)
+  const submittedApplications = applications;
 
-  // Calculate simulated ATS match score dynamically based on user context
+  // Calculate deterministic ATS match score based on active profile & attached STAR proof
   const getATSScoreInfo = (job: any) => {
-    // Base score based on active profile matching
     let score = 75;
-    let reasons: string[] = [];
+    const reasons: string[] = [];
 
     if (currentUser) {
-      // Check if target role title matches some words
       const userRoleLower = currentUser.roleTitle?.toLowerCase() || "";
       const jobRoleLower = job.roleTitle.toLowerCase();
-      
+
       const wordsMatch = userRoleLower.split(" ").some(w => w.length > 3 && jobRoleLower.includes(w));
       if (wordsMatch) {
-        score += 10;
-        reasons.push("Target job title matches profile specialization (+10%)");
+        score += 12;
+        reasons.push("Target job title matches profile specialization (+12%)");
       } else {
         reasons.push("Profile role specialized in separate category");
       }
     }
 
-    // Story booster
     if (selectedStoryId !== "none") {
-      score += 15;
-      reasons.push("Verified STAR Story attached as quantified behavioral proof (+15% Priority ATS Booster!)");
+      score += 12;
+      reasons.push("Verified STAR Story attached as quantified behavioral proof (+12% Priority ATS Booster)");
     } else {
-      reasons.push("No STAR story linked. Linking a behavioral proof increases rating by 15%.");
+      reasons.push("No STAR story linked. Linking a behavioral proof increases rating by 12%.");
     }
-
-    // Add small random but consistent seed to make it feel organic
-    const charSum = job.roleTitle.split("").reduce((acc: number, char: string) => acc + char.charCodeAt(0), 0);
-    score += (charSum % 8);
 
     score = Math.min(score, 99);
 
@@ -220,68 +211,76 @@ export default function JobsExplorer({
     setSelectedJob(job);
     setApplyPlatform(platform);
     setApplyStep(1);
-    setApplicantPhone("");
+    setApplicantPhone(currentUser?.phoneNumber || "");
     setSelectedStoryId(savedStarStories.length > 0 ? savedStarStories[0].id : "none");
     setCoverCommentary("");
+    setApplyError("");
     setSubmissionProgress(0);
     setIsApplyModalOpen(true);
   };
 
-  const handleExecuteEasyApply = () => {
+  const handleExecuteEasyApply = async () => {
     if (!selectedJob) return;
 
-    // Advance to loading screen
+    setApplyError("");
     setApplyStep(4);
-    setSubmissionProgress(5);
-    setSubmissionStepMsg("Loading live credentials...");
+    setSubmissionProgress(20);
+    setSubmissionStepMsg(`Syncing active profile: ${currentUser?.name || "Active Candidate"}...`);
 
-    // Stage 1
-    setTimeout(() => {
-      setSubmissionProgress(35);
-      setSubmissionStepMsg(`Syncing active profile: ${currentUser?.name || "Active Candidate"}...`);
-    }, 600);
+    const hasStory = selectedStoryId !== "none";
+    const linkedStory = savedStarStories.find(s => s.id === selectedStoryId);
+    const scoreObj = getATSScoreInfo(selectedJob);
+    const statusValue: JobApplication["status"] = hasStory ? "Interview Scheduled" : "Screening";
+    const screeningFeedback = hasStory
+      ? `Fast-Track Approved! Linked behavioral case study ('${linkedStory?.title || "Behavioral Impact"}') successfully parsed our high-scale ATS filters with a verified score of ${scoreObj.score}%. A hiring recruiter will reach out directly.`
+      : `Application received via ${applyPlatform === "linkedin" ? "LinkedIn" : "Naukri.com"}. Match rating is ${scoreObj.score}%. Practice technical simulation mock sessions to raise your rating to 90%+ and unlock direct referrals.`;
 
-    // Stage 2
-    setTimeout(() => {
-      setSubmissionProgress(70);
-      const hasStory = selectedStoryId !== "none";
-      setSubmissionStepMsg(hasStory 
-        ? "Parsing and calibrating attached behavioral STAR story against requirements..." 
-        : "Checking competencies alignment matrices..."
-      );
-    }, 1300);
+    try {
+      setSubmissionProgress(60);
+      setSubmissionStepMsg(`Persisting application to ${selectedJob.companyName}...`);
 
-    // Stage 3
-    setTimeout(() => {
-      setSubmissionProgress(90);
-      setSubmissionStepMsg(`Routing direct loop bypass to hiring coordinators at ${selectedJob.companyName}...`);
-    }, 2000);
+      const res = await apiFetch("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          company: selectedJob.companyName,
+          role: selectedJob.roleTitle,
+          roleCategory: selectedJob.roleCategory,
+          applicantName: currentUser?.name || "Active Candidate",
+          applicantEmail: currentUser?.email || "candidate@example.com",
+          status: statusValue,
+          coverLetter: coverCommentary || "",
+          matchScore: scoreObj.score,
+          notes: screeningFeedback
+        })
+      });
 
-    // Completion
-    setTimeout(() => {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          typeof data?.error === "string"
+            ? data.error
+            : data?.error?.message || data?.message || "Failed to save application.";
+        throw new Error(msg);
+      }
+
       setSubmissionProgress(100);
-      
-      const hasStory = selectedStoryId !== "none";
-      const linkedStory = savedStarStories.find(s => s.id === selectedStoryId);
-      const scoreObj = getATSScoreInfo(selectedJob);
-
-      // Construct a new application record
+      const persisted = data?.application;
       const newApp: JobApplication = {
-        id: "referral-" + Date.now(),
-        timestamp: new Date().toISOString(),
+        id: persisted?.id || `referral-${Date.now()}`,
+        timestamp: persisted?.appliedAt || new Date().toISOString(),
         companyId: selectedJob.companyId,
-        companyName: selectedJob.companyName,
-        roleTitle: selectedJob.roleTitle,
-        roleCategory: selectedJob.roleCategory,
-        applicantName: currentUser?.name || "Active Candidate",
-        applicantEmail: currentUser?.email || "candidate@example.com",
-        coverLetter: coverCommentary || "",
-        status: hasStory ? "Interview Scheduled" : "Screening",
+        companyName: persisted?.company || selectedJob.companyName,
+        roleTitle: persisted?.role || selectedJob.roleTitle,
+        roleCategory: persisted?.roleCategory || selectedJob.roleCategory,
+        applicantName: persisted?.applicantName || currentUser?.name || "Active Candidate",
+        applicantEmail: persisted?.applicantEmail || currentUser?.email || "candidate@example.com",
+        selectedStoryId: hasStory ? selectedStoryId : undefined,
+        coverLetter: persisted?.coverLetter ?? (coverCommentary || ""),
+        status: persisted?.status || statusValue,
         appliedSlot: applyPlatform === "linkedin" ? "LinkedIn Easy Apply" : "Naukri Fast-Track Apply",
-        screeningFeedback: hasStory 
-          ? `Fast-Track Approved! Linked behavioral case study ('${linkedStory?.title || "Behavioral Impact"}') successfully parsed our high-scale ATS filters with a verified score of ${scoreObj.score}%. A hiring recruiter will reach out directly.`
-          : `Application received via ${applyPlatform === "linkedin" ? "LinkedIn" : "Naukri.com"}. Match rating is ${scoreObj.score}%. Practice technical simulation mock sessions to raise your rating to 90%+ and unlock direct referrals.`,
-        matchScore: scoreObj.score,
+        screeningFeedback: persisted?.notes || screeningFeedback,
+        matchScore: persisted?.matchScore ?? scoreObj.score,
         jdFullText: selectedJob.jdFullText,
         skillsRequired: selectedJob.skillsRequired,
         location: selectedJob.location,
@@ -293,14 +292,16 @@ export default function JobsExplorer({
         department: selectedJob.department
       };
 
-      if (onSaveApplications) {
-        onSaveApplications([newApp, ...applications]);
-      }
-
+      onApplicationSubmitted?.(newApp);
       setIsApplyModalOpen(false);
       setActiveSubTab("tracker");
       setExpandedId(newApp.id);
-    }, 2600);
+    } catch (err: any) {
+      setApplyError(err?.message || "Unable to submit application. Please try again.");
+      setSubmissionProgress(0);
+      setSubmissionStepMsg("");
+      setApplyStep(3);
+    }
   };
 
   // Style helper for logos
@@ -414,7 +415,9 @@ export default function JobsExplorer({
                 
                 // Check if user already applied to this specific job
                 const hasApplied = applications.some(
-                  app => app.companyId === job.companyId && app.roleTitle === job.roleTitle && (app.id.startsWith("referral-") || app.applicantName !== "Anonymous Candidate")
+                  app =>
+                    app.companyName?.toLowerCase() === job.companyName.toLowerCase() &&
+                    app.roleTitle?.toLowerCase() === job.roleTitle.toLowerCase()
                 );
 
                 return (
@@ -1043,6 +1046,12 @@ export default function JobsExplorer({
                     I consent to share my active profile details, workbook activity statistics, and attached STAR credentials directly with corporate hiring coordinators.
                   </label>
                 </div>
+
+                {applyError && (
+                  <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px]">
+                    {applyError}
+                  </div>
+                )}
 
                 <div className="flex justify-between items-center pt-3 border-t border-[#27272A]/40">
                   <button

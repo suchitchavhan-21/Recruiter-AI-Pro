@@ -272,11 +272,17 @@ export default function RAGKnowledgeHub() {
             </div>
             <div className="h-8 w-px bg-white/10" />
             <div className="text-center px-2">
-              <div className="flex items-center justify-center gap-1.5 text-xs text-emerald-400 font-semibold">
-                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span>FAISS 768-D</span>
+              <div className={`flex items-center justify-center gap-1.5 text-xs font-semibold ${
+                serviceStatus?.status === "active" ? "text-emerald-400" : "text-amber-400"
+              }`}>
+                <div className={`w-2 h-2 rounded-full ${
+                  serviceStatus?.status === "active" ? "bg-emerald-400 animate-pulse" : "bg-amber-400"
+                }`} />
+                <span>{serviceStatus?.status === "active" ? "FAISS 768-D" : "Service Offline"}</span>
               </div>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider">Cosine IP</span>
+              <span className="text-[10px] text-slate-400 uppercase tracking-wider">
+                {serviceStatus?.status === "active" ? "Cosine IP" : "Start AI Service"}
+              </span>
             </div>
           </div>
         </div>

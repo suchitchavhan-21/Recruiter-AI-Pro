@@ -20,6 +20,8 @@ import {
   X
 } from "lucide-react";
 import { COMPANY_PRESETS, CompanyPreset, CompanyRolePreset } from "../data/companyRoles";
+import { InterviewSession } from "../types";
+import { computeCalibratedDifficulty } from "../lib/calibration";
 
 const sarahImg = "/assets/sarah.png";
 const davidImg = "/assets/david.png";
@@ -36,9 +38,14 @@ interface InterviewWizardProps {
     interviewerCount: number;
   }) => void;
   isAnalyzing: boolean;
+  sessionsHistory?: InterviewSession[];
 }
 
-export default function InterviewWizard({ onStartSimulation, isAnalyzing }: InterviewWizardProps) {
+export default function InterviewWizard({
+  onStartSimulation,
+  isAnalyzing,
+  sessionsHistory = []
+}: InterviewWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 8;
 
@@ -57,8 +64,12 @@ export default function InterviewWizard({ onStartSimulation, isAnalyzing }: Inte
   // 6 Styles requested
   const [selectedStyle, setSelectedStyle] = useState<"behavioral" | "technical" | "system_design" | "coding" | "leadership" | "hybrid">("hybrid");
   
-  // 6 Difficulties requested
-  const [selectedDifficulty, setSelectedDifficulty] = useState<"easy" | "medium" | "hard" | "faang" | "staff" | "principal">("hard");
+  const calibration = computeCalibratedDifficulty(sessionsHistory);
+
+  // 6 Difficulties calibrated dynamically when past scores exist
+  const [selectedDifficulty, setSelectedDifficulty] = useState<"easy" | "medium" | "hard" | "faang" | "staff" | "principal">(
+    () => calibration.wizardDifficulty
+  );
   
   // 7 Personas requested
   const [selectedPersona, setSelectedPersona] = useState<"mentor" | "architect" | "director" | "recruiter" | "strict_faang" | "friendly_startup" | "executive">("mentor");
@@ -143,28 +154,23 @@ Requirements:
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const text = event.target?.result as string;
-        if (text && text.trim()) {
-          setJdText(text.trim());
-          showTemporarySuccess(`Imported job requirements from "${file.name}" (${(file.size / 1024).toFixed(1)} KB).`);
-        } else {
-          setJdText(`Position: Staff Systems Operations Specialist
-Requirements (from ${file.name}):
-- 6+ years deploying scale-out kubernetes orchestration engines in hybrid environment.
-- Strong knowledge of concurrency boundaries, distributed consensus systems, and high performance network buffers.
-- Prior experience instrumentation with OpenTelemetry dashboards.`);
-          showTemporarySuccess(`Extracted requirement checkpoints from "${file.name}".`);
-        }
-      };
-      if (file.name.endsWith(".txt") || file.name.endsWith(".md")) {
-        reader.readAsText(file);
-      } else {
-        reader.readAsText(file);
-      }
+    if (!file) return;
+    if (!/\.(txt|md)$/i.test(file.name)) {
+      showTemporaryError("Direct JD import supports plain-text (.txt or .md) files. Please paste PDF/DOCX text manually.");
+      return;
     }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = (event.target?.result as string) || "";
+      if (text.trim()) {
+        setJdText(text.trim());
+        showTemporarySuccess(`Imported job requirements from "${file.name}" (${(file.size / 1024).toFixed(1)} KB).`);
+      } else {
+        showTemporaryError(`"${file.name}" appears empty. Please paste the job description directly.`);
+      }
+    };
+    reader.readAsText(file);
   };
 
   const handleConfirmUrlImport = () => {
@@ -616,6 +622,24 @@ Core Competencies Required:
           {/* STEP 5: DIFFICULTY SELECTION (6 Difficulties) */}
           {currentStep === 5 && (
             <div className="space-y-6 animate-fade-in">
+              <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-indigo-300 block">
+                    Adaptive Difficulty Calibration — {calibration.label}
+                  </span>
+                  <p className="text-[11px] text-slate-300">{calibration.reason}</p>
+                </div>
+                {selectedDifficulty !== calibration.wizardDifficulty && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDifficulty(calibration.wizardDifficulty)}
+                    className="px-3 py-1.5 glass-btn-primary text-white rounded-xl text-[10px] font-mono font-bold shrink-0 cursor-pointer"
+                  >
+                    Apply Calibrated Level
+                  </button>
+                )}
+              </div>
+
               <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
                 Select your target difficulty. Higher levels present stricter AI evaluations, follow-ups, and structural critiques.
               </p>
@@ -711,7 +735,7 @@ Core Competencies Required:
                       mappedPersona = "product_leader";
                     }
 
-                    let selectedList = [];
+                    let selectedList: typeof list = [];
                     if (!interviewerCount || interviewerCount === 1) {
                       if (mappedPersona === "architect") {
                         selectedList = [list[1]];

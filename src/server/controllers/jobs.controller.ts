@@ -3,12 +3,14 @@ import { z } from "zod";
 import { 
   insertApplication, 
   listApplicationsByUserId, 
+  countApplicationsByUserId,
   updateApplicationStatus, 
   insertActivity, 
   generateUUID 
 } from "../db/repository";
 import { JobApplicationRecord } from "../db/schema";
 import { AuthenticatedRequest } from "../middleware/auth";
+import { parsePaginationQuery } from "../middleware/validate";
 
 export const applyJobSchema = z.object({
   company: z.string().min(1, "Company name is required."),
@@ -16,9 +18,11 @@ export const applyJobSchema = z.object({
   roleCategory: z.string().optional(),
   applicantName: z.string().min(1, "Applicant name is required."),
   applicantEmail: z.string().email("Valid applicant email is required."),
+  status: z.enum(["Screening", "Interview Scheduled", "Rejected", "Offer Extended", "Submitted", "Offered", "Closed"]).optional(),
   coverLetter: z.string().optional(),
-  matchScore: z.number().optional(),
-  notes: z.string().optional()
+  matchScore: z.number().min(0).max(100).optional(),
+  notes: z.string().optional(),
+  interviewDate: z.string().optional()
 });
 
 export const updateStatusSchema = z.object({
@@ -30,7 +34,7 @@ export async function submitApplicationHandler(req: AuthenticatedRequest, res: R
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const { company, role, roleCategory, applicantName, applicantEmail, coverLetter, matchScore, notes } = req.body;
+  const { company, role, roleCategory, applicantName, applicantEmail, status, coverLetter, matchScore, notes, interviewDate } = req.body;
 
   const appRecord: JobApplicationRecord = {
     id: generateUUID(),
@@ -40,10 +44,11 @@ export async function submitApplicationHandler(req: AuthenticatedRequest, res: R
     roleCategory: roleCategory || "Engineering",
     applicantName,
     applicantEmail,
-    status: "Submitted",
+    status: status || "Submitted",
     coverLetter,
-    matchScore: matchScore || 85,
+    matchScore: typeof matchScore === "number" ? Math.round(matchScore) : undefined,
     notes,
+    interviewDate,
     appliedAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -70,9 +75,17 @@ export async function listApplicationsHandler(req: AuthenticatedRequest, res: Re
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const applications = await listApplicationsByUserId(req.user.userId);
+  const { limit, offset } = parsePaginationQuery(req.query, 50);
+  const [applications, total] = await Promise.all([
+    listApplicationsByUserId(req.user.userId, { limit, offset }),
+    countApplicationsByUserId(req.user.userId)
+  ]);
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
+    hasMore: offset + applications.length < total,
     applications
   });
 }

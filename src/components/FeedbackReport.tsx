@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState, useEffect } from "react";
 import { 
   CheckCircle2, 
   AlertTriangle, 
@@ -8,10 +8,15 @@ import {
   Check, 
   Award,
   ChevronRight,
+  ChevronLeft,
   TrendingUp,
-  RotateCcw
+  RotateCcw,
+  Volume2,
+  Square,
+  MessageSquare
 } from "lucide-react";
-import { FeedbackReport as FeedbackType, Question } from "../types";
+import { FeedbackReport as FeedbackType, QAHistory, Question } from "../types";
+import { getPanelSpeakerForTurn, resolvePanelistVoiceSettings } from "../lib/voiceProfiles";
 
 const sarahImg = "/assets/sarah.png";
 const davidImg = "/assets/david.png";
@@ -22,14 +27,65 @@ interface FeedbackReportProps {
   onBackToDashboard: () => void;
   onNavigateToStudy: () => void;
   questions: Question[];
+  answers?: QAHistory[];
+  sessionMeta?: {
+    company?: string;
+    role?: string;
+    persona?: string;
+    interviewerCount?: number;
+    timestamp?: string;
+  };
 }
 
 export default function FeedbackReport({
   evaluation,
   onBackToDashboard,
   onNavigateToStudy,
-  questions
+  questions,
+  answers = [],
+  sessionMeta
 }: FeedbackReportProps) {
+  const [replayMode, setReplayMode] = useState<"step" | "all">("step");
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [speakingTag, setSpeakingTag] = useState<"question" | "model" | null>(null);
+
+  useEffect(() => {
+    setReplayIndex(0);
+    return () => {
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, [evaluation]);
+
+  const stopReplayAudio = () => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingTag(null);
+  };
+
+  const speakReplayTurn = (text: string, speakerId: 0 | 1 | 2, tag: "question" | "model") => {
+    if (!text.trim() || typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    window.speechSynthesis.cancel();
+    const savedRate = parseFloat(localStorage.getItem("voice_calibrated_rate") || "0.95");
+    const savedPitch = parseFloat(localStorage.getItem("voice_calibrated_pitch") || "1.0");
+    const voices = window.speechSynthesis.getVoices();
+    const profile = resolvePanelistVoiceSettings<SpeechSynthesisVoice>(
+      speakerId,
+      voices,
+      Number.isFinite(savedRate) ? savedRate : 0.95,
+      Number.isFinite(savedPitch) ? savedPitch : 1.0
+    );
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = profile.rate;
+    utterance.pitch = profile.pitch;
+    if (profile.voice) utterance.voice = profile.voice;
+    utterance.onstart = () => setSpeakingTag(tag);
+    utterance.onend = () => setSpeakingTag(null);
+    utterance.onerror = () => setSpeakingTag(null);
+    window.speechSynthesis.speak(utterance);
+  };
   // 1. Mathematically sound score derivation & calibration
   let calculatedScore = Number(evaluation.score);
 
@@ -71,37 +127,59 @@ export default function FeedbackReport({
   const scoreColorHex = score >= 85 ? "#10b981" : score >= 70 ? "#f59e0b" : "#ef4444";
 
   // 3. Technical & Behavioral Domain Breakdown
+  const getQuestionType = (q: any, idx: number): string | undefined =>
+    questions[idx]?.type || q?.type;
+
   const techQuestions = evaluation.questionBreakdown?.filter((q, idx) => {
-    const type = questions[idx]?.type || (q as any)?.type;
+    const type = getQuestionType(q, idx);
     return type === "technical" || type === "coding" || type === "system-design";
   }) || [];
 
   const behavQuestions = evaluation.questionBreakdown?.filter((q, idx) => {
-    const type = questions[idx]?.type || (q as any)?.type;
+    const type = getQuestionType(q, idx);
     return type === "behavioral" || type === "situational" || type === "leadership";
   }) || [];
 
+  const avgDomainScore = (items: typeof techQuestions, fallback: number) =>
+    Math.round(
+      items.reduce((acc, q) => {
+        const val = Number(q.score);
+        return acc + (Number.isFinite(val) ? val : fallback);
+      }, 0) / items.length
+    );
+
   const technicalAccuracy = techQuestions.length > 0
-    ? Math.round(techQuestions.reduce((acc, q) => acc + (Number(q.score) || score), 0) / techQuestions.length)
+    ? avgDomainScore(techQuestions, score)
     : (score === 0 ? 0 : Math.max(0, Math.min(100, Math.round(score * 1.02))));
 
   const starConsistency = behavQuestions.length > 0
-    ? Math.round(behavQuestions.reduce((acc, q) => acc + (Number(q.score) || score), 0) / behavQuestions.length)
+    ? avgDomainScore(behavQuestions, score)
     : (score === 0 ? 0 : Math.max(0, Math.min(100, Math.round(score * 0.96))));
 
   return (
     <div className="max-w-5xl mx-auto space-y-6 animate-fade-in">
       {/* Return to home button */}
-      <div className="flex justify-between items-center border-b border-slate-200/60 dark:border-white/10 pb-5">
+      <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 border-b border-slate-200/60 dark:border-white/10 pb-5">
         <button
-          onClick={onBackToDashboard}
-          className="px-3.5 py-1.5 glass-pill hover:bg-slate-200/50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-[10.5px] font-bold uppercase tracking-wider font-mono flex items-center gap-1.5 cursor-pointer"
+          onClick={() => {
+            stopReplayAudio();
+            onBackToDashboard();
+          }}
+          className="px-3.5 py-1.5 glass-pill hover:bg-slate-200/50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-[10.5px] font-bold uppercase tracking-wider font-mono flex items-center gap-1.5 cursor-pointer w-max"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Exit Feedback Workspace</span>
         </button>
 
-        <span className="text-[10px] text-slate-500 font-mono">Calibrated against Stripe/Apple Hiring rubrics</span>
+        <div className="flex flex-wrap items-center gap-2 text-[10px] text-slate-400 font-mono">
+          {sessionMeta?.company && (
+            <span className="px-2.5 py-0.5 rounded-lg bg-indigo-500/15 border border-indigo-500/25 text-indigo-300 font-bold">
+              {sessionMeta.company} • {sessionMeta.role || "Engineering"}
+            </span>
+          )}
+          {sessionMeta?.timestamp && <span>{sessionMeta.timestamp}</span>}
+          {!sessionMeta?.company && <span>Calibrated Hiring Evaluation & Session Replay</span>}
+        </div>
       </div>
 
       {/* Main Score & Summary Hero */}
@@ -329,67 +407,327 @@ export default function FeedbackReport({
         </div>
       )}
 
-      {/* PER-QUESTION RECRUITER ASSESSMENT BREAKDOWN */}
-      {evaluation.questionBreakdown && evaluation.questionBreakdown.length > 0 && (
-        <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-5 animate-fade-in">
-          <div className="flex justify-between items-center border-b border-[#27272A]/60 pb-3">
-            <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider text-slate-300 flex items-center gap-1.5">
-              <Sparkles className="h-4 w-4 text-indigo-400" />
-              <span>Per-Question Recruiter Assessment Scorecard</span>
-            </h4>
-            <span className="text-[10px] font-mono text-slate-400">
-              Avg Score: <strong className="text-white">{score}%</strong>
-            </span>
-          </div>
+      {/* INTERACTIVE INTERVIEW REPLAY & PER-QUESTION ASSESSMENT */}
+      {(() => {
+        const totalReplayTurns = Math.max(
+          evaluation.questionBreakdown?.length || 0,
+          answers.length,
+          questions.length
+        );
+        if (totalReplayTurns === 0) return null;
 
-          <div className="space-y-4">
-            {evaluation.questionBreakdown.map((q, idx) => {
-              const qScore = Math.max(0, Math.min(100, Math.round(Number(q.score) || 0)));
-              const qBadgeColor = qScore >= 85 
-                ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20" 
-                : qScore >= 70 
-                ? "text-amber-400 bg-amber-500/10 border-amber-500/20" 
-                : "text-rose-400 bg-rose-500/10 border-rose-500/20";
+        const turns = Array.from({ length: totalReplayTurns }, (_, idx) => {
+          const breakdown = evaluation.questionBreakdown?.[idx];
+          const recordedAnswer = answers[idx];
+          const questionObj = questions[idx];
+          const qScore =
+            typeof breakdown?.score === "number"
+              ? Math.max(0, Math.min(100, Math.round(breakdown.score)))
+              : null;
+          const speaker = getPanelSpeakerForTurn(
+            idx,
+            sessionMeta?.interviewerCount || 1,
+            sessionMeta?.persona || "mentor"
+          );
 
-              return (
-                <div key={idx} className="p-4 bg-slate-950/60 border border-[#27272A] rounded-xl space-y-3">
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="w-5 h-5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[10px] font-mono font-bold flex items-center justify-center">
-                        {idx + 1}
-                      </span>
-                      <h5 className="text-xs font-bold text-white line-clamp-1">{q.questionText}</h5>
-                    </div>
-                    <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-lg border shrink-0 ${qBadgeColor}`}>
-                      {qScore}/100 Score
-                    </span>
-                  </div>
+          return {
+            idx,
+            questionText:
+              breakdown?.questionText ||
+              recordedAnswer?.questionText ||
+              questionObj?.text ||
+              `Question ${idx + 1}`,
+            questionType: recordedAnswer?.type || questionObj?.type || "technical",
+            userAnswer: recordedAnswer?.answerText || "",
+            qScore,
+            critique: breakdown?.critique || breakdown?.feedback || "No per-question critique recorded for this turn.",
+            modelAnswer: breakdown?.modelAnswer || evaluation.idealAnswers?.[idx] || "",
+            speaker
+          };
+        });
 
-                  {/* Question Score progress line */}
-                  <div className="h-1 w-full bg-white/5 rounded-full overflow-hidden">
-                    <div 
-                      className={`h-full rounded-full ${qScore >= 85 ? "bg-emerald-500" : qScore >= 70 ? "bg-amber-500" : "bg-rose-500"}`} 
-                      style={{ width: `${qScore}%` }} 
-                    />
-                  </div>
+        const safeIndex = Math.max(0, Math.min(turns.length - 1, replayIndex));
+        const activeTurn = turns[safeIndex];
+        const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
-                  <div className="text-xs text-slate-300 leading-relaxed font-sans">
-                    <span className="text-[10px] font-mono text-slate-400 block font-bold uppercase tracking-wider mb-1">Recruiter Evaluation</span>
-                    <p>{q.critique || q.feedback || "Answer met baseline expectations."}</p>
-                  </div>
+        return (
+          <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-5 animate-fade-in">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#27272A]/60 pb-3.5">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-indigo-400" />
+                  <span>Interview Q&A Replay & Per-Question Scorecard</span>
+                </h4>
+                <p className="text-[10px] font-mono text-slate-400">
+                  Review your recorded answers, panelist audio, scores, and benchmark responses turn by turn.
+                </p>
+              </div>
 
-                  {q.modelAnswer && (
-                    <div className="p-3 bg-[#6D5EF8]/5 border border-[#6D5EF8]/10 rounded-lg text-xs text-indigo-200 leading-relaxed font-sans mt-2">
-                      <span className="text-[9px] font-mono font-bold text-indigo-400 block uppercase tracking-wider mb-1">Principal Benchmark Response</span>
-                      <p>{q.modelAnswer}</p>
-                    </div>
-                  )}
+              <div className="flex items-center gap-2">
+                <div className="inline-flex rounded-xl bg-slate-950/80 border border-[#27272A] p-1 text-[10px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setReplayMode("step")}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                      replayMode === "step" ? "bg-[#6D5EF8] text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    Step Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setReplayMode("all")}
+                    className={`px-2.5 py-1 rounded-lg font-bold transition-colors cursor-pointer ${
+                      replayMode === "all" ? "bg-[#6D5EF8] text-white" : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    All Turns ({turns.length})
+                  </button>
                 </div>
-              );
-            })}
+                <span className="text-[10px] font-mono text-slate-400">
+                  Avg: <strong className="text-white">{score}%</strong>
+                </span>
+              </div>
+            </div>
+
+            {replayMode === "step" ? (
+              <div className="space-y-4">
+                {/* Timeline Stepper Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {turns.map((turn) => {
+                      const active = turn.idx === safeIndex;
+                      const pillScoreColor =
+                        turn.qScore === null
+                          ? "bg-slate-600"
+                          : turn.qScore >= 85
+                          ? "bg-emerald-400"
+                          : turn.qScore >= 70
+                          ? "bg-amber-400"
+                          : "bg-rose-400";
+                      return (
+                        <button
+                          key={turn.idx}
+                          type="button"
+                          onClick={() => {
+                            stopReplayAudio();
+                            setReplayIndex(turn.idx);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-bold border flex items-center gap-1.5 cursor-pointer transition-all ${
+                            active
+                              ? "bg-[#6D5EF8]/25 border-[#6D5EF8] text-white"
+                              : "bg-slate-950/60 border-[#27272A] text-slate-400 hover:text-white"
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${pillScoreColor}`} />
+                          <span>Q{turn.idx + 1}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono">
+                    <button
+                      type="button"
+                      disabled={safeIndex === 0}
+                      onClick={() => {
+                        stopReplayAudio();
+                        setReplayIndex((i) => Math.max(0, i - 1));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950/70 border border-[#27272A] text-slate-300 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="text-slate-400 px-1.5">
+                      Turn {safeIndex + 1}/{turns.length}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeIndex === turns.length - 1}
+                      onClick={() => {
+                        stopReplayAudio();
+                        setReplayIndex((i) => Math.min(turns.length - 1, i + 1));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-950/70 border border-[#27272A] text-slate-300 disabled:opacity-40 cursor-pointer flex items-center gap-1"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Active Replayed Turn Card */}
+                <div className="p-5 bg-slate-950/70 border border-[#27272A] rounded-2xl space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <img
+                        src={activeTurn.speaker.avatarUrl}
+                        alt={activeTurn.speaker.name}
+                        className="w-9 h-9 rounded-full object-cover border border-white/15 shrink-0"
+                      />
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-bold text-white">{activeTurn.speaker.name}</span>
+                          <span className="text-[9px] font-mono uppercase px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/20">
+                            {activeTurn.questionType}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slate-400">{activeTurn.speaker.role}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {canSpeak && (
+                        speakingTag ? (
+                          <button
+                            type="button"
+                            onClick={stopReplayAudio}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-500/30 text-rose-300 text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Square className="h-3 w-3" />
+                            <span>Stop Audio</span>
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => speakReplayTurn(activeTurn.questionText, activeTurn.speaker.id, "question")}
+                              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                            >
+                              <Volume2 className="h-3 w-3 text-indigo-400" />
+                              <span>Play Prompt</span>
+                            </button>
+                            {activeTurn.modelAnswer && (
+                              <button
+                                type="button"
+                                onClick={() => speakReplayTurn(activeTurn.modelAnswer, activeTurn.speaker.id, "model")}
+                                className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                              >
+                                <Volume2 className="h-3 w-3 text-emerald-400" />
+                                <span>Play Model</span>
+                              </button>
+                            )}
+                          </>
+                        )
+                      )}
+
+                      {activeTurn.qScore !== null && (
+                        <span
+                          className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-lg border ${
+                            activeTurn.qScore >= 85
+                              ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+                              : activeTurn.qScore >= 70
+                              ? "text-amber-400 bg-amber-500/10 border-amber-500/20"
+                              : "text-rose-400 bg-rose-500/10 border-rose-500/20"
+                          }`}
+                        >
+                          {activeTurn.qScore}/100 Score
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 text-xs sm:text-sm font-semibold text-white leading-relaxed">
+                    "{activeTurn.questionText}"
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-3.5 bg-slate-900/80 border border-[#27272A] rounded-xl space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[9.5px] font-mono font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
+                          <MessageSquare className="h-3 w-3 text-indigo-400" />
+                          <span>Your Recorded Response</span>
+                        </span>
+                        {activeTurn.userAnswer && (
+                          <span className="text-[9px] font-mono text-slate-500">
+                            {activeTurn.userAnswer.trim().split(/\s+/).length} words
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-wrap">
+                        {activeTurn.userAnswer || "No candidate response transcript stored for this turn."}
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div className="p-3.5 bg-slate-900/80 border border-[#27272A] rounded-xl space-y-1.5">
+                        <span className="text-[9.5px] font-mono font-bold text-slate-400 uppercase tracking-wider block">
+                          Recruiter Evaluation
+                        </span>
+                        <p className="text-xs text-slate-300 leading-relaxed">{activeTurn.critique}</p>
+                      </div>
+
+                      {activeTurn.modelAnswer && (
+                        <div className="p-3.5 bg-[#6D5EF8]/5 border border-[#6D5EF8]/20 rounded-xl space-y-1.5">
+                          <span className="text-[9.5px] font-mono font-bold text-indigo-400 uppercase tracking-wider block">
+                            Principal Benchmark Response
+                          </span>
+                          <p className="text-xs text-indigo-200 leading-relaxed">{activeTurn.modelAnswer}</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {turns.map((turn) => {
+                  const qBadgeColor =
+                    (turn.qScore ?? 0) >= 85
+                      ? "text-emerald-400 bg-emerald-500/10 border-emerald-500/20"
+                      : (turn.qScore ?? 0) >= 70
+                      ? "text-amber-400 bg-amber-500/10 border-amber-500/20"
+                      : "text-rose-400 bg-rose-500/10 border-rose-500/20";
+
+                  return (
+                    <div key={turn.idx} className="p-4 bg-slate-950/60 border border-[#27272A] rounded-xl space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-[10px] font-mono font-bold flex items-center justify-center">
+                            {turn.idx + 1}
+                          </span>
+                          <h5 className="text-xs font-bold text-white line-clamp-1">{turn.questionText}</h5>
+                        </div>
+                        {turn.qScore !== null && (
+                          <span className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded-lg border shrink-0 ${qBadgeColor}`}>
+                            {turn.qScore}/100 Score
+                          </span>
+                        )}
+                      </div>
+
+                      {turn.userAnswer && (
+                        <div className="p-3 bg-slate-900/60 border border-[#27272A] rounded-lg text-xs text-slate-300 leading-relaxed">
+                          <span className="text-[9px] font-mono font-bold text-slate-400 block uppercase tracking-wider mb-1">
+                            Your Response
+                          </span>
+                          <p>{turn.userAnswer}</p>
+                        </div>
+                      )}
+
+                      <div className="text-xs text-slate-300 leading-relaxed font-sans">
+                        <span className="text-[10px] font-mono text-slate-400 block font-bold uppercase tracking-wider mb-1">
+                          Recruiter Evaluation ({turn.speaker.name})
+                        </span>
+                        <p>{turn.critique}</p>
+                      </div>
+
+                      {turn.modelAnswer && (
+                        <div className="p-3 bg-[#6D5EF8]/5 border border-[#6D5EF8]/10 rounded-lg text-xs text-indigo-200 leading-relaxed font-sans mt-2">
+                          <span className="text-[9px] font-mono font-bold text-indigo-400 block uppercase tracking-wider mb-1">
+                            Principal Benchmark Response
+                          </span>
+                          <p>{turn.modelAnswer}</p>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Strengths & Improvement gaps */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

@@ -6,11 +6,13 @@ import {
   updateUserById, 
   deleteUserById, 
   listActivitiesByUserId, 
+  countActivitiesByUserId,
   listActiveSessionsByUserId, 
-  revokeSessionById, 
+  revokeSessionByIdForUser, 
   insertActivity 
 } from "../db/repository";
 import { AuthenticatedRequest, clearAuthCookies } from "../middleware/auth";
+import { parsePaginationQuery } from "../middleware/validate";
 
 export const updateProfileSchema = z.object({
   fullName: z.string().min(1, "Full name must not be empty").optional().nullable(),
@@ -144,9 +146,17 @@ export async function getActivityHandler(req: AuthenticatedRequest, res: Respons
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const activities = await listActivitiesByUserId(req.user.userId);
+  const { limit, offset } = parsePaginationQuery(req.query, 50);
+  const [activities, total] = await Promise.all([
+    listActivitiesByUserId(req.user.userId, { limit, offset }),
+    countActivitiesByUserId(req.user.userId)
+  ]);
   return res.status(200).json({
     success: true,
+    total,
+    limit,
+    offset,
+    hasMore: offset + activities.length < total,
     activities
   });
 }
@@ -172,11 +182,17 @@ export async function getSessionsHandler(req: AuthenticatedRequest, res: Respons
 }
 
 export async function revokeSessionHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
   const sessionId = req.params.id;
   if (!sessionId) {
     return res.status(400).json({ success: false, error: { code: "INVALID_ID", message: "Session ID is required." } });
   }
 
-  await revokeSessionById(sessionId);
+  const revoked = await revokeSessionByIdForUser(sessionId, req.user.userId);
+  if (!revoked) {
+    return res.status(404).json({ success: false, error: { code: "SESSION_NOT_FOUND", message: "Session not found." } });
+  }
   return res.status(200).json({ success: true, message: "Session revoked." });
 }

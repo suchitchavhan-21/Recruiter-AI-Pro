@@ -25,9 +25,12 @@ import {
   verifyRefreshToken, 
   setAuthCookies, 
   clearAuthCookies, 
+  verifyAdminPasscodeSafe,
   AuthenticatedRequest 
 } from "../middleware/auth";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../services/email.service";
+import { insertAuditLog } from "../db/repository";
+import { ensureCsrfTokenCookie } from "../middleware/security";
 import { ENV } from "../config/env";
 
 export const registerSchema = z.object({
@@ -114,9 +117,9 @@ export async function registerHandler(req: Request, res: Response) {
   const passwordHash = await bcrypt.hash(password, 10);
   const verificationToken = crypto.randomBytes(32).toString("hex");
 
-  // Determine role safely
+  // Determine role safely via constant-time passcode comparison
   let role: "candidate" | "admin" = "candidate";
-  if (adminKey && ENV.ADMIN_PASSCODE && adminKey.trim() === ENV.ADMIN_PASSCODE.trim()) {
+  if (adminKey && verifyAdminPasscodeSafe(adminKey)) {
     role = "admin";
   }
 
@@ -206,10 +209,18 @@ export async function loginHandler(req: Request, res: Response) {
     });
   }
 
-  // Elevate to admin role if authorized
-  if (adminKey && ENV.ADMIN_PASSCODE && adminKey.trim() === ENV.ADMIN_PASSCODE.trim() && user.role !== "admin") {
+  // Elevate to admin role if authorized via constant-time check
+  if (adminKey && verifyAdminPasscodeSafe(adminKey) && user.role !== "admin") {
     await updateUserById(user.id, { role: "admin" });
     user.role = "admin";
+    await insertAuditLog({
+      adminUserId: user.id,
+      adminEmail: user.email,
+      action: "ADMIN_ROLE_ELEVATED_ON_LOGIN",
+      targetUserId: user.id,
+      details: `User ${user.email} elevated to admin during login.`,
+      ipAddress: parseClientAgent(req).ipAddress
+    });
   }
 
   const accessToken = signAccessToken({
@@ -241,6 +252,7 @@ export async function loginHandler(req: Request, res: Response) {
   await updateUserById(user.id, { lastLogin: new Date().toISOString() });
 
   setAuthCookies(res, accessToken, refreshToken);
+  const csrfToken = ensureCsrfTokenCookie(req, res);
 
   await insertActivity({
     userId: user.id,
@@ -255,6 +267,7 @@ export async function loginHandler(req: Request, res: Response) {
     message: "Login successful.",
     accessToken,
     refreshToken,
+    csrfToken,
     user: {
       id: user.id,
       fullName: user.fullName,
@@ -360,11 +373,13 @@ export async function refreshTokenHandler(req: Request, res: Response) {
 
   await insertSession(rotatedSession);
   setAuthCookies(res, newAccessToken, newRefreshToken);
+  const csrfToken = ensureCsrfTokenCookie(req, res);
 
   return res.status(200).json({
     success: true,
     accessToken: newAccessToken,
     refreshToken: newRefreshToken,
+    csrfToken,
     user: {
       id: user.id,
       fullName: user.fullName,

@@ -59,3 +59,20 @@ export function validateQuery<T>(schema: ZodSchema<T>) {
     }
   };
 }
+
+export interface PaginationParams {
+  limit: number;
+  offset: number;
+}
+
+export function parsePaginationQuery(
+  query: Record<string, any>,
+  defaultLimit = 50,
+  maxLimit = 200
+): PaginationParams {
+  const limitRaw = parseInt(String(query?.limit ?? defaultLimit), 10);
+  const offsetRaw = parseInt(String(query?.offset ?? "0"), 10);
+  const limit = Number.isFinite(limitRaw) ? Math.max(1, Math.min(maxLimit, limitRaw)) : defaultLimit;
+  const offset = Number.isFinite(offsetRaw) ? Math.max(0, offsetRaw) : 0;
+  return { limit, offset };
+}

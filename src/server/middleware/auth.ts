@@ -1,7 +1,23 @@
 import { Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { ENV } from "../config/env";
 import { findUserById } from "../db/repository";
+
+/**
+ * Constant-time comparison for administrator passcodes using SHA-256 digests
+ * to prevent timing side-channel leaks regardless of passcode length.
+ */
+export function verifyAdminPasscodeSafe(candidateKey?: string): boolean {
+  const expected = ENV.ADMIN_PASSCODE.trim();
+  const provided = (candidateKey || "").trim();
+  if (!expected || !provided) {
+    return false;
+  }
+  const expectedDigest = crypto.createHash("sha256").update(expected).digest();
+  const providedDigest = crypto.createHash("sha256").update(provided).digest();
+  return crypto.timingSafeEqual(expectedDigest, providedDigest);
+}
 
 export interface AuthenticatedRequest extends Request {
   user?: {

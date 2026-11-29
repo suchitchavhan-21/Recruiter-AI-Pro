@@ -22,13 +22,16 @@ class VectorStore:
         dimension: int = 768,
         index_path: str = None,
         metadata_path: str = None,
-        documents_path: str = None
+        documents_path: str = None,
+        vectors_path: str = None
     ):
         self.dimension = dimension
         self.index_path = index_path or settings.VECTOR_INDEX_FILE
         self.metadata_path = metadata_path or settings.METADATA_STORE_FILE
         self.documents_path = documents_path or settings.DOCUMENTS_STORE_FILE
-        
+        default_vec_dir = os.path.dirname(self.index_path) or settings.STORAGE_DIR
+        self.vectors_path = vectors_path or os.path.join(default_vec_dir, "vectors.npy")
+
         self.chunks_metadata: List[Dict[str, Any]] = []
         self.documents_registry: Dict[str, Dict[str, Any]] = {}
         self.vectors: np.ndarray = np.empty((0, self.dimension), dtype=np.float32)
@@ -37,7 +40,7 @@ class VectorStore:
         self._init_store()
 
     def _init_store(self):
-        """Initializes or loads FAISS index and metadata stores from disk."""
+        """Initializes or loads FAISS index, dense vectors, and metadata stores from disk."""
         # 1. Load document registry
         if os.path.exists(self.documents_path):
             try:
@@ -56,23 +59,44 @@ class VectorStore:
                 print(f"[VECTOR STORE] Error reading chunk metadata: {e}")
                 self.chunks_metadata = []
 
-        # 3. Load or create FAISS index
+        # 3. Load persisted numpy vectors when present
+        if os.path.exists(self.vectors_path) and len(self.chunks_metadata) > 0:
+            try:
+                loaded_vecs = np.load(self.vectors_path)
+                if loaded_vecs.ndim == 2 and loaded_vecs.shape[1] == self.dimension:
+                    self.vectors = loaded_vecs.astype(np.float32)
+            except Exception as e:
+                print(f"[VECTOR STORE] Error reading vector array: {e}")
+                self.vectors = np.empty((0, self.dimension), dtype=np.float32)
+
+        # 4. Load or rebuild FAISS index
         if FAISS_AVAILABLE:
             if os.path.exists(self.index_path) and len(self.chunks_metadata) > 0:
                 try:
                     self.faiss_index = faiss.read_index(self.index_path)
                     print(f"[VECTOR STORE] Loaded FAISS index with {self.faiss_index.ntotal} vectors.")
+                    # Keep self.vectors synced from FAISS if vectors.npy was not yet saved
+                    if self.vectors.shape[0] != self.faiss_index.ntotal and self.faiss_index.ntotal > 0:
+                        self.vectors = np.vstack([
+                            self.faiss_index.reconstruct(i) for i in range(self.faiss_index.ntotal)
+                        ]).astype(np.float32)
                 except Exception as e:
-                    print(f"[VECTOR STORE] Could not read FAISS index ({e}), creating fresh index.")
+                    print(f"[VECTOR STORE] Could not read FAISS index ({e}), rebuilding fresh index.")
                     self.faiss_index = faiss.IndexFlatIP(self.dimension)
+                    if self.vectors.shape[0] == len(self.chunks_metadata) and self.vectors.shape[0] > 0:
+                        self.faiss_index.add(self.vectors)
             else:
                 self.faiss_index = faiss.IndexFlatIP(self.dimension)
+                if self.vectors.shape[0] == len(self.chunks_metadata) and self.vectors.shape[0] > 0:
+                    self.faiss_index.add(self.vectors)
         else:
             self.faiss_index = None
 
     def save(self):
-        """Persists FAISS index, chunk metadata, and document registry to disk."""
-        os.makedirs(os.path.dirname(self.index_path), exist_ok=True)
+        """Persists FAISS index, dense vectors, chunk metadata, and document registry to disk."""
+        target_dir = os.path.dirname(self.index_path) or os.path.dirname(self.vectors_path)
+        if target_dir:
+            os.makedirs(target_dir, exist_ok=True)
 
         # Save document registry
         try:
@@ -87,6 +111,12 @@ class VectorStore:
                 json.dump(self.chunks_metadata, f, indent=2)
         except Exception as e:
             print(f"[VECTOR STORE] Error saving chunk metadata: {e}")
+
+        # Save dense numpy vector backup so pure-numpy mode & delete rebuilds survive restarts
+        try:
+            np.save(self.vectors_path, self.vectors.astype(np.float32))
+        except Exception as e:
+            print(f"[VECTOR STORE] Error saving dense vectors: {e}")
 
         # Save FAISS index
         if FAISS_AVAILABLE and self.faiss_index is not None:
@@ -148,6 +178,22 @@ class VectorStore:
         self.save()
         return len(chunks)
 
+    @staticmethod
+    def _matches_filters(
+        meta: Dict[str, Any],
+        role_filter: Optional[str],
+        tech_filter: Optional[str]
+    ) -> bool:
+        if role_filter:
+            role_val = str(meta.get("role") or "").lower()
+            if role_filter.lower() not in role_val:
+                return False
+        if tech_filter:
+            tech_val = str(meta.get("technology") or "").lower()
+            if tech_filter.lower() not in tech_val:
+                return False
+        return True
+
     def search(
         self,
         query_vector: np.ndarray,
@@ -173,9 +219,9 @@ class VectorStore:
         results: List[SearchResultItem] = []
 
         if FAISS_AVAILABLE and self.faiss_index is not None and self.faiss_index.ntotal > 0:
-            search_k = min(top_k * 3, self.faiss_index.ntotal)
+            search_k = min(max(top_k * 3, total_items if (role_filter or tech_filter) else top_k), self.faiss_index.ntotal)
             distances, indices = self.faiss_index.search(q_vec, search_k)
-            
+
             for dist, idx in zip(distances[0], indices[0]):
                 if idx < 0 or idx >= len(self.chunks_metadata):
                     continue
@@ -184,15 +230,9 @@ class VectorStore:
                     continue
 
                 chunk_meta = self.chunks_metadata[idx]
-                
-                # Apply metadata filters if specified
                 meta = chunk_meta.get("metadata", {})
-                if role_filter and meta.get("role"):
-                    if role_filter.lower() not in str(meta.get("role")).lower():
-                        continue
-                if tech_filter and meta.get("technology"):
-                    if tech_filter.lower() not in str(meta.get("technology")).lower():
-                        continue
+                if not self._matches_filters(meta, role_filter, tech_filter):
+                    continue
 
                 results.append(
                     SearchResultItem(
@@ -202,13 +242,13 @@ class VectorStore:
                         chunk_index=chunk_meta["chunk_index"],
                         text=chunk_meta["text"],
                         score=round(score, 4),
-                        metadata=chunk_meta.get("metadata", {})
+                        metadata=meta
                     )
                 )
                 if len(results) >= top_k:
                     break
         else:
-            # Numpy cosine similarity fallback
+            # Numpy cosine similarity search with identical metadata filtering
             if self.vectors.shape[0] == len(self.chunks_metadata):
                 scores = np.dot(self.vectors, q_vec.T).flatten()
                 top_indices = np.argsort(-scores)
@@ -217,6 +257,10 @@ class VectorStore:
                     if score < similarity_threshold:
                         continue
                     chunk_meta = self.chunks_metadata[idx]
+                    meta = chunk_meta.get("metadata", {})
+                    if not self._matches_filters(meta, role_filter, tech_filter):
+                        continue
+
                     results.append(
                         SearchResultItem(
                             chunk_id=chunk_meta["chunk_id"],
@@ -225,7 +269,7 @@ class VectorStore:
                             chunk_index=chunk_meta["chunk_index"],
                             text=chunk_meta["text"],
                             score=round(score, 4),
-                            metadata=chunk_meta.get("metadata", {})
+                            metadata=meta
                         )
                     )
                     if len(results) >= top_k:
@@ -235,25 +279,39 @@ class VectorStore:
 
     def delete_document(self, document_id: str) -> bool:
         """
-        Removes a document and all its chunks from registry and FAISS index.
-        Rebuilds the index cleanly from remaining chunks.
+        Removes a document and all its chunks from registry and vector stores,
+        cleanly rebuilding the surviving vectors and FAISS index.
         """
         if document_id not in self.documents_registry:
             return False
 
-        # Remove from documents registry
         del self.documents_registry[document_id]
 
-        # Filter out chunks
-        remaining_chunks = [c for c in self.chunks_metadata if c["document_id"] != document_id]
-        
-        # If chunks changed, re-index
-        self.chunks_metadata = remaining_chunks
+        keep_indices = [
+            idx for idx, c in enumerate(self.chunks_metadata)
+            if c.get("document_id") != document_id
+        ]
 
-        # Reset FAISS index
+        if not keep_indices:
+            self.chunks_metadata = []
+            self.vectors = np.empty((0, self.dimension), dtype=np.float32)
+        else:
+            if self.vectors.shape[0] >= max(keep_indices) + 1:
+                surviving_vectors = self.vectors[keep_indices].astype(np.float32)
+            elif FAISS_AVAILABLE and self.faiss_index is not None and self.faiss_index.ntotal >= max(keep_indices) + 1:
+                surviving_vectors = np.vstack([
+                    self.faiss_index.reconstruct(i) for i in keep_indices
+                ]).astype(np.float32)
+            else:
+                surviving_vectors = np.empty((0, self.dimension), dtype=np.float32)
+
+            self.chunks_metadata = [self.chunks_metadata[i] for i in keep_indices]
+            self.vectors = surviving_vectors
+
         if FAISS_AVAILABLE:
             self.faiss_index = faiss.IndexFlatIP(self.dimension)
-        self.vectors = np.empty((0, self.dimension), dtype=np.float32)
+            if self.vectors.shape[0] > 0:
+                self.faiss_index.add(self.vectors)
 
         self.save()
         return True
@@ -269,5 +327,5 @@ class VectorStore:
             "total_chunks": len(self.chunks_metadata),
             "dimension": self.dimension,
             "faiss_available": FAISS_AVAILABLE,
-            "faiss_vectors": self.faiss_index.ntotal if (FAISS_AVAILABLE and self.faiss_index) else len(self.chunks_metadata)
+            "faiss_vectors": self.faiss_index.ntotal if (FAISS_AVAILABLE and self.faiss_index) else int(self.vectors.shape[0])
         }

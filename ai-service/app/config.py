@@ -1,8 +1,11 @@
 import os
 from pydantic import BaseModel
-from dotenv import load_dotenv
 
-load_dotenv()
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
 
 class Settings(BaseModel):
     PROJECT_NAME: str = "AI Recruiter Pro - Python AI Service"
@@ -14,11 +17,18 @@ class Settings(BaseModel):
     PORT: int = int(os.getenv("AI_SERVICE_PORT", "8000"))
     NODE_ENV: str = os.getenv("NODE_ENV", "development")
     
+    # CORS config (comma-separated list of allowed origins; never wildcard with credentials)
+    ALLOWED_ORIGINS: list[str] = [
+        o.strip()
+        for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
+        if o.strip()
+    ]
+
     # Gemini config
     GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "")
-    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash")
-    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "text-embedding-004")
+    GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
+    GEMINI_FALLBACK_MODEL: str = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-3.8-flash")
+    EMBEDDING_MODEL: str = os.getenv("EMBEDDING_MODEL", "gemini-embedding-001")
     
     # RAG & Vector Store config
     CHUNK_SIZE: int = int(os.getenv("RAG_CHUNK_SIZE", "500"))
@@ -30,6 +40,7 @@ class Settings(BaseModel):
     BASE_DIR: str = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     STORAGE_DIR: str = os.getenv("VECTOR_STORE_PATH", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"))
     VECTOR_INDEX_FILE: str = os.path.join(STORAGE_DIR, "faiss_index.bin")
+    VECTORS_STORE_FILE: str = os.path.join(STORAGE_DIR, "vectors.npy")
     METADATA_STORE_FILE: str = os.path.join(STORAGE_DIR, "chunks_metadata.json")
     DOCUMENTS_STORE_FILE: str = os.path.join(STORAGE_DIR, "documents.json")
 

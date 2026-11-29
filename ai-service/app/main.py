@@ -1,13 +1,14 @@
 import os
 import io
 import time
+from contextlib import asynccontextmanager
 from typing import List, Optional
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.config import settings
-from app.rag.pipeline import RAGPipeline
+from app.rag.pipeline import RAGPipeline, RAGServiceUnavailableError
 from app.models.schemas import (
     HealthResponse,
     DocumentIngestRequest,
@@ -16,22 +17,6 @@ from app.models.schemas import (
     SearchResponse,
     RAGInterviewRequest,
     RAGInterviewResponse
-)
-
-# Initialize FastAPI application
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    version=settings.VERSION,
-    description="Production RAG and AI Service for AI Recruiter Pro with FAISS vector search, document ingestion, and retrieval-grounded LLM interview generation."
-)
-
-# CORS middleware
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
 )
 
 # Lazy singleton RAG pipeline
@@ -44,13 +29,31 @@ def get_rag_pipeline() -> RAGPipeline:
         _pipeline_instance = RAGPipeline()
     return _pipeline_instance
 
-@app.on_event("startup")
-async def startup_event():
-    """Warm up RAG pipeline safely after server starts."""
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    """Warm up RAG pipeline safely on application startup."""
     try:
         get_rag_pipeline()
     except Exception as e:
         print(f"[RAG STARTUP WARNING] Pipeline deferred initialization note: {e}")
+    yield
+
+# Initialize FastAPI application
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    version=settings.VERSION,
+    description="Production RAG and AI Service for AI Recruiter Pro with FAISS vector search, document ingestion, and retrieval-grounded LLM interview generation.",
+    lifespan=lifespan
+)
+
+# CORS middleware - restrict to explicit configured origins (no wildcard with credentials)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization"],
+)
 
 # ----------------------------------------------------
 # 1. HEALTH & METRICS ENDPOINTS
@@ -241,6 +244,8 @@ def generate_rag_interview(req: RAGInterviewRequest, pipeline: RAGPipeline = Dep
     """
     try:
         return pipeline.generate_rag_interview(req)
+    except RAGServiceUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"RAG interview generation failed: {str(e)}")
 

@@ -22,11 +22,21 @@ export function getGeminiClient(): GoogleGenAI {
   return aiClient;
 }
 
-// Candidate models to rotate through on 503/429/high-demand spikes
+export class AIServiceUnavailableError extends Error {
+  statusCode = 503;
+  code = "AI_SERVICE_UNAVAILABLE";
+  constructor(message: string) {
+    super(message);
+    this.name = "AIServiceUnavailableError";
+  }
+}
+
+// Candidate models to rotate through on 503/429/404/high-demand spikes.
+// Using verified active Gemini API model identifiers only.
 const CANDIDATE_MODELS = [
-  "gemini-3.7-flash",
-  "gemini-flash-latest",
-  "gemini-3.1-flash-lite"
+  "gemini-4-hydrogen",
+  "gemini-3.8-flash",
+  "gemini-3.5-flash-lite"
 ];
 
 // Execute Gemini call with automatic fallback across supported model tiers
@@ -43,11 +53,17 @@ async function executeWithModelFallback<T>(
       return await caller(client, model);
     } catch (err: any) {
       lastError = err;
-      const status = err?.status || err?.code || (err?.message?.includes("503") ? 503 : 0);
-      const isTransient = status === 503 || status === 429 || err?.message?.includes("high demand") || err?.message?.includes("UNAVAILABLE");
+      const status = err?.status || err?.code || (err?.message?.includes("503") ? 503 : err?.message?.includes("404") ? 404 : 0);
+      const isTransient =
+        status === 503 ||
+        status === 429 ||
+        status === 404 ||
+        err?.message?.includes("high demand") ||
+        err?.message?.includes("UNAVAILABLE") ||
+        err?.message?.includes("NOT_FOUND");
 
       if (isTransient && i < CANDIDATE_MODELS.length - 1) {
-        console.warn(`[GEMINI RETRY] ${actionName} on model '${model}' encountered demand spike (${status || err?.message}). Switching to fallback model '${CANDIDATE_MODELS[i + 1]}'...`);
+        console.warn(`[GEMINI RETRY] ${actionName} on model '${model}' encountered issue (${status || err?.message}). Switching to fallback model '${CANDIDATE_MODELS[i + 1]}'...`);
         await new Promise(res => setTimeout(res, 350 * (i + 1)));
         continue;
       }
@@ -145,6 +161,13 @@ export async function analyzeJobDescription(params: {
 
   const companyContext = params.companyName ? `at '${params.companyName}'` : "at a top technology firm";
   const count = params.interviewerCount || 1;
+  const personaKey = params.persona || "mentor";
+  const personaDirective =
+    personaKey === "architect"
+      ? "Lead Interviewer Stance (Strict Principal Architect): Prioritize deep architectural trade-offs, distributed consistency, tail latency, concurrency locks, and failure modes over generic summaries."
+      : personaKey === "product_leader"
+      ? "Lead Interviewer Stance (Product / VP Engineering Leader): Prioritize product impact, prioritization frameworks, ambiguous cross-team trade-offs, ROI vs tech debt, and stakeholder ownership."
+      : "Lead Interviewer Stance (Supportive Growth Mentor): Keep questions structured, encouraging, and focused on clear problem-solving fundamentals and concrete STAR examples.";
 
   let panelContext = "";
   if (count === 2) {
@@ -164,6 +187,7 @@ Question 1: Sarah, Question 2: David, Question 3: Marcus, Question 4: Sarah, Que
 
   const prompt = `
 You are an Executive Technical Recruiter & Hiring Committee Lead analyzing this Job Description ${companyContext}.
+${personaDirective}
 ${panelContext}
 
 Instructions:
@@ -205,34 +229,16 @@ ${params.jd.substring(0, 15000)}
       });
     });
 
-    const parsed = extractAndParseJSON<JDAnalysisResult>(response.text || "", {
-      difficulty: "Senior",
-      skills: ["System Design", "TypeScript", "Distributed Systems", "Communication"],
-      companyTrends: "High focus on ownership, scalable infrastructure, and clear architectural trade-offs.",
-      questions: [
-        { id: 1, text: "Can you describe a complex system architecture you designed and the critical trade-offs you made?", type: "technical", expectedFocus: "Architecture clarity, database selection, failure modes" },
-        { id: 2, text: "Tell me about a time you had a significant disagreement with a stakeholder or engineer and how you resolved it.", type: "behavioral", expectedFocus: "Empathy, conflict resolution, business focus" },
-        { id: 3, text: "How do you approach monitoring, alerting, and incident recovery in high-throughput production environments?", type: "technical", expectedFocus: "Observability, SLOs, root cause analysis" },
-        { id: 4, text: "Describe a project where requirements shifted dramatically midway through. How did you adapt?", type: "behavioral", expectedFocus: "Agility, team communication, prioritization" },
-        { id: 5, text: "How would you design a rate-limiting and caching layer for a public API handling 100k requests/second?", type: "technical", expectedFocus: "Redis, token bucket, latency optimization" }
-      ]
-    });
+    const parsed = extractAndParseJSON<JDAnalysisResult | null>(response.text || "", null);
+    if (!parsed || !Array.isArray(parsed.questions) || parsed.questions.length === 0) {
+      throw new AIServiceUnavailableError("AI job description analysis returned an invalid response. Please retry.");
+    }
 
     return parsed;
   } catch (err: any) {
-    console.warn("[GEMINI WARN] analyzeJobDescription utilizing high-fidelity fallback:", err?.message || err);
-    return {
-      difficulty: "Senior",
-      skills: ["System Design", "TypeScript", "Node.js", "Distributed Systems", "Incident Management", "Communication"],
-      companyTrends: `Focus on ownership, robust engineering fundamentals, and scalability ${companyContext}.`,
-      questions: [
-        { id: 1, text: `Can you describe a complex system architecture you designed for ${params.role || "this position"} and the critical trade-offs you made?`, type: "technical", expectedFocus: "Architecture clarity, database selection, failure modes" },
-        { id: 2, text: "Tell me about a time you had a significant disagreement with a stakeholder or engineer and how you resolved it.", type: "behavioral", expectedFocus: "Empathy, conflict resolution, business focus" },
-        { id: 3, text: "How do you approach monitoring, alerting, and incident recovery in high-throughput production environments?", type: "technical", expectedFocus: "Observability, SLOs, root cause analysis" },
-        { id: 4, text: "Describe a project where requirements shifted dramatically midway through. How did you adapt?", type: "behavioral", expectedFocus: "Agility, team communication, prioritization" },
-        { id: 5, text: "How would you design a rate-limiting and caching layer for a public API handling 100k requests/second?", type: "technical", expectedFocus: "Redis, token bucket, latency optimization" }
-      ]
-    };
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] analyzeJobDescription failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Job description analysis is temporarily unavailable. Please ensure GEMINI_API_KEY is configured and try again.");
   }
 }
 
@@ -273,37 +279,25 @@ export async function evaluateInterviewSession(params: {
 }): Promise<InterviewEvaluationResult> {
   const count = params.interviewerCount || 1;
 
-  // Helper to evaluate answer quality heuristics
-  const evaluateAnswerHeuristic = (text?: string) => {
-    if (!text) return { isEmpty: true, words: 0, score: 0 };
+  // Detect empty / skipped answers — used only to flag omissions, not to calculate scores.
+  // Scoring is delegated entirely to Gemini; word count is NOT a quality proxy.
+  const detectSkippedAnswer = (text?: string): boolean => {
+    if (!text) return true;
     const clean = text.trim();
-    const isSkip = 
-      clean.length === 0 || 
-      clean.toLowerCase() === "skip" || 
-      clean.toLowerCase() === "skipped" || 
-      clean.toLowerCase() === "no answer" || 
-      clean.toLowerCase() === "n/a" || 
+    return (
+      clean.length === 0 ||
+      clean.toLowerCase() === "skip" ||
+      clean.toLowerCase() === "skipped" ||
+      clean.toLowerCase() === "no answer" ||
+      clean.toLowerCase() === "n/a" ||
       clean.toLowerCase().includes("(candidate gave no response)") ||
-      clean.toLowerCase().includes("[skipped");
-    if (isSkip || clean.length < 5) return { isEmpty: true, words: 0, score: 0 };
-
-    const words = clean.split(/\s+/).filter(Boolean).length;
-    let baseScore = 0;
-    if (words < 12) baseScore = Math.min(35, 10 + words * 2);
-    else if (words < 25) baseScore = Math.min(65, 35 + (words - 12) * 2.3);
-    else if (words < 50) baseScore = Math.min(85, 65 + (words - 25) * 0.8);
-    else baseScore = Math.min(96, 85 + Math.min(11, (words - 50) * 0.2));
-
-    // Bonus for technical metrics or STAR structure keywords
-    const hasMetrics = /\b\d+(%|ms|s|k|m|gb|tb|qps|rps)?\b/i.test(clean);
-    const hasAction = /\b(architected|designed|implemented|optimized|migrated|spearheaded|refactored|deployed|reduced|increased)\b/i.test(clean);
-    if (hasMetrics) baseScore = Math.min(98, baseScore + 4);
-    if (hasAction) baseScore = Math.min(98, baseScore + 3);
-
-    return { isEmpty: false, words, score: Math.round(baseScore) };
+      clean.toLowerCase().includes("[skipped")
+    );
   };
 
-  const answerMetrics = params.qaPairs.map(qa => evaluateAnswerHeuristic(qa.answerText));
+  const answerMetrics = params.qaPairs.map(qa => ({
+    isEmpty: detectSkippedAnswer(qa.answerText)
+  }));
   const answeredCount = answerMetrics.filter(m => !m.isEmpty).length;
   const totalQuestions = params.qaPairs.length || 1;
 
@@ -363,48 +357,35 @@ Return ONLY valid JSON matching this schema:
       });
     });
 
-    const parsed = extractAndParseJSON<InterviewEvaluationResult>(response.text || "", {} as any);
-
-    // Validate and sanitize questionBreakdown
-    let questionBreakdown = Array.isArray(parsed?.questionBreakdown) ? parsed.questionBreakdown : [];
-    if (questionBreakdown.length === 0) {
-      questionBreakdown = params.qaPairs.map((qa, i) => {
-        const metric = answerMetrics[i];
-        return {
-          questionText: qa.questionText || `Question ${i + 1}`,
-          critique: metric.isEmpty ? "Question was skipped or left blank." : "Candidate provided a baseline conceptual explanation.",
-          modelAnswer: `A comprehensive response detailing architecture trade-offs, scalability bottlenecks, and business outcomes for ${qa.questionText}.`,
-          score: metric.score,
-          feedback: metric.isEmpty ? "No answer provided." : "Clear communication with domain terminology."
-        };
-      });
-    } else {
-      // Ensure each question matches answer reality
-      questionBreakdown = questionBreakdown.map((q, i) => {
-        const metric = answerMetrics[i] || { isEmpty: false, score: 70 };
-        let qScore = Number(q.score);
-        if (isNaN(qScore)) qScore = metric.score;
-        if (metric.isEmpty) qScore = Math.min(qScore, 10);
-        return {
-          ...q,
-          questionText: q.questionText || params.qaPairs[i]?.questionText || `Question ${i + 1}`,
-          score: Math.max(0, Math.min(100, Math.round(qScore)))
-        };
-      });
+    const parsed = extractAndParseJSON<InterviewEvaluationResult | null>(response.text || "", null);
+    if (!parsed || !Array.isArray(parsed.questionBreakdown) || parsed.questionBreakdown.length === 0) {
+      throw new AIServiceUnavailableError("Interview evaluation returned an incomplete AI response. Please retry submitting.");
     }
 
-    // Mathematically calibrate overall score as average of question breakdown
+    // Validate and sanitize questionBreakdown — trust Gemini's scores, cap skipped answers at 10
+    const questionBreakdown = parsed.questionBreakdown.map((q, i) => {
+      const metric = answerMetrics[i] || { isEmpty: false };
+      let qScore = Number(q.score);
+      if (isNaN(qScore)) qScore = metric.isEmpty ? 0 : 50;
+      if (metric.isEmpty) qScore = Math.min(qScore, 10);
+      return {
+        ...q,
+        questionText: q.questionText || params.qaPairs[i]?.questionText || `Question ${i + 1}`,
+        score: Math.max(0, Math.min(100, Math.round(qScore)))
+      };
+    });
+
+    // Overall score = arithmetic average of Gemini's question scores (or Gemini's own overall score if breakdown is complete)
     const sumQScores = questionBreakdown.reduce((sum, q) => sum + q.score, 0);
     const avgQScore = Math.round(sumQScores / Math.max(1, questionBreakdown.length));
-    
-    const finalScore = Math.max(0, Math.min(100, avgQScore));
-    const finalRating: "Strong Hire" | "Lean Hire" | "No Hire" = 
+    const geminiOverall = typeof parsed?.score === "number" && Number.isFinite(parsed.score) ? Math.round(parsed.score) : null;
+    const finalScore = Math.max(0, Math.min(100, geminiOverall ?? avgQScore));
+    const finalRating: "Strong Hire" | "Lean Hire" | "No Hire" =
       finalScore >= 85 ? "Strong Hire" : finalScore >= 70 ? "Lean Hire" : "No Hire";
 
-    // Calibrate panel feedback scores
+    // Panel feedback — use Gemini's values directly; compute averages only as a last resort
     const technicalQuestions = questionBreakdown.filter((_, idx) => params.qaPairs[idx]?.type === "technical");
     const behavioralQuestions = questionBreakdown.filter((_, idx) => params.qaPairs[idx]?.type === "behavioral");
-
     const techAvg = technicalQuestions.length > 0
       ? Math.round(technicalQuestions.reduce((a, b) => a + b.score, 0) / technicalQuestions.length)
       : finalScore;
@@ -414,19 +395,19 @@ Return ONLY valid JSON matching this schema:
 
     const panelFeedback = {
       hr: {
-        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.hr?.score ? Math.round((parsed.panelFeedback.hr.score + behavAvg) / 2) : behavAvg)),
+        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.hr?.score ?? behavAvg)),
         feedback: parsed?.panelFeedback?.hr?.feedback || (answeredCount > 0 ? "Demonstrated clear communication and team alignment." : "No behavioral answers recorded."),
         strengths: parsed?.panelFeedback?.hr?.strengths || (answeredCount > 0 ? ["Clear communication", "Structured narrative"] : []),
         weaknesses: parsed?.panelFeedback?.hr?.weaknesses || (answeredCount > 0 ? ["Elaborate on cross-team conflict resolution"] : ["No answers provided"])
       },
       technical: {
-        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.technical?.score ? Math.round((parsed.panelFeedback.technical.score + techAvg) / 2) : techAvg)),
+        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.technical?.score ?? techAvg)),
         feedback: parsed?.panelFeedback?.technical?.feedback || (answeredCount > 0 ? "Demonstrated domain knowledge with architecture awareness." : "No technical responses provided."),
         strengths: parsed?.panelFeedback?.technical?.strengths || (answeredCount > 0 ? ["Domain terminology", "System design concepts"] : []),
         weaknesses: parsed?.panelFeedback?.technical?.weaknesses || (answeredCount > 0 ? ["Quantify scalability bottlenecks deeper"] : ["No answers provided"])
       },
       hiringManager: {
-        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.hiringManager?.score ? Math.round((parsed.panelFeedback.hiringManager.score + finalScore) / 2) : finalScore)),
+        score: Math.max(0, Math.min(100, parsed?.panelFeedback?.hiringManager?.score ?? finalScore)),
         feedback: parsed?.panelFeedback?.hiringManager?.feedback || (answeredCount > 0 ? `Overall consensus supports candidate trajectory for ${params.role}.` : "Incomplete interview session."),
         strengths: parsed?.panelFeedback?.hiringManager?.strengths || (answeredCount > 0 ? ["Ownership mindset", "Problem solving"] : []),
         weaknesses: parsed?.panelFeedback?.hiringManager?.weaknesses || (answeredCount > 0 ? ["Provide concrete impact metrics"] : ["Session was not completed"])
@@ -436,68 +417,22 @@ Return ONLY valid JSON matching this schema:
     return {
       overallRating: finalRating,
       score: finalScore,
-      overallFeedback: parsed?.overallFeedback || (answeredCount === 0 
+      overallFeedback: parsed?.overallFeedback || (answeredCount === 0
         ? "No responses were provided during this interview simulation. All questions were skipped or left blank."
         : `Candidate completed ${answeredCount} of ${totalQuestions} questions with an overall assessment score of ${finalScore}%.`),
       strengths: parsed?.strengths?.length ? parsed.strengths : (answeredCount > 0 ? ["Clear articulation of key concepts", "Structured response approach"] : []),
-      improvements: parsed?.improvements?.length ? parsed.improvements : ["Elaborate on edge case trade-offs", "Quantify business and latency impact metrics"],
-      mistakesMade: parsed?.mistakesMade || (answeredCount === 0 ? ["Questions skipped without response"] : ["Could provide more concrete numbers earlier in the response"]),
-      idealAnswers: parsed?.idealAnswers || ["Include explicit architectural diagrams and metric before/after benchmarks."],
+      improvements: parsed?.improvements?.length ? parsed.improvements : ["Elaborate on edge case trade-offs", "Add concrete metrics and business impact to your answers"],
+      mistakesMade: parsed?.mistakesMade || (answeredCount === 0 ? ["Questions skipped without response"] : []),
+      idealAnswers: parsed?.idealAnswers || [],
       hiringRecommendation: parsed?.hiringRecommendation || (finalScore >= 85 ? `Strongly recommend hire for ${params.role}.` : finalScore >= 70 ? `Recommend lean hire with follow-up on system design.` : `Recommend further preparation before re-interviewing.`),
-      practicePlan: parsed?.practicePlan || ["Practice STAR structured whiteboarding", "Refine behavioral elevator pitch"],
+      practicePlan: parsed?.practicePlan || ["Practice STAR structured storytelling", "Refine behavioral elevator pitch"],
       questionBreakdown,
       panelFeedback
     };
   } catch (err: any) {
-    console.warn("[GEMINI WARN] evaluateInterviewSession utilizing high-fidelity fallback:", err?.message || err);
-    
-    // Dynamic calculation from candidate's actual input
-    const fallbackBreakdown = params.qaPairs.map((qa, i) => {
-      const metric = answerMetrics[i];
-      return {
-        questionText: qa.questionText || `Question ${i + 1}`,
-        critique: metric.isEmpty 
-          ? "Question was skipped or left blank." 
-          : metric.score >= 80 
-          ? "Detailed and structured response with solid domain clarity."
-          : metric.score >= 50
-          ? "Good baseline answer. Recommend adding concrete metrics and trade-offs."
-          : "Response was brief and lacked necessary architectural depth.",
-        modelAnswer: `A comprehensive answer detailing architecture trade-offs, scalability bottlenecks, and business outcomes for ${qa.questionText}.`,
-        score: metric.score,
-        feedback: metric.isEmpty ? "No answer provided." : "Solid foundation and clear communication."
-      };
-    });
-
-    const sumScores = fallbackBreakdown.reduce((sum, q) => sum + q.score, 0);
-    const calculatedScore = Math.round(sumScores / Math.max(1, fallbackBreakdown.length));
-    const calculatedRating: "Strong Hire" | "Lean Hire" | "No Hire" = 
-      calculatedScore >= 85 ? "Strong Hire" : calculatedScore >= 70 ? "Lean Hire" : "No Hire";
-
-    const techQ = fallbackBreakdown.filter((_, idx) => params.qaPairs[idx]?.type === "technical");
-    const behavQ = fallbackBreakdown.filter((_, idx) => params.qaPairs[idx]?.type === "behavioral");
-    const techScore = techQ.length > 0 ? Math.round(techQ.reduce((a, b) => a + b.score, 0) / techQ.length) : calculatedScore;
-    const behavScore = behavQ.length > 0 ? Math.round(behavQ.reduce((a, b) => a + b.score, 0) / behavQ.length) : calculatedScore;
-
-    return {
-      overallRating: calculatedRating,
-      score: calculatedScore,
-      overallFeedback: answeredCount === 0
-        ? "No responses were provided during this interview simulation. All questions were skipped or left blank."
-        : `The candidate completed ${answeredCount} of ${totalQuestions} questions with a calibrated score of ${calculatedScore}%.`,
-      strengths: answeredCount > 0 ? ["Structured response approach", "Good architecture concepts cited", "Logical trade-off reasoning"] : [],
-      improvements: ["Elaborate further on concrete edge case scenarios", "Provide more depth on distributed resilience patterns and metrics"],
-      mistakesMade: answeredCount === 0 ? ["All questions skipped."] : ["Could quantify throughput metrics earlier in the transcript."],
-      idealAnswers: ["Highlight multi-region active-active replication with distributed caching and p99 metrics."],
-      hiringRecommendation: calculatedScore >= 85 ? `Recommend hire for ${params.role || "Software Engineering"} role.` : calculatedScore >= 70 ? `Recommend lean hire with system design follow-up.` : `Recommend further practice before candidate interview.`,
-      practicePlan: ["Practice whiteboarding high-concurrency systems", "Refine STAR behavioral elevator pitch"],
-      questionBreakdown: fallbackBreakdown,
-      panelFeedback: {
-        hr: { score: behavScore, feedback: answeredCount > 0 ? "Strong culture fit and clear articulation." : "No behavioral answers.", strengths: answeredCount > 0 ? ["Clear communication"] : [], weaknesses: answeredCount === 0 ? ["No response"] : ["Could cite deeper teamwork examples"] },
-        technical: { score: techScore, feedback: answeredCount > 0 ? "Demonstrated solid engineering depth." : "No technical answers.", strengths: answeredCount > 0 ? ["Technical terminology"] : [], weaknesses: answeredCount === 0 ? ["No response"] : ["Could cite deeper failure modes"] },
-        hiringManager: { score: calculatedScore, feedback: answeredCount > 0 ? "Good ownership and delivery impact." : "Incomplete session.", strengths: answeredCount > 0 ? ["Problem solving"] : [], weaknesses: answeredCount === 0 ? ["Incomplete interview"] : ["Expand on team mentoring"] }
-      }
-    };
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] evaluateInterviewSession failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Interview evaluation service is temporarily unavailable. Your answers have not been lost — please try submitting again.");
   }
 }
 
@@ -533,14 +468,14 @@ Provide a high-impact, direct 3-paragraph answer with clear context, specific ar
       });
     });
 
-    return response.text || `**Situation & Context:** In our production systems for a ${targetRole} tier at ${targetCompany}, we addressed this exact problem by establishing strict observability baselines.\n\n**Action & Technical Execution:** I designed an automated, resilient pipeline using decoupled queues, distributed caching with deterministic key hashing, and idempotent transactions.\n\n**Quantified Results & Impact:** This refactoring reduced p99 query latency from 450ms to under 45ms and sustained 25,000 requests/sec with 99.999% uptime.`;
+    if (!response.text || !response.text.trim()) {
+      throw new AIServiceUnavailableError("AI draft answer generation returned an empty response. Please retry.");
+    }
+    return response.text;
   } catch (err: any) {
-    console.warn("[GEMINI WARN] generateDraftAnswer utilizing high-fidelity fallback:", err?.message || err);
-    return `**Situation & Context:** In our production systems for a ${targetRole} tier at ${targetCompany}, we addressed this exact problem by establishing strict observability baselines and identifying bottlenecks under high throughput.
-
-**Action & Technical Execution:** I designed an automated, resilient pipeline using decoupled queues, distributed caching with deterministic key hashing, and idempotent worker transactions to eliminate race conditions and reduce latency.
-
-**Quantified Results & Impact:** This refactoring reduced p99 query latency from 450ms to under 45ms, sustained 25,000 requests/sec with 99.999% uptime, and eliminated data inconsistencies across all downstream replicas.`;
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] generateDraftAnswer failed:", err?.message || err);
+    throw new AIServiceUnavailableError("The AI coaching service is temporarily unavailable. Please retry in a moment.");
   }
 }
 
@@ -599,24 +534,15 @@ Return ONLY valid JSON matching this schema:
       });
     });
 
-    return extractAndParseJSON<STAREvaluationResult>(response.text || "", {
-      overallRating: "92/100 - Strong Hire",
-      critiqueSituation: "Clear context establishing high business stakes.",
-      critiqueTask: "Well defined ownership boundary.",
-      critiqueAction: "Strong personal agency shown with technical precision.",
-      critiqueResult: "Good quantified metric delivery.",
-      expertModelStory: `**Situation**: Facing 400ms latency spikes during peak checkout traffic.\n**Task**: Lead the latency remediation taskforce to maintain <100ms p99 SLA.\n**Action**: Implemented Redis cache locking and query batching with connection pooling.\n**Result**: Reduced p99 latency by 68% and achieved 100% uptime with zero transaction drop.`
-    });
+    const parsed = extractAndParseJSON<STAREvaluationResult | null>(response.text || "", null);
+    if (!parsed || !parsed.overallRating || !parsed.expertModelStory) {
+      throw new AIServiceUnavailableError("AI STAR evaluation returned an invalid response. Please retry.");
+    }
+    return parsed;
   } catch (err: any) {
-    console.warn("[GEMINI WARN] evaluateSTARStory utilizing high-fidelity fallback:", err?.message || err);
-    return {
-      overallRating: "90/100 - Strong Hire",
-      critiqueSituation: "Good background framing the technical challenge and business scale.",
-      critiqueTask: "Clear individual ownership and scope definition.",
-      critiqueAction: "Actionable engineering decisions with solid architectural focus.",
-      critiqueResult: "Positive measurable business impact delivered.",
-      expertModelStory: `**Situation**: Under high load, our primary service experienced contention bottlenecks.\n**Task**: I took ownership of redesigning the transaction queue and caching layer to meet our <50ms SLA.\n**Action**: Engineered an asynchronous batch worker pipeline with distributed locks and Redis cache invalidation.\n**Result**: Decreased p99 latency by 72% and sustained 25,000 requests/sec with zero downtime.`
-    };
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] evaluateSTARStory failed:", err?.message || err);
+    throw new AIServiceUnavailableError("The STAR evaluation service is temporarily unavailable. Please try again.");
   }
 }
 
@@ -707,73 +633,17 @@ ${params.resumeText.substring(0, 25000)}
       });
     });
 
-    const parsed = extractAndParseJSON<ResumeScanResult>(response.text || "", {
-      atsScore: 84,
-      atsMatch: 88,
-      targetRole: role,
-      summary: "Strong technical foundation with good full-stack experience. ATS score can be elevated with deeper metric quantification.",
-      sections: {
-        skills: { score: 90, found: ["React", "TypeScript", "Node.js", "Docker", "PostgreSQL"], missing: ["Kubernetes", "GraphQL"] },
-        experience: { score: 82, feedback: "Highlight more quantified business metrics and team leadership." },
-        education: { score: 95, feedback: "Clear degree and institution formatting." },
-        projects: { score: 85, feedback: "Add architectural trade-off descriptions and user scale." },
-        formatting: { score: 92, feedback: "Clean layout, parsable headers and bullet structure." }
-      },
-      suggestions: [
-        {
-          id: "sug-1",
-          title: "Quantify Latency & Throughput Gains",
-          short: "Add concrete percentage metrics to backend API optimization bullets.",
-          before: "Optimized server endpoints to improve performance for users.",
-          after: "Engineered distributed caching layer in Redis, reducing p99 API latency by 45% (380ms → 110ms) across 2M daily active users.",
-          points: 6
-        },
-        {
-          id: "sug-2",
-          title: "Promote High-Demand Cloud Keywords",
-          short: "Explicitly include Kubernetes and Terraform in Infrastructure section.",
-          before: "Worked with cloud deployments in AWS.",
-          after: "Spearheaded multi-region AWS EKS Kubernetes migration using Terraform infrastructure-as-code.",
-          points: 5
-        }
-      ]
-    });
+    const parsed = extractAndParseJSON<ResumeScanResult | null>(response.text || "", null);
+    if (!parsed || typeof parsed.atsScore !== "number") {
+      throw new AIServiceUnavailableError("Resume scanning returned an invalid AI response. Please retry.");
+    }
 
-    parsed.atsScore = Math.max(0, Math.min(100, Math.round(parsed.atsScore || 80)));
-    parsed.atsMatch = Math.max(0, Math.min(100, Math.round(parsed.atsMatch || 85)));
+    parsed.atsScore = Math.max(0, Math.min(100, Math.round(parsed.atsScore)));
+    parsed.atsMatch = Math.max(0, Math.min(100, Math.round(parsed.atsMatch ?? parsed.atsScore)));
     return parsed;
   } catch (err: any) {
-    console.warn("[GEMINI WARN] scanResumeContent utilizing high-fidelity fallback:", err?.message || err);
-    return {
-      atsScore: 84,
-      atsMatch: 88,
-      targetRole: role,
-      summary: "Strong technical background with good full-stack experience. ATS score can be elevated with deeper metric quantification and specific cloud technologies.",
-      sections: {
-        skills: { score: 90, found: ["React", "TypeScript", "Node.js", "Docker", "PostgreSQL"], missing: ["Kubernetes", "GraphQL"] },
-        experience: { score: 82, feedback: "Highlight more quantified business metrics and performance numbers." },
-        education: { score: 95, feedback: "Clear degree and institution formatting." },
-        projects: { score: 85, feedback: "Add architectural trade-off descriptions and throughput numbers." },
-        formatting: { score: 92, feedback: "Clean layout, parsable headers, and clear bullet structure." }
-      },
-      suggestions: [
-        {
-          id: "sug-1",
-          title: "Quantify Latency & Throughput Gains",
-          short: "Add concrete percentage metrics to backend API optimization bullets.",
-          before: "Optimized server endpoints to improve performance for users.",
-          after: "Engineered distributed caching layer in Redis, reducing p99 API latency by 45% (380ms → 110ms) across 2M daily active users.",
-          points: 6
-        },
-        {
-          id: "sug-2",
-          title: "Promote High-Demand Cloud Keywords",
-          short: "Explicitly include Kubernetes and Terraform in Infrastructure section.",
-          before: "Worked with cloud deployments in AWS.",
-          after: "Spearheaded multi-region AWS EKS Kubernetes migration using Terraform infrastructure-as-code.",
-          points: 5
-        }
-      ]
-    };
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] scanResumeContent failed:", err?.message || err);
+    throw new AIServiceUnavailableError("The AI resume scanner is temporarily unavailable. Please try again in a moment.");
   }
 }

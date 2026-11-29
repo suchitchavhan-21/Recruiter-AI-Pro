@@ -63,21 +63,54 @@ def test_vector_store_add_and_search(temp_store):
     assert results[0].score > 0.9
 
 def test_vector_store_deletion(temp_store):
-    chunks = [
+    chunks_a = [
         DocumentChunk(
             chunk_id="docA_c0",
             document_id="docA",
             document_title="To Be Deleted",
             chunk_index=0,
             total_chunks=1,
-            text="Sample temporary document content.",
-            metadata={}
+            text="Sample temporary document content for deletion.",
+            metadata={"role": "Junior"}
         )
     ]
-    vec = np.ones((1, 768), dtype=np.float32)
-    temp_store.add_chunks("docA", "To Be Deleted", chunks, vec)
-    
-    assert len(temp_store.list_documents()) == 1
+    chunks_b = [
+        DocumentChunk(
+            chunk_id="docB_c0",
+            document_id="docB",
+            document_title="Surviving Document",
+            chunk_index=0,
+            total_chunks=1,
+            text="Distributed systems Raft consensus and failover notes.",
+            metadata={"role": "Staff", "technology": "Distributed Systems"}
+        )
+    ]
+    vec_a = np.ones((1, 768), dtype=np.float32)
+    vec_b = np.zeros((1, 768), dtype=np.float32)
+    vec_b[0, :64] = 1.0
+
+    temp_store.add_chunks("docA", "To Be Deleted", chunks_a, vec_a)
+    temp_store.add_chunks("docB", "Surviving Document", chunks_b, vec_b)
+
+    assert len(temp_store.list_documents()) == 2
     deleted = temp_store.delete_document("docA")
     assert deleted is True
-    assert len(temp_store.list_documents()) == 0
+    assert len(temp_store.list_documents()) == 1
+
+    # Surviving document must still be searchable after deleting another document
+    results = temp_store.search(query_vector=vec_b[0], top_k=2, role_filter="Staff")
+    assert len(results) == 1
+    assert results[0].document_id == "docB"
+    assert results[0].document_title == "Surviving Document"
+
+    # Persistence across fresh VectorStore reload
+    reloaded = VectorStore(
+        dimension=768,
+        index_path=temp_store.index_path,
+        metadata_path=temp_store.metadata_path,
+        documents_path=temp_store.documents_path,
+        vectors_path=temp_store.vectors_path
+    )
+    reloaded_results = reloaded.search(query_vector=vec_b[0], top_k=2, tech_filter="Distributed")
+    assert len(reloaded_results) == 1
+    assert reloaded_results[0].document_id == "docB"

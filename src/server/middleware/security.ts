@@ -1,24 +1,125 @@
 import { Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 import { ENV } from "../config/env";
+
+export const CSRF_COOKIE_NAME = "csrf_token";
+export const CSRF_HEADER_NAME = "x-csrf-token";
+
+const CSRF_EXEMPT_PATHS = new Set([
+  "/login",
+  "/register",
+  "/auth/login",
+  "/auth/register",
+  "/forgot-password",
+  "/auth/forgot-password",
+  "/reset-password",
+  "/auth/reset-password",
+  "/csrf-token"
+]);
+
+function isHttpsRequest(req: Request): boolean {
+  const forwardedProto = req.headers["x-forwarded-proto"];
+  return req.secure || forwardedProto === "https" || ENV.NODE_ENV === "production";
+}
+
+function timingSafeMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  const digestA = crypto.createHash("sha256").update(a).digest();
+  const digestB = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+/**
+ * Issues (or reuses) a double-submit CSRF cookie readable by same-origin JS.
+ */
+export function ensureCsrfTokenCookie(req: Request, res: Response): string {
+  const existing = req.cookies?.[CSRF_COOKIE_NAME];
+  if (typeof existing === "string" && existing.length >= 32) {
+    return existing;
+  }
+
+  const token = crypto.randomBytes(32).toString("hex");
+  const isHttps = isHttpsRequest(req);
+  res.cookie(CSRF_COOKIE_NAME, token, {
+    httpOnly: false,
+    secure: isHttps,
+    sameSite: isHttps ? "none" : "lax",
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/"
+  });
+  return token;
+}
+
+/**
+ * Enforces double-submit cookie CSRF protection on state-changing requests
+ * whenever cookie-based credentials (access_token or refresh_token) are present.
+ * Pure Bearer-token API clients without cookies are unaffected.
+ */
+export function csrfProtectionMiddleware(req: Request, res: Response, next: NextFunction) {
+  const method = req.method.toUpperCase();
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    ensureCsrfTokenCookie(req, res);
+    return next();
+  }
+
+  // Normalize path relative to /api mount or full path
+  const normalizedPath = req.path.replace(/^\/api/, "") || "/";
+  if (CSRF_EXEMPT_PATHS.has(normalizedPath)) {
+    return next();
+  }
+
+  const hasAuthCookie = Boolean(req.cookies?.access_token || req.cookies?.refresh_token);
+  if (!hasAuthCookie) {
+    return next();
+  }
+
+  const cookieToken = req.cookies?.[CSRF_COOKIE_NAME];
+  const headerToken = req.get(CSRF_HEADER_NAME);
+
+  if (
+    typeof cookieToken !== "string" ||
+    typeof headerToken !== "string" ||
+    !timingSafeMatch(cookieToken, headerToken)
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "CSRF_TOKEN_INVALID",
+        message: "Invalid or missing CSRF verification token."
+      }
+    });
+  }
+
+  return next();
+}
 
 interface RateLimitRecord {
   timestamps: number[];
 }
 
-const rateLimitStore = new Map<string, RateLimitRecord>();
+interface LimiterBucket {
+  store: Map<string, RateLimitRecord>;
+  windowMs: number;
+}
 
-// Clean up stale rate limit entries every 5 minutes
-setInterval(() => {
+const registeredLimiterBuckets: LimiterBucket[] = [];
+
+// Clean up stale rate limit entries every 5 minutes across all limiter buckets (unref so tests/CLI exit cleanly)
+const rateLimitCleanupTimer = setInterval(() => {
   const now = Date.now();
-  for (const [ip, record] of rateLimitStore.entries()) {
-    const validTimestamps = record.timestamps.filter(t => now - t < 300000);
-    if (validTimestamps.length === 0) {
-      rateLimitStore.delete(ip);
-    } else {
-      record.timestamps = validTimestamps;
+  for (const bucket of registeredLimiterBuckets) {
+    const retentionMs = Math.max(300000, bucket.windowMs);
+    for (const [ip, record] of bucket.store.entries()) {
+      const validTimestamps = record.timestamps.filter(t => now - t < retentionMs);
+      if (validTimestamps.length === 0) {
+        bucket.store.delete(ip);
+      } else {
+        record.timestamps = validTimestamps;
+      }
     }
   }
 }, 300000);
+rateLimitCleanupTimer.unref();
 
 export interface RateLimitOptions {
   windowMs: number;
@@ -27,16 +128,20 @@ export interface RateLimitOptions {
 }
 
 export function createRateLimiter(options: RateLimitOptions) {
+  // Dedicated per-limiter store so general API calls don't consume auth/passcode/AI quotas
+  const store = new Map<string, RateLimitRecord>();
+  registeredLimiterBuckets.push({ store, windowMs: options.windowMs });
+
   return (req: Request, res: Response, next: NextFunction) => {
     const forwarded = req.headers["x-forwarded-for"];
     const ip = (typeof forwarded === "string" ? forwarded.split(",")[0] : req.socket.remoteAddress) || "unknown_ip";
 
     const now = Date.now();
-    let record = rateLimitStore.get(ip);
+    let record = store.get(ip);
 
     if (!record) {
       record = { timestamps: [] };
-      rateLimitStore.set(ip, record);
+      store.set(ip, record);
     }
 
     record.timestamps = record.timestamps.filter(t => now - t < options.windowMs);
@@ -80,8 +185,27 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
   // Clickjacking protection compatible with preview environment
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
 
-  // XSS protection filter
-  res.setHeader("X-XSS-Protection", "1; mode=block");
+  // Disable legacy XSS auditor (deprecated; modern protection comes from CSP)
+  res.setHeader("X-XSS-Protection", "0");
+
+  // Content Security Policy (CSP)
+  const isDev = ENV.NODE_ENV !== "production";
+  const scriptSrc = isDev ? "'self' 'unsafe-inline'" : "'self'";
+  const connectSrc = isDev ? "'self' ws: wss:" : "'self'";
+  const cspDirectives = [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob: https://images.unsplash.com",
+    `connect-src ${connectSrc}`,
+    "media-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'self'"
+  ].join("; ");
+  res.setHeader("Content-Security-Policy", cspDirectives);
 
   // Referrer policy
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");

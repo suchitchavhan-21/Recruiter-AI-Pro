@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import { apiFetch } from "../lib/api";
+import { getPanelSpeakerForTurn, resolvePanelistVoiceSettings } from "../lib/voiceProfiles";
 import { Question } from "../types";
 import { 
   FacialExpression, 
@@ -85,6 +86,7 @@ export default function ActiveInterview({
   const [answerText, setAnswerText] = useState("");
   const [duration, setDuration] = useState(0);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
 
@@ -124,6 +126,8 @@ export default function ActiveInterview({
   // Voice synthesis options
   const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+  const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [voiceRate, setVoiceRate] = useState(() => {
     const saved = localStorage.getItem("voice_calibrated_rate");
     return saved ? parseFloat(saved) : 0.95;
@@ -165,6 +169,7 @@ export default function ActiveInterview({
       const load = () => {
         const available = window.speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
         setVoices(available);
+        voicesRef.current = available;
       };
       load();
       window.speechSynthesis.onvoiceschanged = load;
@@ -269,16 +274,14 @@ export default function ActiveInterview({
     ? (persona === "architect" ? [panelists[1]] : persona === "product_leader" ? [panelists[2]] : [panelists[0]])
     : panelists.slice(0, Math.max(1, Math.min(3, interviewerCount)));
 
-  const activeSpeakerIdx = currentPanel.length === 1 
-    ? currentPanel[0].id 
-    : currentPanel[currentQuestionIndex % currentPanel.length].id;
-
+  const currentSpeakerMeta = getPanelSpeakerForTurn(currentQuestionIndex, interviewerCount, persona);
+  const activeSpeakerIdx = currentSpeakerMeta.id;
   const activeSpeaker = panelists.find(p => p.id === activeSpeakerIdx) || panelists[0];
 
   // Trigger speech on question change
   useEffect(() => {
     if (currentQuestion && voiceEnabled) {
-      speakQuestion(currentQuestion.text);
+      speakQuestion(currentQuestion.text, activeSpeakerIdx);
     } else if (currentQuestion) {
       simulateSubtitles(currentQuestion.text);
     }
@@ -298,36 +301,34 @@ export default function ActiveInterview({
     }, 35);
   };
 
-  const speakQuestion = (text: string) => {
+  const speakQuestion = (text: string, speakerId: 0 | 1 | 2 = activeSpeakerIdx) => {
+    if (speakTimerRef.current) {
+      clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       setIsThinking(true);
       setIsSpeaking(false);
       setVisibleSubtitle("Formulating question...");
 
-      setTimeout(() => {
+      speakTimerRef.current = setTimeout(() => {
         setIsThinking(false);
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = voiceRate;
-        utterance.pitch = voicePitch;
+        const availableVoices = voicesRef.current.length > 0
+          ? voicesRef.current
+          : window.speechSynthesis.getVoices();
+        const voiceProfile = resolvePanelistVoiceSettings<SpeechSynthesisVoice>(
+          speakerId,
+          availableVoices,
+          voiceRate,
+          voicePitch
+        );
+        utterance.rate = voiceProfile.rate;
+        utterance.pitch = voiceProfile.pitch;
         utterance.volume = voiceVolume;
-
-        // Pick gender-appropriate voice
-        const enVoices = voices.filter(v => v.lang.toLowerCase().startsWith("en"));
-        if (enVoices.length > 0) {
-          if (activeSpeakerIdx === 0) {
-            // Female voice for Sarah
-            const femaleVoice = enVoices.find(v => 
-              /samantha|zira|karen|moira|tessa|fiona|lisa|amy|victoria|zoe|female|sara|jenny|aria/i.test(v.name)
-            );
-            if (femaleVoice) utterance.voice = femaleVoice;
-          } else {
-            // Male voice for David / Marcus
-            const maleVoice = enVoices.find(v => 
-              /david|george|ravi|richard|mark|peter|daniel|james|male|alex|guy|brian|ryan|steve/i.test(v.name)
-            );
-            if (maleVoice) utterance.voice = maleVoice;
-          }
+        if (voiceProfile.voice) {
+          utterance.voice = voiceProfile.voice;
         }
 
         utterance.onstart = () => {
@@ -354,6 +355,9 @@ export default function ActiveInterview({
   // Cleanup on unmount
   useEffect(() => {
     return () => {
+      if (speakTimerRef.current) {
+        clearTimeout(speakTimerRef.current);
+      }
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }
@@ -417,6 +421,7 @@ export default function ActiveInterview({
 
   const handleGenerateDraft = async () => {
     setIsGeneratingDraft(true);
+    setDraftError(null);
     try {
       const res = await apiFetch("/api/generate-draft-answer", {
         method: "POST",
@@ -434,9 +439,13 @@ export default function ActiveInterview({
         if (data && data.draftAnswer) {
           setAnswerText(data.draftAnswer);
         }
+      } else {
+        const errData = await res.json().catch(() => ({}));
+        setDraftError(errData?.error?.message || "Draft answer service is temporarily unavailable. Please retry.");
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error("Error generating AI draft answer:", err);
+      setDraftError(err?.message || "Failed to generate draft answer. Please retry.");
     } finally {
       setIsGeneratingDraft(false);
     }
@@ -451,9 +460,12 @@ export default function ActiveInterview({
       setIsListening(false);
     }
     setIsSpeaking(false);
+    setDraftError(null);
 
     const submission = answerText.trim() || (forceSkip ? "[Candidate skipped question response]" : "[Answered verbally during simulation]");
-    setAnswerText("");
+    if (!isLastQuestion) {
+      setAnswerText("");
+    }
 
     if (isLastQuestion) {
       onFinishInterview(submission);
@@ -635,9 +647,17 @@ export default function ActiveInterview({
           />
 
           {/* Candidate Response Workspace */}
+          {draftError && (
+            <div className="px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-mono">
+              {draftError}
+            </div>
+          )}
           <CandidateDesk 
             answerText={answerText}
-            onAnswerChange={setAnswerText}
+            onAnswerChange={(val) => {
+              if (draftError) setDraftError(null);
+              setAnswerText(val);
+            }}
             isListening={isListening}
             onToggleListening={handleToggleListening}
             soundBars={soundBars}
@@ -764,7 +784,12 @@ export default function ActiveInterview({
         onVoiceVolumeChange={setVoiceVolume}
         voiceEnabled={voiceEnabled}
         onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
-        onTestVoice={() => speakQuestion("Hello, this is a calibration test for the Recruiter AI executive voice engine.")}
+        onTestVoice={() =>
+          speakQuestion(
+            `Hello, this is ${activeSpeaker.name}. Voice calibration profile verified.`,
+            activeSpeakerIdx
+          )
+        }
       />
 
     </div>

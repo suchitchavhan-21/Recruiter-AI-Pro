@@ -7,7 +7,7 @@ from app.config import settings
 
 class EmbeddingGenerator:
     """
-    Embedding generator supporting Google Gemini semantic embedding model (text-embedding-004)
+    Embedding generator supporting Google Gemini semantic embedding model (gemini-embedding-001)
     with a deterministic lexical-hash fallback for offline local unit testing environments.
     """
     DIMENSION = 768
@@ -75,9 +75,11 @@ class EmbeddingGenerator:
 
         if self._client:
             try:
+                from google.genai import types
                 response = self._client.models.embed_content(
                     model=self.model_name,
-                    contents=text
+                    contents=text,
+                    config=types.EmbedContentConfig(output_dimensionality=self.DIMENSION)
                 )
                 if response and hasattr(response, "embeddings") and response.embeddings:
                     values = response.embeddings[0].values
