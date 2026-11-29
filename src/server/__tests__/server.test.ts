@@ -953,4 +953,46 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     });
     assert.equal(newLoginRes.status, 200);
   });
+
+  it("validates analyze-jd role, style, and difficulty fields and preserves AI 503 guards", async () => {
+    const user = await registerAndVerifyUser("jd-fields@example.com", "+1 555-800-0001");
+
+    // Rejects invalid style enum
+    const badStyleRes = await fetch(`${baseUrl}/api/analyze-jd`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.accessToken}`
+      },
+      body: JSON.stringify({
+        jd: "Senior Distributed Systems Engineer building consensus storage.",
+        role: "Senior Systems Engineer",
+        companyName: "Stripe",
+        style: "invalid_style",
+        difficulty: "Senior"
+      })
+    });
+    assert.equal(badStyleRes.status, 400);
+
+    // Accepts valid role, style, difficulty, and returns 503 when Gemini is unconfigured
+    const validRes = await fetch(`${baseUrl}/api/analyze-jd`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.accessToken}`
+      },
+      body: JSON.stringify({
+        jd: "Senior Distributed Systems Engineer building consensus storage and idempotent APIs.",
+        role: "Senior Systems Engineer",
+        companyName: "Stripe",
+        style: "technical",
+        difficulty: "Senior",
+        persona: "architect",
+        interviewerCount: 2
+      })
+    });
+    assert.equal(validRes.status, 503);
+    const body = (await validRes.json()) as any;
+    assert.equal(body.error.code, "AI_SERVICE_UNAVAILABLE");
+  });
 });

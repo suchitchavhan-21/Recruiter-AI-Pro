@@ -60,6 +60,11 @@ export const resetPasswordSchema = z.object({
   confirmPassword: z.string().min(8, "Confirm password is required.")
 });
 
+function shouldEchoDevLinks(): boolean {
+  const smtpConfigured = Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
+  return !smtpConfigured && ENV.NODE_ENV !== "production";
+}
+
 export function parseClientAgent(req: Request) {
   const ua = req.headers["user-agent"] || "";
   let browser = "Chrome";
@@ -166,7 +171,9 @@ export async function registerHandler(req: Request, res: Response) {
       role: newUser.role,
       emailVerified: false
     },
-    verificationLink: `${appUrl}/api/auth/verify-email?token=${verificationToken}`
+    ...(shouldEchoDevLinks()
+      ? { verificationLink: `${appUrl}/api/auth/verify-email?token=${verificationToken}` }
+      : {})
   });
 }
 
@@ -204,7 +211,9 @@ export async function loginHandler(req: Request, res: Response) {
       error: { code: "EMAIL_NOT_VERIFIED", message: "Please verify your email address before logging in." },
       unverifiedUser: {
         email: user.email,
-        verificationLink: `${appUrl}/api/auth/verify-email?token=${user.verificationToken || ""}`
+        ...(shouldEchoDevLinks() && user.verificationToken
+          ? { verificationLink: `${appUrl}/api/auth/verify-email?token=${user.verificationToken}` }
+          : {})
       }
     });
   }
@@ -445,13 +454,10 @@ export async function forgotPasswordHandler(req: Request, res: Response) {
     console.warn("[MAIL WARNING] Failed to deliver password reset email:", err);
   }
 
-  const smtpConfigured = Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
-  const allowDevTokenEcho = !smtpConfigured && ENV.NODE_ENV !== "production";
-
   return res.status(200).json({
     success: true,
     message: "If an account exists with this email address, password reset instructions have been sent.",
-    ...(allowDevTokenEcho
+    ...(shouldEchoDevLinks()
       ? {
           resetToken,
           resetLink: `${appUrl}/reset-password?token=${resetToken}`

@@ -464,12 +464,12 @@ Requirements:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          role: storyTitle.trim() || "Senior Software Engineer",
+          company: "Target Tech Company",
           situation,
           task,
           action,
-          result,
-          companyName: "Stripe",
-          jd: "Software Engineer with distributed database consistency focus."
+          result
         })
       });
 

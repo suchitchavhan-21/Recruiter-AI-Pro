@@ -12,7 +12,6 @@ import {
   Sparkles,
   Info,
   Upload,
-  Globe,
   CheckCircle2,
   Lock,
   UserCheck,
@@ -80,8 +79,6 @@ export default function InterviewWizard({
   // Notice & Dialog states
   const [validationError, setValidationError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
-  const [isUrlModalOpen, setIsUrlModalOpen] = useState(false);
-  const [urlInputValue, setUrlInputValue] = useState("https://boards.greenhouse.io/figma/jobs/4201");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const showTemporarySuccess = (msg: string) => {
@@ -171,21 +168,6 @@ Requirements:
       }
     };
     reader.readAsText(file);
-  };
-
-  const handleConfirmUrlImport = () => {
-    if (!urlInputValue.trim()) {
-      showTemporaryError("Please enter a valid listing URL.");
-      return;
-    }
-    setJdText(`Parsed from ${urlInputValue.trim()}:
-Position: Senior Full-Stack Engineer (Core Product)
-Core Competencies Required:
-- Master level fluency in React, TypeScript, and HTML5 canvas manipulation.
-- Experience building real-time collaboration multiplayer synchronization networks.
-- Exceptional attention to UI typography, pixel density, micro-animations, and fast visual updates.`);
-    setIsUrlModalOpen(false);
-    showTemporarySuccess("Imported job listing specifications from URL.");
   };
 
   const getActiveCompanyDisplay = () => {
@@ -535,14 +517,6 @@ Core Competencies Required:
                 </p>
                 
                 <div className="flex flex-wrap gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setIsUrlModalOpen(true)}
-                    className="px-2.5 py-1.5 glass-pill text-slate-200 hover:text-white rounded-lg text-[10px] font-semibold transition-all cursor-pointer flex items-center gap-1"
-                  >
-                    <Globe className="h-3 w-3 text-sky-400" />
-                    <span>Import URL</span>
-                  </button>
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
@@ -927,62 +901,6 @@ Core Competencies Required:
           )}
         </div>
       </div>
-
-      {/* URL Import Modal */}
-      {isUrlModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fade-in">
-          <div className="glass-panel w-full max-w-lg p-6 rounded-2xl border border-white/20 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <div className="flex items-center gap-2 text-white font-bold text-sm">
-                <Globe className="h-4 w-4 text-sky-400" />
-                <span>Import Job Listing from URL</span>
-              </div>
-              <button 
-                onClick={() => setIsUrlModalOpen(false)}
-                className="text-slate-400 hover:text-white p-1 cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-300">
-              Paste the public job post link from Greenhouse, Lever, LinkedIn, or any career portal to extract core requirements.
-            </p>
-
-            <div className="space-y-1.5">
-              <label htmlFor="url-import-input" className="text-[10px] font-mono uppercase text-slate-400 font-bold">
-                Job Posting URL
-              </label>
-              <input 
-                id="url-import-input"
-                type="url"
-                value={urlInputValue}
-                onChange={(e) => setUrlInputValue(e.target.value)}
-                placeholder="https://boards.greenhouse.io/company/jobs/12345"
-                className="w-full glass-input rounded-xl py-2.5 px-3 text-xs text-white placeholder-slate-500 focus:outline-none font-mono"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2.5 pt-2">
-              <button
-                type="button"
-                onClick={() => setIsUrlModalOpen(false)}
-                className="px-4 py-2 glass-btn-secondary text-slate-300 hover:text-white rounded-xl text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmUrlImport}
-                className="px-4 py-2 glass-btn-primary text-white rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1.5"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Import & Parse</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -85,6 +85,7 @@ export function AuthPage({
     } catch (err: any) {
       if (err.unverifiedUser) {
         setUnverifiedUser(err.unverifiedUser);
+        setTemporaryPassword(data.password);
       }
       setLoginError(err.message || "Failed to sign in. Please verify your credentials.");
     } finally {
@@ -128,15 +129,25 @@ export function AuthPage({
       const verified = await AuthService.verifyEmail(token);
       if (!verified) throw new Error("Email verification failed. Please log in manually.");
 
+      if (!temporaryPassword) {
+        const verifiedMsg = "Email verified successfully! You can now sign in with your password.";
+        setUnverifiedUser(null);
+        setLoginError("");
+        setLoginSuccess(verifiedMsg);
+        showNotification(verifiedMsg, "success");
+        return;
+      }
+
       showNotification("Email verified successfully! Logging you in...", "success");
 
       const loginRes = await AuthService.login({
         email: unverifiedUser.email,
-        password: temporaryPassword || ""
+        password: temporaryPassword
       });
 
       if (loginRes.user) {
         setUnverifiedUser(null);
+        setTemporaryPassword("");
         onLoginSuccess(loginRes.user);
       }
     } catch (err: any) {

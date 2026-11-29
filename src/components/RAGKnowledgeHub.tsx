@@ -67,6 +67,14 @@ export default function RAGKnowledgeHub() {
     setTimeout(() => setNotification(null), 4000);
   };
 
+  const extractErrorText = (errData: any, fallback: string): string => {
+    if (typeof errData?.error === "string") return errData.error;
+    if (typeof errData?.error?.message === "string") return errData.error.message;
+    if (typeof errData?.detail === "string") return errData.detail;
+    if (typeof errData?.message === "string") return errData.message;
+    return fallback;
+  };
+
   // Fetch status and documents on mount
   const fetchStatusAndDocs = async () => {
     setIsLoadingDocs(true);
@@ -128,8 +136,8 @@ export default function RAGKnowledgeHub() {
         setContent("");
         fetchStatusAndDocs();
       } else {
-        const err = await res.json();
-        notify(err.error || "Failed to ingest text.", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(extractErrorText(err, "Failed to ingest text."), "error");
       }
     } catch (err: any) {
       notify(err.message || "Failed to ingest text.", "error");
@@ -165,8 +173,8 @@ export default function RAGKnowledgeHub() {
         setSelectedFile(null);
         fetchStatusAndDocs();
       } else {
-        const err = await res.json();
-        notify(err.error || "File upload failed.", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(extractErrorText(err, "File upload failed."), "error");
       }
     } catch (err: any) {
       notify(err.message || "File upload failed.", "error");
@@ -195,8 +203,8 @@ export default function RAGKnowledgeHub() {
         const data = await res.json();
         setSearchResults(data.results || []);
       } else {
-        const err = await res.json();
-        notify(err.error || "Vector search failed.", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(extractErrorText(err, "Vector search failed."), "error");
       }
     } catch (err: any) {
       notify(err.message || "Vector search failed.", "error");
@@ -210,7 +218,7 @@ export default function RAGKnowledgeHub() {
     if (!confirm(`Are you sure you want to remove "${docTitle}" from the FAISS vector index?`)) return;
 
     try {
-      const res = await apiFetch(`/api/rag/documents/${docId}`, {
+      const res = await apiFetch(`/api/rag/documents/${encodeURIComponent(docId)}`, {
         method: "DELETE"
       });
 
@@ -218,7 +226,8 @@ export default function RAGKnowledgeHub() {
         notify(`Deleted "${docTitle}" from vector index.`, "success");
         fetchStatusAndDocs();
       } else {
-        notify("Failed to delete document.", "error");
+        const err = await res.json().catch(() => ({}));
+        notify(extractErrorText(err, "Failed to delete document."), "error");
       }
     } catch (err: any) {
       notify(err.message || "Failed to delete document.", "error");

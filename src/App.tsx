@@ -170,6 +170,7 @@ export default function App() {
   const [activeInterviewerPersona, setActiveInterviewerPersona] = useState<InterviewerPersona>("mentor");
   const [activeCompany, setActiveCompany] = useState("");
   const [activeRole, setActiveRole] = useState("");
+  const [activeDifficulty, setActiveDifficulty] = useState<"Entry" | "Mid" | "Senior" | "Expert">("Senior");
   const [activeInterviewerCount, setActiveInterviewerCount] = useState<number>(1);
 
   // Post-Interview Evaluation & Replay metadata states
@@ -489,6 +490,7 @@ export default function App() {
     setIsWizardAnalyzing(true);
     setActiveCompany(config.company);
     setActiveRole(config.role);
+    setActiveDifficulty(config.difficulty);
     setActiveInterviewerPersona(config.persona);
     const count = config.interviewerCount !== undefined ? config.interviewerCount : 1;
     setActiveInterviewerCount(count);
@@ -499,7 +501,10 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
           jd: config.jdText, 
+          role: config.role,
           companyName: config.company,
+          style: config.style,
+          difficulty: config.difficulty,
           persona: config.persona,
           interviewerCount: count
         })
@@ -579,6 +584,7 @@ export default function App() {
           company: activeCompany || "Target Company",
           jd: activeAnalysis?.skills?.join(", ") || activeRole || "Software Engineer",
           companyName: activeCompany,
+          difficulty: activeAnalysis?.difficulty || activeDifficulty || "Senior",
           qaPairs: finalAnswers,
           qaList: finalAnswers,
           persona: activeInterviewerPersona,
@@ -644,6 +650,11 @@ export default function App() {
 
   // Launch positions from Careers Search Explorer
   const handlePracticeJobDirect = (company: string, role: string, jdText: string) => {
+    const resolvedJd =
+      jdText && jdText.trim().length >= 10
+        ? jdText
+        : `Target Role: ${role} at ${company}. Evaluate technical architecture, problem solving, scalability trade-offs, and STAR behavioral leadership for this role.`;
+
     setActiveCompany(company);
     setActiveRole(role);
     setLatestFeedbackReport(null);
@@ -652,7 +663,7 @@ export default function App() {
     handleStartSimulation({
       company: company,
       role: role,
-      jdText: jdText,
+      jdText: resolvedJd,
       style: "hybrid",
       difficulty: "Senior",
       persona: "mentor"

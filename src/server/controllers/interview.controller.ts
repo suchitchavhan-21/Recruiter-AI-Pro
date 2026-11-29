@@ -27,7 +27,10 @@ import { parsePaginationQuery } from "../middleware/validate";
 
 export const analyzeJdSchema = z.object({
   jd: z.string().min(10, "Job description must be at least 10 characters long.").max(20000, "Job description exceeds maximum length of 20,000 characters."),
+  role: z.string().max(200).optional(),
   companyName: z.string().max(200).optional(),
+  style: z.enum(["technical", "behavioral", "hybrid"]).optional(),
+  difficulty: z.enum(["Entry", "Mid", "Senior", "Expert"]).optional(),
   persona: z.enum(["mentor", "architect", "product_leader"]).optional(),
   interviewerCount: z.union([z.number(), z.string()]).optional()
 });
@@ -77,13 +80,16 @@ export const saveStarSchema = z.object({
 
 // 1. ANALYZE JD
 export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response) {
-  const { jd, companyName, persona, interviewerCount } = req.body;
+  const { jd, role, companyName, style, difficulty, persona, interviewerCount } = req.body;
   const count = parseInt(String(interviewerCount || "1"), 10);
 
   try {
     const analysis = await analyzeJobDescription({
       jd,
+      role,
       companyName,
+      style,
+      difficulty,
       persona: persona || "mentor",
       interviewerCount: count
     });

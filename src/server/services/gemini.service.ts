@@ -128,6 +128,8 @@ export async function analyzeJobDescription(params: {
   jd: string;
   role?: string;
   companyName?: string;
+  style?: "technical" | "behavioral" | "hybrid";
+  difficulty?: "Entry" | "Mid" | "Senior" | "Expert";
   persona?: string;
   interviewerCount?: number;
 }): Promise<JDAnalysisResult> {
@@ -160,6 +162,16 @@ export async function analyzeJobDescription(params: {
   }
 
   const companyContext = params.companyName ? `at '${params.companyName}'` : "at a top technology firm";
+  const roleContext = params.role ? `for the '${params.role}' role ` : "";
+  const styleDirective =
+    params.style === "technical"
+      ? "Interview Focus: Emphasize deep technical, system design, and architecture questions."
+      : params.style === "behavioral"
+      ? "Interview Focus: Emphasize STAR behavioral, ownership, leadership, and cross-team conflict resolution questions."
+      : "Interview Focus: Balance technical architecture depth with STAR behavioral ownership questions.";
+  const difficultyDirective = params.difficulty
+    ? `Calibrated Difficulty Target: ${params.difficulty}.`
+    : "";
   const count = params.interviewerCount || 1;
   const personaKey = params.persona || "mentor";
   const personaDirective =
@@ -186,8 +198,10 @@ Question 1: Sarah, Question 2: David, Question 3: Marcus, Question 4: Sarah, Que
   }
 
   const prompt = `
-You are an Executive Technical Recruiter & Hiring Committee Lead analyzing this Job Description ${companyContext}.
+You are an Executive Technical Recruiter & Hiring Committee Lead analyzing this Job Description ${roleContext}${companyContext}.
 ${personaDirective}
+${styleDirective}
+${difficultyDirective}
 ${panelContext}
 
 Instructions:
