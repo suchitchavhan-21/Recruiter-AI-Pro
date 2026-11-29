@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Mail, Lock, Eye, EyeOff, Loader2, Shield, AlertCircle, Sparkles } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, Loader2, Shield, AlertCircle, CheckCircle2 } from "lucide-react";
 import { AuthInput } from "./AuthInput";
 import { AdminLogin } from "./AdminLogin";
 import { LoginRequest } from "../../features/auth/authTypes";
@@ -7,6 +7,7 @@ import { LoginRequest } from "../../features/auth/authTypes";
 export interface LoginFormProps {
   isLoading: boolean;
   errorMessage?: string;
+  successMessage?: string;
   onSubmit: (data: LoginRequest) => void;
   onNavigateRegister: () => void;
   onNavigateForgot: () => void;
@@ -15,6 +16,7 @@ export interface LoginFormProps {
 export function LoginForm({
   isLoading,
   errorMessage,
+  successMessage,
   onSubmit,
   onNavigateRegister,
   onNavigateForgot
@@ -49,6 +51,14 @@ export function LoginForm({
           Sign in to continue to Recruiter AI Coach.
         </p>
       </div>
+
+      {/* Success Announcement */}
+      {successMessage && (
+        <div className="p-3.5 bg-emerald-950/40 backdrop-blur-md border border-emerald-500/30 rounded-xl flex items-start gap-2.5 text-xs text-emerald-300">
+          <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-400" />
+          <span>{successMessage}</span>
+        </div>
+      )}
 
       {/* Error Announcement */}
       {errorMessage && (

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { AuthBrandPanel } from "./AuthBrandPanel";
 import { LoginForm } from "./LoginForm";
 import { RegisterForm, COUNTRY_CODES } from "./RegisterForm";
@@ -8,6 +8,7 @@ import { EmailVerification } from "./EmailVerification";
 import { AuthService } from "../../features/auth/authService";
 import { 
   AuthView, 
+  AuthResponse,
   LoginRequest, 
   RegisterRequest, 
   ForgotPasswordRequest, 
@@ -22,17 +23,35 @@ export interface AuthPageProps {
   showNotification: (msg: string, type: "success" | "error" | "info") => void;
   initialView?: AuthView;
   initialResetToken?: string;
+  onExitResetFlow?: () => void;
+  onPasswordResetSuccess?: () => void;
+}
+
+function extractResetTokenFromResponse(res: AuthResponse): string {
+  if (res.resetToken) return res.resetToken;
+  if (res.resetLink && typeof window !== "undefined") {
+    try {
+      const parsed = new URL(res.resetLink, window.location.origin);
+      return parsed.searchParams.get("token") || "";
+    } catch {
+      return "";
+    }
+  }
+  return "";
 }
 
 export function AuthPage({
   onLoginSuccess,
   showNotification,
   initialView = "login",
-  initialResetToken = ""
+  initialResetToken = "",
+  onExitResetFlow,
+  onPasswordResetSuccess
 }: AuthPageProps) {
   const [view, setView] = useState<AuthView>(initialView);
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
+  const [loginSuccess, setLoginSuccess] = useState("");
   const [registerErrors, setRegisterErrors] = useState<string[]>([]);
   const [forgotError, setForgotError] = useState("");
   const [resetError, setResetError] = useState("");
@@ -42,6 +61,16 @@ export function AuthPage({
   const [forgotSuccessNotice, setForgotSuccessNotice] = useState("");
   const [unverifiedUser, setUnverifiedUser] = useState<{ email: string; verificationLink?: string } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
+
+  useEffect(() => {
+    if (initialResetToken) {
+      setResetToken(initialResetToken);
+    }
+  }, [initialResetToken]);
 
   // 1. Handle Login
   const handleLogin = async (data: LoginRequest) => {
@@ -120,14 +149,18 @@ export function AuthPage({
   // 4. Handle Forgot Password
   const handleForgotPassword = async (data: ForgotPasswordRequest) => {
     setForgotError("");
+    setResetError("");
+    setLoginSuccess("");
     setIsLoading(true);
     try {
       const res = await AuthService.forgotPassword(data);
-      if (res.resetToken) {
-        setResetToken(res.resetToken);
-        setForgotSuccessNotice("A password reset token has been issued and pre-filled below for your convenience.");
+      const issuedToken = extractResetTokenFromResponse(res);
+      if (issuedToken) {
+        setResetToken(issuedToken);
+        setForgotSuccessNotice("Development mode (no SMTP): your reset token has been generated and pre-filled below.");
       } else {
-        setForgotSuccessNotice("Password reset instructions have been dispatched to your email address.");
+        setResetToken("");
+        setForgotSuccessNotice("If an account exists for that email, reset instructions were sent (check your inbox, or the server terminal in local dev).");
       }
       showNotification("Reset instructions generated.", "success");
       setView("reset");
@@ -150,10 +183,17 @@ export function AuthPage({
     setIsLoading(true);
     try {
       await AuthService.resetPassword(data);
-      showNotification("Password updated successfully. You can now sign in with your new password.", "success");
+      const successMsg = "Password updated successfully. You can now sign in with your new password.";
+      showNotification(successMsg, "success");
+      setLoginSuccess(successMsg);
+      setResetToken("");
+      setForgotSuccessNotice("");
       if (window.location.pathname === "/reset-password") {
         window.history.replaceState({}, "", "/");
       }
+      localStorage.removeItem("access_token");
+      localStorage.removeItem("refresh_token");
+      onPasswordResetSuccess?.();
       setView("login");
     } catch (err: any) {
       setResetError(err.message || "Failed to update password.");
@@ -199,13 +239,23 @@ export function AuthPage({
               <LoginForm
                 isLoading={isLoading}
                 errorMessage={loginError}
-                onSubmit={handleLogin}
+                successMessage={loginSuccess}
+                onSubmit={(data) => {
+                  setLoginSuccess("");
+                  handleLogin(data);
+                }}
                 onNavigateRegister={() => {
                   setLoginError("");
+                  setLoginSuccess("");
                   setView("register");
                 }}
                 onNavigateForgot={() => {
                   setLoginError("");
+                  setLoginSuccess("");
+                  setForgotError("");
+                  setResetError("");
+                  setResetToken("");
+                  setForgotSuccessNotice("");
                   setView("forgot");
                 }}
               />
@@ -248,9 +298,12 @@ export function AuthPage({
                 onSubmit={handleResetPassword}
                 onNavigateLogin={() => {
                   setResetError("");
+                  setResetToken("");
+                  setForgotSuccessNotice("");
                   if (window.location.pathname === "/reset-password") {
                     window.history.replaceState({}, "", "/");
                   }
+                  onExitResetFlow?.();
                   setView("login");
                 }}
               />

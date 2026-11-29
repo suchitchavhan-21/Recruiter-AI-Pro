@@ -875,4 +875,82 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.match(extracted.text, /Jane Candidate Senior Distributed Systems Engineer/);
     assert.ok(extracted.wordCount >= 5);
   });
+
+  it("supports forgot-password and single-use reset-password with session revocation", async () => {
+    const email = "reset-flow@example.com";
+    const initialPass = "InitialPass123!";
+    const updatedPass = "UpdatedPass456!";
+    const account = await registerAndVerifyUser(email, "+1 555-700-0001", initialPass);
+
+    // Unknown email returns 200 without revealing account existence or issuing token
+    const unknownRes = await fetch(`${baseUrl}/api/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "nobody-here@example.com" })
+    });
+    assert.equal(unknownRes.status, 200);
+    const unknownBody = (await unknownRes.json()) as any;
+    assert.equal(unknownBody.success, true);
+    assert.equal(unknownBody.resetToken, undefined);
+    assert.equal(unknownBody.resetLink, undefined);
+
+    // Known email issues resetToken & resetLink in non-SMTP dev/test mode
+    const forgotRes = await fetch(`${baseUrl}/api/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email })
+    });
+    assert.equal(forgotRes.status, 200);
+    const forgotBody = (await forgotRes.json()) as any;
+    assert.equal(forgotBody.success, true);
+    assert.ok(typeof forgotBody.resetToken === "string" && forgotBody.resetToken.length >= 32);
+    assert.ok(typeof forgotBody.resetLink === "string" && forgotBody.resetLink.includes(forgotBody.resetToken));
+
+    // Reset password succeeds
+    const resetRes = await fetch(`${baseUrl}/api/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: forgotBody.resetToken,
+        password: updatedPass,
+        confirmPassword: updatedPass
+      })
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Reusing the same reset token fails
+    const replayRes = await fetch(`${baseUrl}/api/reset-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: forgotBody.resetToken,
+        password: updatedPass,
+        confirmPassword: updatedPass
+      })
+    });
+    assert.equal(replayRes.status, 400);
+
+    // Existing refresh session is revoked after password reset
+    const refreshRes = await fetch(`${baseUrl}/api/refresh-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: account.refreshToken })
+    });
+    assert.equal(refreshRes.status, 401);
+
+    // Old password rejected, new password succeeds
+    const oldLoginRes = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: initialPass })
+    });
+    assert.equal(oldLoginRes.status, 401);
+
+    const newLoginRes = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password: updatedPass })
+    });
+    assert.equal(newLoginRes.status, 200);
+  });
 });

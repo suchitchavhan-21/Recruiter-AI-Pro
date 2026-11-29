@@ -150,6 +150,10 @@ export default function App() {
   const [deepLinkedInterviewId, setDeepLinkedInterviewId] = useState<string | null>(
     initialRoute.interviewId || null
   );
+  const [authResetRoute, setAuthResetRoute] = useState<{ active: boolean; token: string }>(() => ({
+    active: initialRoute.authMode === "reset",
+    token: initialRoute.resetToken || ""
+  }));
   
   // Real Authentication states
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -362,6 +366,10 @@ export default function App() {
 
     const onPopState = () => {
       const parsed = parseAppRoute(window.location.pathname, window.location.search);
+      setAuthResetRoute({
+        active: parsed.authMode === "reset",
+        token: parsed.resetToken || ""
+      });
       setActiveTab(parsed.tab);
       setDeepLinkedInterviewId(parsed.interviewId || null);
       if (parsed.tab === "interview" && parsed.interviewId) {
@@ -720,14 +728,38 @@ export default function App() {
     navigateTo(tab as AppTab);
   };
 
-  if (!currentUser) {
+  if (!currentUser || authResetRoute.active) {
     return (
-      <AuthPage 
-        onLoginSuccess={() => checkActiveAuthSession(deepLinkedInterviewId)} 
-        showNotification={showNotification}
-        initialView={initialRoute.authMode === "reset" ? "reset" : "login"}
-        initialResetToken={initialRoute.resetToken || ""}
-      />
+      <>
+        {notification && (
+          <div className={`fixed top-5 right-6 z-50 p-4 rounded-xl border shadow-lg max-w-sm animate-slide-up flex gap-3 items-start text-xs font-mono backdrop-blur-md ${
+            notification.type === "success" 
+              ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300" 
+              : notification.type === "error" 
+              ? "bg-rose-500/15 border-rose-500/30 text-rose-300" 
+              : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
+          }`}>
+            <span className="w-2 h-2 rounded-full bg-current mt-1.5 shrink-0" />
+            <p>{notification.message}</p>
+          </div>
+        )}
+        <AuthPage 
+          onLoginSuccess={() => {
+            setAuthResetRoute({ active: false, token: "" });
+            checkActiveAuthSession(deepLinkedInterviewId);
+          }} 
+          showNotification={showNotification}
+          initialView={authResetRoute.active ? "reset" : "login"}
+          initialResetToken={authResetRoute.token}
+          onExitResetFlow={() => {
+            setAuthResetRoute({ active: false, token: "" });
+          }}
+          onPasswordResetSuccess={() => {
+            setCurrentUser(null);
+            setAuthResetRoute({ active: false, token: "" });
+          }}
+        />
+      </>
     );
   }
 

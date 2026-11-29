@@ -445,10 +445,18 @@ export async function forgotPasswordHandler(req: Request, res: Response) {
     console.warn("[MAIL WARNING] Failed to deliver password reset email:", err);
   }
 
+  const smtpConfigured = Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
+  const allowDevTokenEcho = !smtpConfigured && ENV.NODE_ENV !== "production";
+
   return res.status(200).json({
     success: true,
     message: "If an account exists with this email address, password reset instructions have been sent.",
-    resetLink: `${appUrl}/reset-password?token=${resetToken}`
+    ...(allowDevTokenEcho
+      ? {
+          resetToken,
+          resetLink: `${appUrl}/reset-password?token=${resetToken}`
+        }
+      : {})
   });
 }
 
@@ -479,8 +487,9 @@ export async function resetPasswordHandler(req: Request, res: Response) {
     resetPasswordExpires: undefined
   });
 
-  // Invalidate all existing sessions on password reset for security
+  // Invalidate all existing sessions and auth cookies on password reset for security
   await revokeAllUserSessions(user.id);
+  clearAuthCookies(res);
 
   await insertActivity({
     userId: user.id,

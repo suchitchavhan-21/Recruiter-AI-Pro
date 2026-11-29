@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { KeyRound, Lock, Eye, EyeOff, ArrowLeft, Loader2, AlertCircle } from "lucide-react";
 import { AuthInput } from "./AuthInput";
 import { ResetPasswordRequest } from "../../features/auth/authTypes";
@@ -24,6 +24,10 @@ export function ResetPasswordForm({
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    setToken(initialToken);
+  }, [initialToken]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
