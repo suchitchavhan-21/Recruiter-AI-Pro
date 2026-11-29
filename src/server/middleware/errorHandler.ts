@@ -9,7 +9,10 @@ export function centralErrorHandler(
 ) {
   const statusCode = typeof err.statusCode === "number" ? err.statusCode : 500;
   const errorCode = err.code || "INTERNAL_SERVER_ERROR";
-  const errorMessage = err.message || "An unexpected system error occurred.";
+  const isProdInternalError = ENV.NODE_ENV === "production" && statusCode >= 500 && !err.expose;
+  const errorMessage = isProdInternalError
+    ? "An unexpected internal server error occurred."
+    : err.message || "An unexpected system error occurred.";
 
   // Safe structured error logging (omitting tokens/passwords)
   console.error(`[SERVER ERROR] [${req.method} ${req.path}] Status: ${statusCode} Code: ${errorCode}`, {

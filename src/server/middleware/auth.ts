@@ -2,7 +2,8 @@ import { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { ENV } from "../config/env";
-import { findUserById } from "../db/repository";
+import { findSessionById, findUserById } from "../db/repository";
+import { isHttpsRequest } from "./security";
 
 /**
  * Constant-time comparison for administrator passcodes using SHA-256 digests
@@ -24,6 +25,7 @@ export interface AuthenticatedRequest extends Request {
     userId: string;
     email: string;
     role: "candidate" | "admin";
+    sessionId?: string;
   };
 }
 
@@ -31,12 +33,30 @@ export interface AccessTokenPayload {
   userId: string;
   email: string;
   role: "candidate" | "admin";
+  sid?: string;
+  tokenVersion?: number;
   iat?: number;
   exp?: number;
 }
 
-export function signAccessToken(payload: { userId: string; email: string; role: "candidate" | "admin" }): string {
-  return jwt.sign(payload, ENV.JWT_SECRET, { expiresIn: "15m" });
+export function signAccessToken(payload: {
+  userId: string;
+  email: string;
+  role: "candidate" | "admin";
+  sid?: string;
+  tokenVersion?: number;
+}): string {
+  return jwt.sign(
+    {
+      userId: payload.userId,
+      email: payload.email,
+      role: payload.role,
+      ...(payload.sid ? { sid: payload.sid } : {}),
+      tokenVersion: payload.tokenVersion ?? 0
+    },
+    ENV.JWT_SECRET,
+    { expiresIn: "15m" }
+  );
 }
 
 export function signRefreshToken(payload: { userId: string }): string {
@@ -59,33 +79,38 @@ export function verifyRefreshToken(token: string): { userId: string } | null {
   }
 }
 
-export function setAuthCookies(res: Response, accessToken: string, refreshToken: string) {
-  // In modern browsers and iframe sandboxes, SameSite=None and Secure=true are needed for cookies to function reliably
+export function setAuthCookies(res: Response, accessToken: string, refreshToken: string, req?: Request) {
+  const isHttps = isHttpsRequest(req);
+  const sameSite: "none" | "lax" = isHttps ? "none" : "lax";
+
   res.cookie("access_token", accessToken, {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
-    maxAge: 15 * 60 * 1000 // 15 mins
+    secure: isHttps,
+    sameSite,
+    maxAge: 15 * 60 * 1000
   });
 
   res.cookie("refresh_token", refreshToken, {
     httpOnly: true,
-    secure: true,
-    sameSite: "none",
-    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    secure: isHttps,
+    sameSite,
+    maxAge: 7 * 24 * 60 * 60 * 1000
   });
 }
 
-export function clearAuthCookies(res: Response) {
+export function clearAuthCookies(res: Response, req?: Request) {
+  const isHttps = isHttpsRequest(req);
+  const sameSite: "none" | "lax" = isHttps ? "none" : "lax";
+
   res.clearCookie("access_token", {
     httpOnly: true,
-    secure: true,
-    sameSite: "none"
+    secure: isHttps,
+    sameSite
   });
   res.clearCookie("refresh_token", {
     httpOnly: true,
-    secure: true,
-    sameSite: "none"
+    secure: isHttps,
+    sameSite
   });
 }
 
@@ -143,10 +168,34 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       });
     }
 
+    if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "TOKEN_REVOKED",
+          message: "Your session has been invalidated. Please sign in again."
+        }
+      });
+    }
+
+    if (payload.sid) {
+      const session = await findSessionById(payload.sid);
+      if (!session || !session.isActive) {
+        return res.status(401).json({
+          success: false,
+          error: {
+            code: "SESSION_REVOKED",
+            message: "This session has been signed out. Please sign in again."
+          }
+        });
+      }
+    }
+
     req.user = {
       userId: user.id,
       email: user.email,
-      role: user.role
+      role: user.role,
+      sessionId: payload.sid
     };
 
     next();
@@ -174,3 +223,4 @@ export function requireAdmin(req: AuthenticatedRequest, res: Response, next: Nex
   }
   next();
 }
+

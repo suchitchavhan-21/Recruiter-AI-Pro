@@ -10,7 +10,7 @@ import {
 import { HumanAvatar } from "./boardroom/HumanAvatar";
 import { CandidateVideoTile } from "./boardroom/CandidateVideoTile";
 import { BoardroomTopBar } from "./boardroom/BoardroomTopBar";
-import { QuestionGlassCard } from "./boardroom/QuestionGlassCard";
+import { QuestionGlassCard, FollowUpProbeData } from "./boardroom/QuestionGlassCard";
 import { CandidateDesk } from "./boardroom/CandidateDesk";
 import { BoardroomControlDock } from "./boardroom/BoardroomControlDock";
 import { BoardroomDrawer } from "./boardroom/BoardroomDrawer";
@@ -86,6 +86,8 @@ export default function ActiveInterview({
   const [answerText, setAnswerText] = useState("");
   const [duration, setDuration] = useState(0);
   const [isGeneratingDraft, setIsGeneratingDraft] = useState(false);
+  const [isGeneratingFollowUp, setIsGeneratingFollowUp] = useState(false);
+  const [followUpProbe, setFollowUpProbe] = useState<FollowUpProbeData | null>(null);
   const [draftError, setDraftError] = useState<string | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
@@ -278,8 +280,10 @@ export default function ActiveInterview({
   const activeSpeakerIdx = currentSpeakerMeta.id;
   const activeSpeaker = panelists.find(p => p.id === activeSpeakerIdx) || panelists[0];
 
-  // Trigger speech on question change
+  // Trigger speech and clear prior follow-up probes on question change
   useEffect(() => {
+    setFollowUpProbe(null);
+    setDraftError(null);
     if (currentQuestion && voiceEnabled) {
       speakQuestion(currentQuestion.text, activeSpeakerIdx);
     } else if (currentQuestion) {
@@ -451,6 +455,50 @@ export default function ActiveInterview({
     }
   };
 
+  const handleRequestFollowUp = async () => {
+    if (answerText.trim().length < 20) {
+      setDraftError("Enter at least a brief initial response (20+ chars) before requesting a follow-up probe.");
+      return;
+    }
+    setIsGeneratingFollowUp(true);
+    setDraftError(null);
+    try {
+      const res = await apiFetch("/api/follow-up-question", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          questionText: currentQuestion.text,
+          answerText: answerText.trim(),
+          role: roleName,
+          expectedFocus: currentQuestion.expectedFocus || "",
+          persona
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.followUpQuestion) {
+        throw new Error(data?.error?.message || "Follow-up probe service is temporarily unavailable. Please retry.");
+      }
+      const nextProbe: FollowUpProbeData = {
+        followUpQuestion: data.followUpQuestion,
+        gapIdentified: data.gapIdentified || "",
+        panelistFocus: data.panelistFocus || persona
+      };
+      setFollowUpProbe(nextProbe);
+      setAnswerText((prev) =>
+        prev.includes("[Follow-up response]:") ? prev : `${prev.trimEnd()}\n\n[Follow-up response]: `
+      );
+      if (voiceEnabled) {
+        speakQuestion(nextProbe.followUpQuestion, activeSpeakerIdx);
+      } else {
+        simulateSubtitles(nextProbe.followUpQuestion);
+      }
+    } catch (err: any) {
+      setDraftError(err?.message || "Failed to generate adaptive follow-up probe.");
+    } finally {
+      setIsGeneratingFollowUp(false);
+    }
+  };
+
   const handleSubmitAnswer = (forceSkip = false) => {
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
@@ -461,6 +509,7 @@ export default function ActiveInterview({
     }
     setIsSpeaking(false);
     setDraftError(null);
+    setFollowUpProbe(null);
 
     const submission = answerText.trim() || (forceSkip ? "[Candidate skipped question response]" : "[Answered verbally during simulation]");
     if (!isLastQuestion) {
@@ -644,6 +693,10 @@ export default function ActiveInterview({
             speakerImg={activeSpeaker.avatarUrl}
             onReplayAudio={() => speakQuestion(currentQuestion.text)}
             isSpeaking={isSpeaking}
+            followUpProbe={followUpProbe}
+            isGeneratingFollowUp={isGeneratingFollowUp}
+            canRequestFollowUp={answerText.trim().length >= 20}
+            onRequestFollowUp={handleRequestFollowUp}
           />
 
           {/* Candidate Response Workspace */}

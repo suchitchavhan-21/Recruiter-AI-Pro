@@ -64,7 +64,7 @@ export default function ProfileSettings({
   const [fullName, setFullName] = useState(currentUser?.name || currentUser?.fullName || "");
   const [countryCode, setCountryCode] = useState("+1");
   const [nationalNumber, setNationalNumber] = useState("");
-  const [profilePhoto, setProfilePhoto] = useState(currentUser?.profilePhoto || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80");
+  const [profilePhoto, setProfilePhoto] = useState(currentUser?.profilePhoto || "/assets/avatar-candidate.svg");
   
   // Security & Password states
   const [showPasswordSection, setShowPasswordSection] = useState(false);
@@ -84,7 +84,7 @@ export default function ProfileSettings({
       const { countryCode: c, nationalNumber: n } = parsePhoneNumber(currentUser.phoneNumber || "");
       setCountryCode(c);
       setNationalNumber(n);
-      setProfilePhoto(currentUser.profilePhoto || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80");
+      setProfilePhoto(currentUser.profilePhoto || "/assets/avatar-candidate.svg");
     }
   }, [currentUser]);
 
@@ -92,8 +92,8 @@ export default function ProfileSettings({
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        setEditStatus({ message: "Image size must be less than 5MB.", type: "error" });
+      if (file.size > 450 * 1024) {
+        setEditStatus({ message: "Image size must be under 450KB.", type: "error" });
         return;
       }
       const reader = new FileReader();
@@ -124,8 +124,8 @@ export default function ProfileSettings({
         setIsUpdating(false);
         return;
       }
-      if (newPassword.length < 6) {
-        setEditStatus({ message: "New password must be at least 6 characters.", type: "error" });
+      if (newPassword.length < 8) {
+        setEditStatus({ message: "New password must be at least 8 characters.", type: "error" });
         setIsUpdating(false);
         return;
       }
@@ -188,10 +188,10 @@ export default function ProfileSettings({
   };
 
   const presetPhotos = [
-    "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80",
-    "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=400&q=80",
-    "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&w=400&q=80",
-    "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=400&q=80"
+    "/assets/avatar-candidate.svg",
+    "/assets/avatar-admin.svg",
+    "/assets/avatar-tech.svg",
+    "/assets/avatar-exec.svg"
   ];
 
   return (
@@ -431,7 +431,7 @@ export default function ProfileSettings({
                           <Lock className="absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
                           <input
                             type={showNewPass ? "text" : "password"}
-                            placeholder="At least 6 characters"
+                            placeholder="At least 8 characters"
                             className="w-full glass-input rounded-xl py-2 pl-9 pr-9 text-xs text-slate-900 dark:text-white placeholder-slate-400"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}

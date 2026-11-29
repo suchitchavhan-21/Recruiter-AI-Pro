@@ -5,8 +5,9 @@ import {
   evaluateInterviewSession, 
   evaluateSTARStory, 
   generateDraftAnswer,
-  getGeminiClient 
+  generateFollowUpQuestion
 } from "../services/gemini.service";
+import { recordAIServiceUsage } from "../middleware/aiQuota";
 import { 
   insertInterview, 
   listInterviewsByUserId, 
@@ -42,6 +43,14 @@ export const generateDraftAnswerSchema = z.object({
   roleName: z.string().max(200).optional(),
   company: z.string().max(200).optional(),
   companyName: z.string().max(200).optional()
+});
+
+export const followUpSchema = z.object({
+  questionText: z.string().min(5, "Question text is required.").max(2000),
+  answerText: z.string().min(10, "Candidate answer text is required for follow-up probing.").max(8000),
+  role: z.string().max(200).optional(),
+  expectedFocus: z.string().max(500).optional(),
+  persona: z.string().max(50).optional()
 });
 
 export const evaluateInterviewSchema = z.object({
@@ -91,10 +100,12 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
       style,
       difficulty,
       persona: persona || "mentor",
-      interviewerCount: count
+      interviewerCount: count,
+      ownerId: req.user?.userId
     });
 
     if (req.user?.userId) {
+      await recordAIServiceUsage(req.user.userId, "analyze_jd", "gemini-3.8-flash", Math.round(jd.length / 4));
       await insertActivity({
         userId: req.user.userId,
         activityType: "JD_ANALYZED",
@@ -135,10 +146,15 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
   const count = parseInt(String(interviewerCount || "1"), 10);
   const rawPairs = qaPairs || qaList || answers || [];
 
-  const normalizedQAPairs = rawPairs.map((q: any, idx: number) => ({
+  const normalizedQAPairs: Array<{
+    questionId: number;
+    questionText: string;
+    type: "technical" | "behavioral";
+    answerText: string;
+  }> = rawPairs.map((q: any, idx: number) => ({
     questionId: typeof q.questionId === "number" ? q.questionId : (idx + 1),
     questionText: q.questionText || q.text || `Question ${idx + 1}`,
-    type: q.type || "technical",
+    type: q.type === "behavioral" ? "behavioral" : "technical",
     answerText: q.answerText || q.answer || "(No answer provided)"
   }));
 
@@ -152,9 +168,10 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     });
 
     // Authoritative Interview Record Persistence
-    let interviewRecord: InterviewSessionRecord | null = null;
+    let interviewRecord: InterviewSessionRecord | undefined;
     if (req.user?.userId) {
-      interviewRecord = {
+      await recordAIServiceUsage(req.user.userId, "evaluate_interview", "gemini-3.8-flash", 1500);
+      const recordToSave: InterviewSessionRecord = {
         id: generateUUID(),
         userId: req.user.userId,
         company: targetCompany,
@@ -168,7 +185,7 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
         questions: normalizedQAPairs.map((q) => ({
           id: q.questionId,
           text: q.questionText,
-          type: q.type as any
+          type: q.type
         })),
         answers: normalizedQAPairs,
         evaluation,
@@ -176,7 +193,8 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
         updatedAt: new Date().toISOString()
       };
 
-      await insertInterview(interviewRecord);
+      await insertInterview(recordToSave);
+      interviewRecord = recordToSave;
 
       await insertActivity({
         userId: req.user.userId,
@@ -219,6 +237,7 @@ export async function generateDraftAnswerHandler(req: AuthenticatedRequest, res:
       role: targetRole,
       company: targetCompany
     });
+    await recordAIServiceUsage(req.user?.userId, "generate_draft", "gemini-3.5-flash-lite", 400);
 
     return res.status(200).json({
       success: true,
@@ -250,6 +269,7 @@ export async function evaluateStarHandler(req: AuthenticatedRequest, res: Respon
       action,
       result
     });
+    await recordAIServiceUsage(req.user?.userId, "evaluate_star", "gemini-3.8-flash", 600);
 
     return res.status(200).json(evaluation);
   } catch (err: any) {
@@ -258,6 +278,37 @@ export async function evaluateStarHandler(req: AuthenticatedRequest, res: Respon
     return res.status(status).json({
       success: false,
       error: { code: err?.code || "STAR_EVALUATION_FAILED", message: err.message || "Failed to evaluate STAR narrative." }
+    });
+  }
+}
+
+// 4b. ADAPTIVE FOLLOW-UP PROBE
+export async function generateFollowUpHandler(req: AuthenticatedRequest, res: Response) {
+  const { questionText, answerText, role, expectedFocus, persona } = req.body;
+
+  try {
+    const probe = await generateFollowUpQuestion({
+      questionText,
+      answerText,
+      role: role || "Software Engineer",
+      expectedFocus,
+      persona
+    });
+    await recordAIServiceUsage(req.user?.userId, "follow_up_probe", "gemini-3.5-flash-lite", 350);
+
+    return res.status(200).json({
+      success: true,
+      ...probe
+    });
+  } catch (err: any) {
+    console.warn("[AI WARN] generateFollowUpHandler failed:", err?.message || err);
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 503;
+    return res.status(status).json({
+      success: false,
+      error: {
+        code: err?.code || "AI_SERVICE_UNAVAILABLE",
+        message: err?.message || "Live follow-up probe is temporarily unavailable."
+      }
     });
   }
 }

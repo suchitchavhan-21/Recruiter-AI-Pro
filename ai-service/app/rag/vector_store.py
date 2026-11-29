@@ -182,8 +182,14 @@ class VectorStore:
     def _matches_filters(
         meta: Dict[str, Any],
         role_filter: Optional[str],
-        tech_filter: Optional[str]
+        tech_filter: Optional[str],
+        owner_id: Optional[str] = None
     ) -> bool:
+        if owner_id:
+            doc_scope = meta.get("scope", "global")
+            doc_owner = meta.get("owner_id")
+            if doc_scope == "private" and doc_owner != owner_id:
+                return False
         if role_filter:
             role_val = str(meta.get("role") or "").lower()
             if role_filter.lower() not in role_val:
@@ -194,16 +200,30 @@ class VectorStore:
                 return False
         return True
 
+    @staticmethod
+    def _lexical_overlap_score(query_text: Optional[str], chunk_text: str, title: str) -> float:
+        if not query_text:
+            return 0.0
+        import re
+        q_tokens = {tok for tok in re.findall(r"[a-z0-9_+.-]{2,}", query_text.lower()) if len(tok) >= 2}
+        if not q_tokens:
+            return 0.0
+        haystack = f"{title} {chunk_text}".lower()
+        hits = sum(1 for tok in q_tokens if tok in haystack)
+        return min(1.0, hits / max(1, len(q_tokens)))
+
     def search(
         self,
         query_vector: np.ndarray,
         top_k: int = 4,
         similarity_threshold: float = 0.0,
         role_filter: Optional[str] = None,
-        tech_filter: Optional[str] = None
+        tech_filter: Optional[str] = None,
+        owner_id: Optional[str] = None,
+        query_text: Optional[str] = None
     ) -> List[SearchResultItem]:
         """
-        Performs cosine similarity search against indexed vector chunks.
+        Performs hybrid dense + lexical re-ranked cosine similarity search against indexed vector chunks.
         """
         total_items = len(self.chunks_metadata)
         if total_items == 0:
@@ -216,74 +236,71 @@ class VectorStore:
         else:
             q_vec = query_vector.astype(np.float32).reshape(1, -1)
 
-        results: List[SearchResultItem] = []
+        candidates: List[Tuple[float, Dict[str, Any]]] = []
 
         if FAISS_AVAILABLE and self.faiss_index is not None and self.faiss_index.ntotal > 0:
-            search_k = min(max(top_k * 3, total_items if (role_filter or tech_filter) else top_k), self.faiss_index.ntotal)
+            search_k = min(max(top_k * 5, total_items if (role_filter or tech_filter or owner_id or query_text) else top_k), self.faiss_index.ntotal)
             distances, indices = self.faiss_index.search(q_vec, search_k)
 
             for dist, idx in zip(distances[0], indices[0]):
                 if idx < 0 or idx >= len(self.chunks_metadata):
                     continue
-                score = float(dist)
-                if score < similarity_threshold:
-                    continue
-
+                dense_score = float(dist)
                 chunk_meta = self.chunks_metadata[idx]
                 meta = chunk_meta.get("metadata", {})
-                if not self._matches_filters(meta, role_filter, tech_filter):
+                if not self._matches_filters(meta, role_filter, tech_filter, owner_id):
                     continue
 
-                results.append(
-                    SearchResultItem(
-                        chunk_id=chunk_meta["chunk_id"],
-                        document_id=chunk_meta["document_id"],
-                        document_title=chunk_meta["document_title"],
-                        chunk_index=chunk_meta["chunk_index"],
-                        text=chunk_meta["text"],
-                        score=round(score, 4),
-                        metadata=meta
-                    )
-                )
-                if len(results) >= top_k:
-                    break
+                lexical = self._lexical_overlap_score(query_text, chunk_meta["text"], chunk_meta["document_title"])
+                combined = (dense_score * 0.82 + lexical * 0.18) if lexical > 0 else dense_score
+                if max(dense_score, combined) < similarity_threshold:
+                    continue
+                candidates.append((combined, chunk_meta))
         else:
-            # Numpy cosine similarity search with identical metadata filtering
             if self.vectors.shape[0] == len(self.chunks_metadata):
                 scores = np.dot(self.vectors, q_vec.T).flatten()
                 top_indices = np.argsort(-scores)
                 for idx in top_indices:
-                    score = float(scores[idx])
-                    if score < similarity_threshold:
-                        continue
+                    dense_score = float(scores[idx])
                     chunk_meta = self.chunks_metadata[idx]
                     meta = chunk_meta.get("metadata", {})
-                    if not self._matches_filters(meta, role_filter, tech_filter):
+                    if not self._matches_filters(meta, role_filter, tech_filter, owner_id):
                         continue
 
-                    results.append(
-                        SearchResultItem(
-                            chunk_id=chunk_meta["chunk_id"],
-                            document_id=chunk_meta["document_id"],
-                            document_title=chunk_meta["document_title"],
-                            chunk_index=chunk_meta["chunk_index"],
-                            text=chunk_meta["text"],
-                            score=round(score, 4),
-                            metadata=meta
-                        )
-                    )
-                    if len(results) >= top_k:
-                        break
+                    lexical = self._lexical_overlap_score(query_text, chunk_meta["text"], chunk_meta["document_title"])
+                    combined = (dense_score * 0.82 + lexical * 0.18) if lexical > 0 else dense_score
+                    if max(dense_score, combined) < similarity_threshold:
+                        continue
+                    candidates.append((combined, chunk_meta))
 
-        return results
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return [
+            SearchResultItem(
+                chunk_id=cm["chunk_id"],
+                document_id=cm["document_id"],
+                document_title=cm["document_title"],
+                chunk_index=cm["chunk_index"],
+                text=cm["text"],
+                score=round(float(sc), 4),
+                metadata=cm.get("metadata", {})
+            )
+            for sc, cm in candidates[:top_k]
+        ]
 
-    def delete_document(self, document_id: str) -> bool:
+    def delete_document(self, document_id: str, owner_id: Optional[str] = None) -> bool:
         """
         Removes a document and all its chunks from registry and vector stores,
         cleanly rebuilding the surviving vectors and FAISS index.
+        When owner_id is provided, enforces ownership on private docs and prevents deletion of global seed docs.
         """
-        if document_id not in self.documents_registry:
+        doc_entry = self.documents_registry.get(document_id)
+        if not doc_entry:
             return False
+
+        if owner_id:
+            meta = doc_entry.get("metadata", {})
+            if meta.get("scope", "global") == "global" or meta.get("owner_id") != owner_id:
+                raise PermissionError("Cannot delete a shared curriculum guide or another user's private document.")
 
         del self.documents_registry[document_id]
 
@@ -316,9 +333,16 @@ class VectorStore:
         self.save()
         return True
 
-    def list_documents(self) -> List[Dict[str, Any]]:
-        """Returns the list of all ingested documents."""
-        return list(self.documents_registry.values())
+    def list_documents(self, owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Returns indexed documents filtered for visibility (global curriculum + caller private docs)."""
+        docs = list(self.documents_registry.values())
+        if not owner_id:
+            return docs
+        return [
+            d for d in docs
+            if d.get("metadata", {}).get("scope", "global") != "private"
+            or d.get("metadata", {}).get("owner_id") == owner_id
+        ]
 
     def get_stats(self) -> Dict[str, Any]:
         """Returns vector database status and statistics."""

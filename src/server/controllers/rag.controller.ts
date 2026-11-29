@@ -1,14 +1,15 @@
-import { Request, Response } from "express";
+import { Response } from "express";
 import { 
   checkPythonServiceHealth, 
   callPythonRAGSearch, 
   callPythonRAGIngest, 
+  callPythonRAGUploadFile,
   callPythonRAGListDocuments, 
   callPythonRAGDeleteDocument, 
   callPythonRAGStats,
-  PythonServiceHttpError,
-  AI_SERVICE_URL
+  PythonServiceHttpError
 } from "../services/pythonService";
+import { AuthenticatedRequest } from "../middleware/auth";
 import multer from "multer";
 
 function sendRagProxyError(res: Response, error: unknown, fallbackMessage: string) {
@@ -26,12 +27,12 @@ function sendRagProxyError(res: Response, error: unknown, fallbackMessage: strin
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 } // 15MB limit
+  limits: { fileSize: 15 * 1024 * 1024 }
 });
 
 export const ragUploadMiddleware = upload.single("file");
 
-export async function getRAGStatusHandler(req: Request, res: Response) {
+export async function getRAGStatusHandler(req: AuthenticatedRequest, res: Response) {
   const health = await checkPythonServiceHealth();
   if (health.ready) {
     try {
@@ -54,17 +55,17 @@ export async function getRAGStatusHandler(req: Request, res: Response) {
   return res.json({
     success: true,
     status: "fallback",
-    message: "Python microservice running in background or using local Node.js Gemini pipeline."
+    message: "Python microservice offline; utilizing Node.js Gemini pipeline."
   });
 }
 
-export async function ragSearchHandler(req: Request, res: Response) {
+export async function ragSearchHandler(req: AuthenticatedRequest, res: Response) {
   try {
     const { query, top_k } = req.body;
     if (!query || typeof query !== "string") {
       return res.status(400).json({ success: false, error: "Missing required query string." });
     }
-    const results = await callPythonRAGSearch(query, top_k || 4);
+    const results = await callPythonRAGSearch(query, top_k || 4, req.user?.userId);
     return res.json(results);
   } catch (error: any) {
     console.warn("[RAG SEARCH ERROR]", error?.message || error);
@@ -72,9 +73,9 @@ export async function ragSearchHandler(req: Request, res: Response) {
   }
 }
 
-export async function listRAGDocumentsHandler(req: Request, res: Response) {
+export async function listRAGDocumentsHandler(req: AuthenticatedRequest, res: Response) {
   try {
-    const data = await callPythonRAGListDocuments();
+    const data = await callPythonRAGListDocuments(req.user?.userId);
     return res.json(data);
   } catch (error: any) {
     console.warn("[RAG LIST ERROR]", error?.message || error);
@@ -82,13 +83,13 @@ export async function listRAGDocumentsHandler(req: Request, res: Response) {
   }
 }
 
-export async function ingestRAGDocumentHandler(req: Request, res: Response) {
+export async function ingestRAGDocumentHandler(req: AuthenticatedRequest, res: Response) {
   try {
     const { title, content, metadata } = req.body;
     if (!title || !content) {
       return res.status(400).json({ success: false, error: "Title and content are required." });
     }
-    const result = await callPythonRAGIngest(title, content, metadata || {});
+    const result = await callPythonRAGIngest(title, content, metadata || {}, req.user?.userId);
     return res.status(201).json(result);
   } catch (error: any) {
     console.warn("[RAG INGEST ERROR]", error?.message || error);
@@ -96,7 +97,7 @@ export async function ingestRAGDocumentHandler(req: Request, res: Response) {
   }
 }
 
-export async function uploadRAGFileHandler(req: Request, res: Response) {
+export async function uploadRAGFileHandler(req: AuthenticatedRequest, res: Response) {
   try {
     if (!req.file) {
       return res.status(400).json({ error: "No file uploaded." });
@@ -108,19 +109,9 @@ export async function uploadRAGFileHandler(req: Request, res: Response) {
     if (req.body.title) formData.append("title", req.body.title);
     if (req.body.role) formData.append("role", req.body.role);
     if (req.body.technology) formData.append("technology", req.body.technology);
+    if (req.user?.userId) formData.append("owner_id", req.user.userId);
 
-    const response = await fetch(`${AI_SERVICE_URL}/api/v1/documents/upload`, {
-      method: "POST",
-      body: formData,
-      signal: AbortSignal.timeout(15000)
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      return res.status(response.status).json({ success: false, error: `File upload failed: ${errText}` });
-    }
-
-    const data = await response.json();
+    const data = await callPythonRAGUploadFile(formData);
     return res.status(201).json(data);
   } catch (error: any) {
     console.warn("[RAG UPLOAD ERROR]", error);
@@ -128,13 +119,13 @@ export async function uploadRAGFileHandler(req: Request, res: Response) {
   }
 }
 
-export async function deleteRAGDocumentHandler(req: Request, res: Response) {
+export async function deleteRAGDocumentHandler(req: AuthenticatedRequest, res: Response) {
   try {
     const { id } = req.params;
     if (!id) {
       return res.status(400).json({ success: false, error: "Missing document id." });
     }
-    const result = await callPythonRAGDeleteDocument(id);
+    const result = await callPythonRAGDeleteDocument(id, req.user?.userId);
     return res.json(result);
   } catch (error: any) {
     console.warn("[RAG DELETE ERROR]", error?.message || error);

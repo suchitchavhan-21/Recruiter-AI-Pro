@@ -1,5 +1,24 @@
 import { Request, Response, NextFunction } from "express";
-import { ZodSchema, ZodError } from "zod";
+import { z, ZodSchema, ZodError } from "zod";
+
+export const safeProfilePhotoSchema = z
+  .string()
+  .max(700_000, "Profile photo payload must not exceed ~500KB.")
+  .refine(
+    (val) => {
+      const trimmed = val.trim();
+      if (!trimmed) return true;
+      if (/^\/assets\/[a-zA-Z0-9_.\-/]+$/.test(trimmed)) return true;
+      if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) return true;
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === "https:" && trimmed.length <= 512;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Profile photo must be a safe /assets path, HTTPS image URL, or PNG/JPEG/WEBP data URL (<= 500KB)." }
+  );
 
 export function validateBody<T>(schema: ZodSchema<T>) {
   return (req: Request, res: Response, next: NextFunction) => {

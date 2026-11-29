@@ -5,7 +5,7 @@ import uuid
 from typing import List, Dict, Any, Optional
 from app.config import settings
 from app.rag.chunking import TextChunker
-from app.embeddings.generator import EmbeddingGenerator
+from app.embeddings.generator import EmbeddingGenerator, EmbeddingServiceError
 from app.rag.vector_store import VectorStore
 from app.prompts.rag import build_rag_interview_prompt
 from app.rag.knowledge_seed import DEFAULT_SEEDED_DOCS
@@ -66,10 +66,11 @@ class RAGPipeline:
         """Seeds default knowledge guides if store has no chunks and no documents."""
         if len(self.vector_store.chunks_metadata) == 0 and len(self.vector_store.list_documents()) == 0:
             for doc in DEFAULT_SEEDED_DOCS:
+                seed_meta = {**doc.get("metadata", {}), "scope": "global", "owner_id": None}
                 self.ingest_text(
                     title=doc["title"],
                     content=doc["content"],
-                    metadata=doc["metadata"]
+                    metadata=seed_meta
                 )
 
     def ingest_text(
@@ -133,10 +134,11 @@ class RAGPipeline:
         top_k: int = 4,
         role_filter: Optional[str] = None,
         tech_filter: Optional[str] = None,
-        similarity_threshold: Optional[float] = None
+        similarity_threshold: Optional[float] = None,
+        owner_id: Optional[str] = None
     ) -> SearchResponse:
         """
-        Retrieves top-K knowledge chunks for a query string.
+        Retrieves top-K knowledge chunks for a query string using hybrid dense + lexical re-ranking.
         """
         if len(self.vector_store.chunks_metadata) == 0:
             self.seed_default_knowledge()
@@ -144,16 +146,19 @@ class RAGPipeline:
         thresh = similarity_threshold if similarity_threshold is not None else 0.0
         k = top_k or settings.TOP_K
 
-        # 1. Embed query
-        query_vector = self.embedder.embed_text(query)
+        try:
+            query_vector = self.embedder.embed_text(query)
+        except EmbeddingServiceError as e:
+            raise RAGServiceUnavailableError(str(e)) from e
 
-        # 2. Vector search
         results = self.vector_store.search(
             query_vector=query_vector,
             top_k=k,
             similarity_threshold=thresh,
             role_filter=role_filter,
-            tech_filter=tech_filter
+            tech_filter=tech_filter,
+            owner_id=owner_id,
+            query_text=query
         )
 
         return SearchResponse(
@@ -175,7 +180,8 @@ class RAGPipeline:
         query = f"{request.role or ''} {request.job_description[:400]}"
         search_res = self.search(
             query=query,
-            top_k=request.top_k or settings.TOP_K
+            top_k=request.top_k or settings.TOP_K,
+            owner_id=request.owner_id
         )
         
         retrieved_chunks_dict = [

@@ -107,7 +107,7 @@ export function BoardroomDrawer({
           }`}
         >
           <Cpu className="h-3 w-3" />
-          <span>AI Coach</span>
+          <span>Checklist</span>
         </button>
 
         <button
@@ -260,23 +260,22 @@ export function BoardroomDrawer({
         </div>
       )}
 
-      {/* TAB 2: AI COACH */}
+      {/* TAB 2: ANSWER CHECKLIST & SPEECH PACING */}
       {sidebarType === "coach" && (() => {
         const coachFeedback = getDynamicCoachFeedback(currentQuestion.text, roleName);
         const wordCount = answerText.trim() === "" ? 0 : answerText.trim().split(/\s+/).length;
-        const wpm = wordCount === 0 ? 0 : Math.min(160, Math.max(90, Math.round((wordCount / Math.max(1, duration)) * 60)));
-        const fillerMatches = (answerText.match(/\b(um|uh|like|actually|basically|so)\b/gi) || []);
+        const measuredWpm = wordCount === 0 || duration < 5 ? 0 : Math.round((wordCount / duration) * 60);
+        const fillerMatches = answerText.match(/\b(um|uh|like|actually|basically|so)\b/gi) || [];
         const fillerCount = fillerMatches.length;
-        const confidenceScore = wordCount < 5 ? 0 : Math.min(98, Math.max(72, Math.round(92 - (fillerCount * 1.5) + (checkAction ? 5 : 0))));
 
-        const keywordsToInclude = [
-          { word: "Sharding", matched: answerText.toLowerCase().includes("shard") },
-          { word: "SLA / SLI", matched: answerText.toLowerCase().includes("sla") || answerText.toLowerCase().includes("sli") },
-          { word: "Redis / Cache", matched: answerText.toLowerCase().includes("redis") || answerText.toLowerCase().includes("cach") },
-          { word: "Write Throughput", matched: answerText.toLowerCase().includes("write") || answerText.toLowerCase().includes("throughput") },
-          { word: "Scale Mitigation", matched: answerText.toLowerCase().includes("scale") || answerText.toLowerCase().includes("mitigat") },
-          { word: "Fault Tolerance", matched: answerText.toLowerCase().includes("fault") || answerText.toLowerCase().includes("toleran") }
-        ];
+        const keywordsToInclude = coachFeedback.concepts.map((concept) => {
+          const tokens = concept
+            .toLowerCase()
+            .split(/[\s/()-]+/)
+            .filter((t) => t.length >= 3);
+          const matched = tokens.some((tok) => answerText.toLowerCase().includes(tok));
+          return { word: concept, matched };
+        });
 
         return (
           <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
@@ -284,30 +283,30 @@ export function BoardroomDrawer({
               <div className="flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse shadow-[0_0_8px_#818cf8]" />
                 <span className="text-[10px] font-mono text-indigo-300 font-bold uppercase tracking-wider">
-                  Real-time AI Coach Assessment
+                  Answer Structure & Pace Helper
                 </span>
               </div>
 
-              {/* Live Metrics Trackers Panel */}
+              {/* Measured Local Metrics Panel */}
               <div className="grid grid-cols-2 gap-2 liquid-glass-medium border border-white/10 rounded-xl p-3">
                 <div>
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Confidence</span>
+                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Word Count</span>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-base font-bold text-white">{confidenceScore === 0 ? "--" : `${confidenceScore}%`}</span>
-                    <span className="text-[8px] text-slate-400">gaze adjusted</span>
+                    <span className="text-base font-bold text-white">{wordCount}</span>
+                    <span className="text-[8px] text-slate-400">words typed/spoken</span>
                   </div>
                 </div>
                 <div>
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Speech Pace</span>
+                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Session Pace</span>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-base font-bold text-white">{wpm === 0 ? "Standby" : `${wpm} WPM`}</span>
-                    <span className={`text-[8px] ${wpm === 0 ? "text-slate-500" : wpm < 110 ? "text-yellow-400" : wpm <= 145 ? "text-emerald-400" : "text-amber-400"}`}>
-                      {wpm === 0 ? "idle" : wpm < 110 ? "slow" : wpm <= 145 ? "optimal" : "fast"}
+                    <span className="text-base font-bold text-white">{measuredWpm === 0 ? "Standby" : `${measuredWpm} WPM`}</span>
+                    <span className={`text-[8px] ${measuredWpm === 0 ? "text-slate-500" : measuredWpm < 100 ? "text-yellow-400" : measuredWpm <= 160 ? "text-emerald-400" : "text-amber-400"}`}>
+                      {measuredWpm === 0 ? "need >=5s" : measuredWpm < 100 ? "slow" : measuredWpm <= 160 ? "steady" : "fast"}
                     </span>
                   </div>
                 </div>
                 <div className="col-span-2 border-t border-white/10 pt-2 mt-1">
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Filler Words Scanned</span>
+                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Lexical Filler Count</span>
                   <div className="flex items-center justify-between">
                     <span className={`text-xs font-bold ${fillerCount > 3 ? "text-rose-400 animate-pulse" : fillerCount > 0 ? "text-amber-400" : "text-emerald-400"}`}>
                       {fillerCount} filler {fillerCount === 1 ? "word" : "words"} detected
@@ -381,7 +380,7 @@ export function BoardroomDrawer({
 
             <div className="pt-2 border-t border-white/10">
               <span className="text-[8.5px] text-slate-400 font-mono leading-tight block text-center">
-                🤖 Real-time calibration parameters adjust automatically.
+                Local transcript word count and STAR keyword coverage cues.
               </span>
             </div>
           </div>

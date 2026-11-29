@@ -13,6 +13,7 @@ export interface User {
   resetPasswordExpires?: string;
   lastLogin?: string;
   accountStatus: "active" | "inactive" | "blocked";
+  tokenVersion?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -152,6 +153,15 @@ export interface AdminAuditLog {
   details: string;
   ipAddress: string;
   timestamp: string;
+}
+
+export interface AIUsageRecord {
+  id: string;
+  userId: string;
+  action: string;
+  model: string;
+  estimatedTokens: number;
+  createdAt: string;
 }
 
 export interface DatabaseState {

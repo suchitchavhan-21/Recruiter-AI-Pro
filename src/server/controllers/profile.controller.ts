@@ -5,21 +5,33 @@ import {
   findUserById, 
   updateUserById, 
   deleteUserById, 
+  incrementUserTokenVersion,
+  insertSession,
+  hashToken,
+  generateUUID,
+  revokeAllUserSessions,
   listActivitiesByUserId, 
   countActivitiesByUserId,
   listActiveSessionsByUserId, 
   revokeSessionByIdForUser, 
   insertActivity 
 } from "../db/repository";
-import { AuthenticatedRequest, clearAuthCookies } from "../middleware/auth";
-import { parsePaginationQuery } from "../middleware/validate";
+import { 
+  AuthenticatedRequest, 
+  clearAuthCookies, 
+  setAuthCookies, 
+  signAccessToken, 
+  signRefreshToken 
+} from "../middleware/auth";
+import { parsePaginationQuery, safeProfilePhotoSchema } from "../middleware/validate";
+import { parseClientAgent } from "./auth.controller";
 
 export const updateProfileSchema = z.object({
   fullName: z.string().min(1, "Full name must not be empty").optional().nullable(),
   phoneNumber: z.string().optional().nullable(),
-  profilePhoto: z.string().optional().nullable(),
+  profilePhoto: safeProfilePhotoSchema.optional().nullable(),
   currentPassword: z.string().optional().nullable(),
-  newPassword: z.string().min(6, "New password must be at least 6 characters").optional().nullable()
+  newPassword: z.string().min(8, "New password must be at least 8 characters.").optional().nullable()
 });
 
 export async function getProfileHandler(req: AuthenticatedRequest, res: Response) {
@@ -76,6 +88,7 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
     updates.profilePhoto = profilePhoto.trim();
   }
 
+  let passwordUpdated = false;
   if (newPassword && typeof newPassword === "string" && newPassword.trim().length > 0) {
     if (!currentPassword) {
       return res.status(400).json({
@@ -93,15 +106,45 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
     }
 
     updates.passwordHash = await bcrypt.hash(newPassword.trim(), 10);
+    passwordUpdated = true;
   }
 
   const updatedUser = await updateUserById(user.id, updates);
+
+  if (passwordUpdated) {
+    const nextTokenVersion = await incrementUserTokenVersion(user.id);
+    await revokeAllUserSessions(user.id);
+    const freshSessionId = generateUUID();
+    const freshAccess = signAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role,
+      sid: freshSessionId,
+      tokenVersion: nextTokenVersion
+    });
+    const freshRefresh = signRefreshToken({ userId: user.id });
+    const clientInfo = parseClientAgent(req);
+    await insertSession({
+      id: freshSessionId,
+      userId: user.id,
+      device: clientInfo.device,
+      browser: clientInfo.browser,
+      operatingSystem: clientInfo.operatingSystem,
+      ipAddress: clientInfo.ipAddress,
+      country: "US",
+      loginTime: new Date().toISOString(),
+      refreshTokenHash: hashToken(freshRefresh),
+      isActive: true,
+      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    });
+    setAuthCookies(res, freshAccess, freshRefresh, req);
+  }
 
   await insertActivity({
     userId: user.id,
     activityType: "PROFILE_UPDATED",
     activityName: "Profile Update",
-    description: "User profile settings updated."
+    description: passwordUpdated ? "User profile and password updated." : "User profile settings updated."
   });
 
   const finalUser = updatedUser || user;
@@ -133,7 +176,7 @@ export async function deleteAccountHandler(req: AuthenticatedRequest, res: Respo
 
   const userId = req.user.userId;
   await deleteUserById(userId);
-  clearAuthCookies(res);
+  clearAuthCookies(res, req);
 
   return res.status(200).json({
     success: true,

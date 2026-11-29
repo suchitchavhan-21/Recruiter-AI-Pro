@@ -21,7 +21,8 @@
       ]
     },
     "allowImportingTsExtensions": true,
-    "noEmit": true
+    "noEmit": true,
+    "strict": true
   },
   "include": ["src/**/*", "server.ts", "vite-env.d.ts", "vite.config.ts"],
   "exclude": ["node_modules", "dist", "assets"]

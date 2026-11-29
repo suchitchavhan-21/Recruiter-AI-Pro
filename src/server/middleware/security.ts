@@ -17,9 +17,18 @@ const CSRF_EXEMPT_PATHS = new Set([
   "/csrf-token"
 ]);
 
-function isHttpsRequest(req: Request): boolean {
+export function isHttpsRequest(req?: Request): boolean {
+  if (!req) {
+    return ENV.NODE_ENV === "production";
+  }
   const forwardedProto = req.headers["x-forwarded-proto"];
-  return req.secure || forwardedProto === "https" || ENV.NODE_ENV === "production";
+  const proxyHttps = Boolean(ENV.TRUST_PROXY) && forwardedProto === "https";
+  return req.secure || proxyHttps || ENV.NODE_ENV === "production";
+}
+
+export function resolveClientIp(req: Request): string {
+  // Rely exclusively on Express req.ip (respecting app.set('trust proxy', ...)) rather than spoofable raw X-Forwarded-For headers
+  return req.ip || req.socket.remoteAddress || "unknown_ip";
 }
 
 function timingSafeMatch(a: string, b: string): boolean {
@@ -125,6 +134,7 @@ export interface RateLimitOptions {
   windowMs: number;
   max: number;
   message: string;
+  keyGenerator?: (req: Request) => string;
 }
 
 export function createRateLimiter(options: RateLimitOptions) {
@@ -133,15 +143,14 @@ export function createRateLimiter(options: RateLimitOptions) {
   registeredLimiterBuckets.push({ store, windowMs: options.windowMs });
 
   return (req: Request, res: Response, next: NextFunction) => {
-    const forwarded = req.headers["x-forwarded-for"];
-    const ip = (typeof forwarded === "string" ? forwarded.split(",")[0] : req.socket.remoteAddress) || "unknown_ip";
+    const key = options.keyGenerator ? options.keyGenerator(req) : resolveClientIp(req);
 
     const now = Date.now();
-    let record = store.get(ip);
+    let record = store.get(key);
 
     if (!record) {
       record = { timestamps: [] };
-      store.set(ip, record);
+      store.set(key, record);
     }
 
     record.timestamps = record.timestamps.filter(t => now - t < options.windowMs);
@@ -197,7 +206,7 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob: https://images.unsplash.com",
+    "img-src 'self' data: blob:",
     `connect-src ${connectSrc}`,
     "media-src 'self' blob:",
     "object-src 'none'",

@@ -857,6 +857,10 @@ Requirements:
                     <span>Real-time speech recognition is active. You may respond either by typing or by speaking using your system microphone.</span>
                   </div>
                 </div>
+
+                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[10px] text-amber-200/90 leading-relaxed">
+                  <strong>Privacy &amp; AI Processing Notice:</strong> Job descriptions and spoken/typed interview responses are transmitted to Gemini AI models to generate questions and rubric feedback. Avoid submitting sensitive secrets, passwords, or private identifiers.
+                </div>
               </div>
 
               {isAnalyzing ? (

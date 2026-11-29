@@ -72,8 +72,14 @@ class TextChunker:
         chunks_text: List[str] = []
         current_chunk: List[str] = []
         current_len = 0
+        active_heading = ""
+
+        heading_re = re.compile(r"^(#{1,3}\s+.+)$")
 
         for para in paragraphs:
+            first_line = para.splitlines()[0].strip() if para.splitlines() else ""
+            if heading_re.match(first_line):
+                active_heading = first_line
             para_len = len(para)
             if para_len > size:
                 # Paragraph itself is too large, split by sentences
@@ -82,8 +88,9 @@ class TextChunker:
                     sent_len = len(sent)
                     if current_len + sent_len + 1 > size and current_chunk:
                         chunk_str = " ".join(current_chunk)
+                        if active_heading and not chunk_str.startswith("#"):
+                            chunk_str = f"{active_heading}\n\n{chunk_str}"
                         chunks_text.append(chunk_str)
-                        # Sliding overlap: keep the tail of current chunk
                         overlap_budget = overlap
                         retained: List[str] = []
                         for item in reversed(current_chunk):
@@ -100,9 +107,10 @@ class TextChunker:
             else:
                 if current_len + para_len + 2 > size and current_chunk:
                     chunk_str = "\n\n".join(current_chunk)
+                    if active_heading and not chunk_str.startswith("#"):
+                        chunk_str = f"{active_heading}\n\n{chunk_str}"
                     chunks_text.append(chunk_str)
-                    
-                    # Sliding overlap for paragraph blocks
+
                     overlap_budget = overlap
                     retained: List[str] = []
                     for item in reversed(current_chunk):
@@ -118,7 +126,10 @@ class TextChunker:
                     current_len += para_len + 2
 
         if current_chunk:
-            chunks_text.append("\n\n".join(current_chunk).strip())
+            tail = "\n\n".join(current_chunk).strip()
+            if active_heading and not tail.startswith("#") and chunks_text:
+                tail = f"{active_heading}\n\n{tail}"
+            chunks_text.append(tail)
 
         # Ensure no empty chunks
         valid_chunks_text = [c.strip() for c in chunks_text if c.strip()]

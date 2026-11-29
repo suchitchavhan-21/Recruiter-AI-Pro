@@ -4,54 +4,91 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-// Ensure strong cryptographically random keys if not provided in environment
-function getOrGenerateSecret(envVarName: string, fallbackName: string): string {
+const DEFAULT_LOCAL_APP_URL = "http://localhost:3000";
+
+function isStrictProductionMode(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
+// Fail fast in production if required JWT secrets are missing or weak; allow ephemeral dev/test keys locally.
+function getOrGenerateSecret(envVarName: string): string {
   const value = process.env[envVarName];
   if (value && value.trim().length >= 16) {
     return value.trim();
   }
-  
-  if (process.env.NODE_ENV === "production" && !value) {
-    console.error(`[CRITICAL SECURITY WARNING] ${envVarName} is not configured in production! Generating ephemeral key — all active user sessions will be invalidated on restart/redeploy.`);
+
+  if (isStrictProductionMode()) {
+    throw new Error(
+      `[SECURITY FATAL] ${envVarName} must be set to at least 16 characters when NODE_ENV=production.`
+    );
   }
 
-  // Generates 256-bit cryptographic random key for this runtime instance
+  // Generates 256-bit cryptographic random key for local development / tests
   return crypto.randomBytes(32).toString("hex");
 }
+
+function parseTrustProxy(raw?: string): boolean | number | string {
+  if (!raw) return false;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === "true") return true;
+  if (trimmed === "false" || trimmed === "0") return false;
+  const numeric = Number(trimmed);
+  if (Number.isInteger(numeric) && numeric >= 0) return numeric;
+  return raw.trim();
+}
+
+export function normalizeSafeAppUrl(raw?: string): string {
+  if (!raw || !raw.trim()) return DEFAULT_LOCAL_APP_URL;
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed URL and fall back safely
+  }
+  return DEFAULT_LOCAL_APP_URL;
+}
+
+const rawAppUrlConfigured = Boolean(process.env.APP_URL && process.env.APP_URL.trim());
 
 export const ENV = {
   PORT: parseInt(process.env.PORT || "3000", 10),
   NODE_ENV: process.env.NODE_ENV || "development",
-  APP_URL: process.env.APP_URL || "http://localhost:3000",
+  APP_URL: normalizeSafeAppUrl(process.env.APP_URL),
+  APP_URL_CONFIGURED: rawAppUrlConfigured,
+  TRUST_PROXY: parseTrustProxy(process.env.TRUST_PROXY),
   DATABASE_PATH: process.env.DATABASE_PATH || path.join(process.cwd(), "data", "recruiter_ai.db"),
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || "",
-  
+
   // Python RAG Microservice Integration
   AI_SERVICE_URL: process.env.AI_SERVICE_URL || "http://127.0.0.1:8000",
+  AI_SERVICE_SECRET: process.env.AI_SERVICE_SECRET || "",
   START_AI_SERVICE: process.env.START_AI_SERVICE === "true",
   PYTHON_BIN: process.env.PYTHON_BIN || (process.platform === "win32" ? "python" : "python3"),
 
   // JWT & Security Secrets
-  JWT_SECRET: getOrGenerateSecret("JWT_SECRET", "jwt_secret"),
-  JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET", "jwt_refresh_secret"),
+  JWT_SECRET: getOrGenerateSecret("JWT_SECRET"),
+  JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET"),
   // Admin Dashboard Access Control
   ADMIN_PASSCODE: process.env.ADMIN_PASSCODE || "",
   ALLOW_ADMIN_DB_RESET: process.env.ALLOW_ADMIN_DB_RESET === "true",
-  
+
   // SMTP Email Server (Optional)
   SMTP_HOST: process.env.SMTP_HOST || "",
   SMTP_PORT: parseInt(process.env.SMTP_PORT || "2525", 10),
   SMTP_USER: process.env.SMTP_USER || "",
   SMTP_PASS: process.env.SMTP_PASS || "",
 
-  // Rate Limiting Config
-  RATE_LIMIT_WINDOW_MS: 60 * 1000, // 1 minute
+  // Rate Limiting & Per-User Quota Config
+  RATE_LIMIT_WINDOW_MS: 60 * 1000,
   RATE_LIMIT_MAX_GENERAL: 300,
-  RATE_LIMIT_MAX_AUTH: 30,
+  RATE_LIMIT_MAX_AUTH: parseInt(process.env.RATE_LIMIT_MAX_AUTH || "30", 10),
   RATE_LIMIT_MAX_AI: 50,
-  
+  AI_DAILY_USER_LIMIT: parseInt(process.env.AI_DAILY_USER_LIMIT || "100", 10),
+
   // File Upload Config
-  MAX_FILE_SIZE_BYTES: 10 * 1024 * 1024, // 10 MB
+  MAX_FILE_SIZE_BYTES: 10 * 1024 * 1024,
   ALLOWED_MIME_TYPES: [
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",

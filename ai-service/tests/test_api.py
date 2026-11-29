@@ -74,3 +74,71 @@ def test_api_rag_generate_interview_returns_503_when_ai_unavailable(client):
     }
     res = client.post("/api/v1/rag/generate-interview", json=payload)
     assert res.status_code == 503
+
+
+def test_api_internal_service_key_enforced_when_configured(client, monkeypatch):
+    from app.config import settings
+    monkeypatch.setattr(settings, "AI_SERVICE_SECRET", "super-secret-internal-key")
+
+    # Missing or invalid key blocked with 401
+    assert client.get("/api/v1/rag/stats").status_code == 401
+    assert client.get(
+        "/api/v1/documents",
+        headers={"X-Internal-Service-Key": "wrong-key"}
+    ).status_code == 401
+    assert client.post(
+        "/api/v1/rag/search",
+        json={"query": "Redis", "top_k": 1}
+    ).status_code == 401
+
+    # Matching key succeeds cleanly (and health endpoint remains readable)
+    assert client.get("/health").status_code == 200
+    stats_res = client.get(
+        "/api/v1/rag/stats",
+        headers={"X-Internal-Service-Key": "super-secret-internal-key"}
+    )
+    assert stats_res.status_code == 200
+    assert stats_res.json()["settings"]["gemini_model"] == settings.GEMINI_MODEL
+
+
+def test_api_private_owner_isolation_and_delete_permissions(client):
+    ingest_res = client.post(
+        "/api/v1/documents/ingest",
+        json={
+            "title": "Alpha Private Architecture Note",
+            "content": "Private service-specific sharding playbook for Alpha user only.",
+            "metadata": {
+                "role": "Backend Engineer",
+                "technology": "PostgreSQL",
+                "owner_id": "user-alpha",
+                "scope": "private"
+            }
+        }
+    )
+    assert ingest_res.status_code == 201
+    doc_id = ingest_res.json()["document_id"]
+
+    # Owner Alpha sees private doc; user Beta must not see Alpha's private doc
+    alpha_docs = client.get("/api/v1/documents", params={"owner_id": "user-alpha"}).json()["documents"]
+    beta_docs = client.get("/api/v1/documents", params={"owner_id": "user-beta"}).json()["documents"]
+    assert any(d["document_id"] == doc_id for d in alpha_docs)
+    assert all(d["document_id"] != doc_id for d in beta_docs)
+
+    # Search isolates private docs per owner
+    beta_search = client.post(
+        "/api/v1/rag/search",
+        json={"query": "Alpha user sharding playbook", "top_k": 5, "owner_id": "user-beta"}
+    ).json()
+    assert all(r["metadata"].get("owner_id") != "user-alpha" for r in beta_search["results"])
+
+    # Unauthorized delete (different owner or seeded global doc) rejected with 403
+    assert client.delete(f"/api/v1/documents/{doc_id}", params={"owner_id": "user-beta"}).status_code == 403
+    global_docs = [d for d in alpha_docs if d.get("metadata", {}).get("scope") == "global"]
+    if global_docs:
+        assert client.delete(
+            f"/api/v1/documents/{global_docs[0]['document_id']}",
+            params={"owner_id": "user-alpha"}
+        ).status_code == 403
+
+    # Owner Alpha can delete own private doc cleanly
+    assert client.delete(f"/api/v1/documents/{doc_id}", params={"owner_id": "user-alpha"}).status_code == 200

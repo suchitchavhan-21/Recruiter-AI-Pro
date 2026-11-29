@@ -92,7 +92,7 @@ export function CandidateVideoTile({
       <div className="absolute top-2.5 left-2.5 z-20 flex items-center gap-1.5 pointer-events-none">
         <span className={`w-2 h-2 rounded-full ${cameraOn ? 'bg-rose-500 animate-ping' : isListening ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
         <span className="text-[8.5px] font-mono font-bold tracking-wider text-slate-200 liquid-glass-subtle px-2 py-0.5 rounded-full border border-white/10 shadow-sm">
-          {cameraOn ? "CANDIDATE: LIVE FEED" : "CANDIDATE: DIAGNOSTIC"}
+          {cameraOn ? "SELF MIRROR (NOT RECORDED)" : "CANDIDATE AUDIO"}
         </span>
       </div>
 

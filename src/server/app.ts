@@ -1,6 +1,8 @@
 import express from "express";
 import cookieParser from "cookie-parser";
-import { applySecurityHeaders, createRateLimiter, csrfProtectionMiddleware, ensureCsrfTokenCookie } from "./middleware/security";
+import { applySecurityHeaders, createRateLimiter, csrfProtectionMiddleware, ensureCsrfTokenCookie, resolveClientIp } from "./middleware/security";
+import { requestObservabilityMiddleware } from "./middleware/observability";
+import { enforceAiQuota } from "./middleware/aiQuota";
 import { centralErrorHandler } from "./middleware/errorHandler";
 import { ENV } from "./config/env";
 import { getDatabase } from "./db/sqlite";
@@ -33,6 +35,7 @@ import {
   evaluateInterviewHandler, 
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
+  generateFollowUpHandler,
   listInterviewsHandler,
   getInterviewByIdHandler,
   deleteInterviewHandler,
@@ -44,6 +47,7 @@ import {
   evaluateInterviewSchema,
   generateDraftAnswerSchema,
   evaluateStarSchema,
+  followUpSchema,
   saveStarSchema
 } from "./controllers/interview.controller";
 import { 
@@ -71,11 +75,16 @@ import {
   revokeSessionHandler,
   updateProfileSchema
 } from "./controllers/profile.controller";
-import { requireAuth } from "./middleware/auth";
+import { requireAuth, type AuthenticatedRequest } from "./middleware/auth";
 import { validateBody } from "./middleware/validate";
 
 export function createExpressApp(): express.Application {
   const app = express();
+
+  app.set("trust proxy", ENV.TRUST_PROXY);
+
+  // Request Correlation & Observability
+  app.use(requestObservabilityMiddleware);
 
   // Basic Body Parsers & Cookie Parser
   app.use(express.json({ limit: "20mb" }));
@@ -99,7 +108,8 @@ export function createExpressApp(): express.Application {
   const aiLimiter = createRateLimiter({
     windowMs: ENV.RATE_LIMIT_WINDOW_MS,
     max: ENV.RATE_LIMIT_MAX_AI,
-    message: "AI rate limit reached. Please wait a moment before sending additional requests."
+    message: "AI rate limit reached. Please wait a moment before sending additional requests.",
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.userId || resolveClientIp(req)
   });
 
   app.use("/api", generalLimiter);
@@ -180,17 +190,18 @@ export function createExpressApp(): express.Application {
   app.get("/api/interviews/history", requireAuth, listInterviewsHandler);
   app.get("/api/interviews/:id", requireAuth, getInterviewByIdHandler);
   app.delete("/api/interviews/:id", requireAuth, deleteInterviewHandler);
-  app.post("/api/analyze-jd", requireAuth, aiLimiter, validateBody(analyzeJdSchema), analyzeJdHandler);
-  app.post("/api/evaluate-interview", requireAuth, aiLimiter, validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
-  app.post("/api/generate-draft-answer", requireAuth, aiLimiter, validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
-  app.post("/api/evaluate-star", requireAuth, aiLimiter, validateBody(evaluateStarSchema), evaluateStarHandler);
+  app.post("/api/analyze-jd", requireAuth, aiLimiter, enforceAiQuota("analyze_jd"), validateBody(analyzeJdSchema), analyzeJdHandler);
+  app.post("/api/evaluate-interview", requireAuth, aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
+  app.post("/api/generate-draft-answer", requireAuth, aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
+  app.post("/api/evaluate-star", requireAuth, aiLimiter, enforceAiQuota("evaluate_star"), validateBody(evaluateStarSchema), evaluateStarHandler);
+  app.post("/api/follow-up-question", requireAuth, aiLimiter, enforceAiQuota("follow_up_probe"), validateBody(followUpSchema), generateFollowUpHandler);
   app.get("/api/star-stories", requireAuth, listStarStoriesHandler);
   app.post("/api/star-stories", requireAuth, validateBody(saveStarSchema), saveStarStoryHandler);
   app.delete("/api/star-stories/:id", requireAuth, deleteStarStoryHandler);
 
   // Resume Bridges
-  app.post("/api/scan-resume", requireAuth, aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
-  app.post("/api/resumes", requireAuth, aiLimiter, resumeUploadMiddleware, uploadAndScanResumeHandler);
+  app.post("/api/scan-resume", requireAuth, aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
+  app.post("/api/resumes", requireAuth, aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
   app.get("/api/resumes", requireAuth, listResumesHandler);
   app.patch("/api/resumes/:id", requireAuth, validateBody(updateResumeSchema), updateResumeScoreHandler);
   app.delete("/api/resumes/:id", requireAuth, deleteResumeHandler);

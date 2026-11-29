@@ -14,28 +14,23 @@ export interface SavedResumeRecord {
 }
 
 export const PIPELINE_STAGES = [
-  { key: "upload", label: "Uploading resume..." },
-  { key: "extract", label: "Reading text..." },
-  { key: "parse", label: "Analyzing resume sections..." },
-  { key: "ats", label: "Checking resume compatibility..." },
-  { key: "grammar", label: "Checking spelling and grammar..." },
-  { key: "keyword", label: "Finding key skills..." },
-  { key: "formatting", label: "Checking layout formatting..." },
-  { key: "experience", label: "Analyzing work history..." },
-  { key: "project", label: "Evaluating key projects..." },
-  { key: "skills", label: "Grouping technical skills..." },
-  { key: "education", label: "Verifying education details..." },
-  { key: "recruiter", label: "Getting recruiter feedback..." },
-  { key: "suggestions", label: "Creating customized suggestions..." },
-  { key: "optimization", label: "Calculating match score..." },
-  { key: "comparison", label: "Comparing layout versions..." },
-  { key: "reports", label: "Preparing report..." },
-  { key: "downloadable", label: "Finishing up your review..." }
+  { key: "upload", label: "Uploading & reading document text..." },
+  { key: "audit", label: "Running deterministic + Gemini ATS audit..." },
+  { key: "save", label: "Saving report & role alignment..." }
 ];
 
 export function mapResumeRecordToScanData(record: SavedResumeRecord) {
   const analysis: Record<string, any> = record.analysis || {};
   const suggestions = record.suggestions || analysis.suggestions || [];
+  const rawGrammar = Array.isArray(analysis.grammarIssues) ? analysis.grammarIssues : [];
+  const grammarIssues = rawGrammar.map((g: any, idx: number) => ({
+    id: g.id || `g-${idx + 1}`,
+    category: g.category || "Grammar & Clarity",
+    current: g.current || g.original || "",
+    suggested: g.suggested || g.corrected || "",
+    reason: g.reason || ""
+  }));
+
   const roadmapRecommendations = suggestions.map((s: any, idx: number) => ({
     id: s.id || `r-${idx + 1}`,
     priority: (s.points ?? 0) >= 6 ? "High Priority" : (s.points ?? 0) >= 4 ? "Medium Priority" : "Low Priority",
@@ -54,6 +49,9 @@ export function mapResumeRecordToScanData(record: SavedResumeRecord) {
     atsMatch: record.matchScore ?? analysis.atsMatch ?? record.atsScore,
     parsedText: record.parsedContent || "",
     recruiterExecutiveSummary: analysis.summary || "",
+    optimizedResumeText: analysis.optimizedResumeText || "",
+    deterministicMetrics: analysis.deterministicMetrics,
+    grammarIssues,
     roadmapRecommendations,
     roleAlignment: {
       targetRoleAlignmentScore: record.matchScore ?? analysis.atsMatch ?? record.atsScore,

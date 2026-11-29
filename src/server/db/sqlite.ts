@@ -38,7 +38,7 @@ function normalizeLegacyJson(rawData: any): DatabaseState {
       email: (u.email || "").toLowerCase().trim(),
       phoneNumber: u.phoneNumber || "",
       passwordHash: u.passwordHash || "",
-      profilePhoto: u.profilePhoto || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120",
+      profilePhoto: u.profilePhoto || "/assets/avatar-candidate.svg",
       role: u.role === "admin" ? "admin" : "candidate",
       provider: u.provider || "local",
       emailVerified: u.emailVerified ?? true,
@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS users (
   reset_password_expires TEXT,
   last_login TEXT,
   account_status TEXT NOT NULL CHECK(account_status IN ('active', 'inactive', 'blocked')) DEFAULT 'active',
+  token_version INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -285,7 +286,30 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp DESC);
+
+CREATE TABLE IF NOT EXISTS ai_usage_logs (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  action TEXT NOT NULL,
+  model TEXT NOT NULL,
+  estimated_tokens INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_user_ts ON ai_usage_logs(user_id, created_at DESC);
 `;
+
+function ensureColumnExists(
+  db: DatabaseSync,
+  tableName: string,
+  columnName: string,
+  definitionSql: string
+): void {
+  const columns = db.prepare(`PRAGMA table_info(${tableName})`).all() as Array<{ name: string }>;
+  if (!columns.some((col) => col.name === columnName)) {
+    db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnName} ${definitionSql};`);
+  }
+}
 
 export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   db.exec("BEGIN IMMEDIATE");
@@ -485,6 +509,7 @@ export function getDatabase(): DatabaseSync {
   }
 
   db.exec(SCHEMA_SQL);
+  ensureColumnExists(db, "users", "token_version", "INTEGER NOT NULL DEFAULT 0");
 
   if (targetPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);

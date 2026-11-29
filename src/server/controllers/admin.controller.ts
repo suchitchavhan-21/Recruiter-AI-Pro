@@ -6,12 +6,15 @@ import {
   findUserById, 
   updateUserById, 
   deleteUserById, 
+  incrementUserTokenVersion,
+  revokeAllUserSessions,
   listAllActivities, 
   countAllActivities,
   resetDatabaseState, 
   insertAuditLog 
 } from "../db/repository";
 import { AuthenticatedRequest, verifyAdminPasscodeSafe } from "../middleware/auth";
+import { resolveClientIp } from "../middleware/security";
 import { ENV } from "../config/env";
 
 // 1. LIST ALL USERS (Paginated)
@@ -74,6 +77,10 @@ export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, re
   }
 
   const updated = await updateUserById(id, { accountStatus: targetStatus });
+  if (targetStatus !== "active") {
+    await incrementUserTokenVersion(id);
+    await revokeAllUserSessions(id);
+  }
 
   await insertAuditLog({
     adminUserId: req.user!.userId,
@@ -81,7 +88,7 @@ export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, re
     action: "USER_STATUS_CHANGE",
     targetUserId: id,
     details: `Changed account status of ${user.email} to ${targetStatus}.`,
-    ipAddress: req.ip || "127.0.0.1"
+    ipAddress: resolveClientIp(req)
   });
 
   return res.status(200).json({
@@ -117,6 +124,8 @@ export async function adminResetUserPasswordHandler(req: AuthenticatedRequest, r
 
   const passwordHash = await bcrypt.hash(newPassword, 10);
   await updateUserById(id, { passwordHash });
+  await incrementUserTokenVersion(id);
+  await revokeAllUserSessions(id);
 
   await insertAuditLog({
     adminUserId: req.user!.userId,
@@ -124,7 +133,7 @@ export async function adminResetUserPasswordHandler(req: AuthenticatedRequest, r
     action: "ADMIN_RESET_PASSWORD",
     targetUserId: id,
     details: `Admin reset password for ${user.email}.`,
-    ipAddress: req.ip || "127.0.0.1"
+    ipAddress: resolveClientIp(req)
   });
 
   return res.status(200).json({
@@ -157,7 +166,7 @@ export async function adminDeleteUserHandler(req: AuthenticatedRequest, res: Res
     action: "ADMIN_DELETE_USER",
     targetUserId: id,
     details: `Deleted user ${user.email} (${user.id}).`,
-    ipAddress: req.ip || "127.0.0.1"
+    ipAddress: resolveClientIp(req)
   });
 
   return res.status(200).json({
@@ -216,7 +225,7 @@ export async function adminResetDatabaseHandler(req: AuthenticatedRequest, res: 
     adminEmail: req.user!.email,
     action: "DATABASE_RESET",
     details: "Admin triggered confirmed database reset.",
-    ipAddress: req.ip || "127.0.0.1"
+    ipAddress: resolveClientIp(req)
   });
 
   return res.status(200).json({
@@ -244,7 +253,7 @@ export async function verifyAdminPasscodeHandler(req: AuthenticatedRequest, res:
         action: "ADMIN_ROLE_ELEVATED",
         targetUserId: req.user.userId,
         details: `User ${req.user.email} elevated to admin via passcode.`,
-        ipAddress: req.ip || "127.0.0.1"
+        ipAddress: resolveClientIp(req)
       });
     }
     return res.status(200).json({ success: true, message: "Administrative authorization confirmed." });
@@ -257,7 +266,7 @@ export async function verifyAdminPasscodeHandler(req: AuthenticatedRequest, res:
       action: "ADMIN_PASSCODE_FAILED",
       targetUserId: req.user.userId,
       details: `Failed admin passcode elevation attempt by ${req.user.email}.`,
-      ipAddress: req.ip || "127.0.0.1"
+      ipAddress: resolveClientIp(req)
     });
   }
 

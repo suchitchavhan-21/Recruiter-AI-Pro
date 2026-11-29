@@ -8,7 +8,8 @@ import {
   ResumeRecord,
   JobApplicationRecord,
   SavedSTARStoryRecord,
-  AdminAuditLog
+  AdminAuditLog,
+  AIUsageRecord
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
 
@@ -84,6 +85,7 @@ function mapUserRow(row: any): User {
     resetPasswordExpires: row.reset_password_expires ?? undefined,
     lastLogin: row.last_login ?? undefined,
     accountStatus: row.account_status,
+    tokenVersion: typeof row.token_version === "number" ? row.token_version : 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -229,7 +231,8 @@ const USER_UPDATE_MAP = {
   resetPasswordToken: { column: "reset_password_token" },
   resetPasswordExpires: { column: "reset_password_expires" },
   lastLogin: { column: "last_login" },
-  accountStatus: { column: "account_status" }
+  accountStatus: { column: "account_status" },
+  tokenVersion: { column: "token_version" }
 };
 
 export async function findUserById(id: string): Promise<User | null> {
@@ -274,8 +277,8 @@ export async function insertUser(user: User): Promise<User> {
     INSERT INTO users (
       id, full_name, email, phone_number, password_hash, profile_photo,
       role, provider, email_verified, verification_token, reset_password_token,
-      reset_password_expires, last_login, account_status, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      reset_password_expires, last_login, account_status, token_version, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     user.id,
     user.fullName,
@@ -291,10 +294,19 @@ export async function insertUser(user: User): Promise<User> {
     user.resetPasswordExpires ?? null,
     user.lastLogin ?? null,
     user.accountStatus,
+    user.tokenVersion ?? 0,
     user.createdAt,
     user.updatedAt
   );
   return user;
+}
+
+export async function incrementUserTokenVersion(id: string): Promise<number> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  db.prepare("UPDATE users SET token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ?").run(now, id);
+  const row = db.prepare("SELECT token_version FROM users WHERE id = ?").get(id) as { token_version?: number } | undefined;
+  return typeof row?.token_version === "number" ? row.token_version : 0;
 }
 
 export async function updateUserById(id: string, updates: Partial<User>): Promise<User | null> {
@@ -829,10 +841,36 @@ export async function listAuditLogs(): Promise<AdminAuditLog[]> {
   return rows.map(mapAuditLogRow);
 }
 
+export async function insertAIUsageLog(entry: Omit<AIUsageRecord, "id" | "createdAt">): Promise<AIUsageRecord> {
+  const db = getDatabase();
+  const record: AIUsageRecord = {
+    id: generateUUID(),
+    ...entry,
+    createdAt: new Date().toISOString()
+  };
+
+  db.prepare(`
+    INSERT INTO ai_usage_logs (id, user_id, action, model, estimated_tokens, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(record.id, record.userId, record.action, record.model, record.estimatedTokens, record.createdAt);
+
+  return record;
+}
+
+export async function countAIUsageLast24Hours(userId: string): Promise<number> {
+  const db = getDatabase();
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM ai_usage_logs WHERE user_id = ? AND created_at > ?")
+    .get(userId, cutoff) as { count: number };
+  return row.count;
+}
+
 // Reset database utility (Admin only)
 export async function resetDatabaseState(preserveAdminId?: string): Promise<void> {
   const db = getDatabase();
   runInTransaction(db, () => {
+    db.exec("DELETE FROM ai_usage_logs;");
     db.exec("DELETE FROM sessions;");
     db.exec("DELETE FROM activities;");
     db.exec("DELETE FROM interviews;");

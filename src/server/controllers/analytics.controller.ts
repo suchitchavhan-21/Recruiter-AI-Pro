@@ -8,6 +8,11 @@ import {
 } from "../db/repository";
 import { AuthenticatedRequest } from "../middleware/auth";
 
+function averageNumbers(values: number[]): number | null {
+  if (values.length === 0) return null;
+  return Math.round(values.reduce((acc, v) => acc + v, 0) / values.length);
+}
+
 export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
@@ -23,19 +28,18 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
     listActivitiesByUserId(userId)
   ]);
 
-  // Real Database-driven Aggregations
+  // Real Database-driven Aggregations (zero synthetic offsets or guessing)
   const totalInterviews = interviews.length;
-  const avgScore = totalInterviews > 0
-    ? Math.round(interviews.reduce((acc, i) => acc + (i.score || 0), 0) / totalInterviews)
-    : 0;
+  const avgScore = averageNumbers(interviews.map((i) => i.score || 0)) ?? 0;
 
-  const latestResume = resumes[0];
+  const latestResume = resumes[0] || null;
   const atsScore = latestResume ? latestResume.atsScore : 0;
+  const matchScore = latestResume ? (latestResume.matchScore ?? latestResume.atsScore) : 0;
   const totalApplications = applications.length;
   const totalStories = stories.length;
 
   // Timeline score history
-  const scoreHistory = interviews.slice(0, 10).reverse().map(i => ({
+  const scoreHistory = interviews.slice(0, 10).reverse().map((i) => ({
     id: i.id,
     date: new Date(i.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }),
     score: i.score,
@@ -43,27 +47,69 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
     company: i.company
   }));
 
-  // Aggregated Strengths & Weaknesses
+  // Aggregated Strengths & Weaknesses + measured question-level breakdown
   const allStrengths = new Set<string>();
   const allImprovements = new Set<string>();
+  const technicalScores: number[] = [];
+  const behavioralScores: number[] = [];
+  const architectureSessionScores: number[] = [];
+  const mentorSessionScores: number[] = [];
+  const leadershipSessionScores: number[] = [];
 
   for (const i of interviews) {
     if (Array.isArray(i.evaluation?.strengths)) {
-      i.evaluation.strengths.forEach(s => allStrengths.add(s));
+      i.evaluation.strengths.forEach((s) => allStrengths.add(s));
     }
     if (Array.isArray(i.evaluation?.improvements)) {
-      i.evaluation.improvements.forEach(imp => allImprovements.add(imp));
+      i.evaluation.improvements.forEach((imp) => allImprovements.add(imp));
+    }
+
+    if (i.persona === "architect") architectureSessionScores.push(i.score);
+    else if (i.persona === "product_leader") leadershipSessionScores.push(i.score);
+    else mentorSessionScores.push(i.score);
+
+    const breakdown = Array.isArray(i.evaluation?.questionBreakdown) ? i.evaluation.questionBreakdown : [];
+    for (let idx = 0; idx < breakdown.length; idx++) {
+      const qScore = Number(breakdown[idx]?.score);
+      if (!Number.isFinite(qScore)) continue;
+      const qType = i.answers?.[idx]?.type || i.questions?.[idx]?.type;
+      if (qType === "behavioral") behavioralScores.push(qScore);
+      else technicalScores.push(qScore);
     }
   }
 
-  // Competency breakdown
+  // Grounded competencies: return measured averages when assessed, null when zero samples exist
   const competencies = [
-    { subject: "System Design", score: Math.min(100, Math.max(50, avgScore + 4)), fullMark: 100 },
-    { subject: "Behavioral STAR", score: Math.min(100, Math.max(50, avgScore - 2)), fullMark: 100 },
-    { subject: "Communication", score: Math.min(100, Math.max(50, avgScore + 6)), fullMark: 100 },
-    { subject: "Latency & Scaling", score: Math.min(100, Math.max(50, avgScore - 5)), fullMark: 100 },
-    { subject: "Code Architecture", score: Math.min(100, Math.max(50, avgScore + 2)), fullMark: 100 },
-    { subject: "Problem Solving", score: Math.min(100, Math.max(50, avgScore + 5)), fullMark: 100 }
+    {
+      subject: "Technical Depth",
+      score: averageNumbers(technicalScores),
+      sampleCount: technicalScores.length,
+      fullMark: 100
+    },
+    {
+      subject: "Behavioral STAR",
+      score: averageNumbers(behavioralScores),
+      sampleCount: behavioralScores.length,
+      fullMark: 100
+    },
+    {
+      subject: "System Architecture",
+      score: averageNumbers(architectureSessionScores),
+      sampleCount: architectureSessionScores.length,
+      fullMark: 100
+    },
+    {
+      subject: "Mentor & Coaching",
+      score: averageNumbers(mentorSessionScores),
+      sampleCount: mentorSessionScores.length,
+      fullMark: 100
+    },
+    {
+      subject: "Product & Leadership",
+      score: averageNumbers(leadershipSessionScores),
+      sampleCount: leadershipSessionScores.length,
+      fullMark: 100
+    }
   ];
 
   return res.status(200).json({
@@ -72,6 +118,10 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
       totalInterviews,
       avgScore,
       atsScore,
+      matchScore,
+      resumeCount: resumes.length,
+      latestResumeName: latestResume?.resumeName || null,
+      latestResumeTargetRole: latestResume?.targetRole || null,
       totalApplications,
       totalStories,
       recentActivityCount: activities.length
@@ -83,3 +133,4 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
     recentInterviews: interviews.slice(0, 5)
   });
 }
+

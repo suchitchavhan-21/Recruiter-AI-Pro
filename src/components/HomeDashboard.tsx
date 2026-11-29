@@ -34,6 +34,14 @@ export default function HomeDashboard({
   onNavigateToCalibrate
 }: HomeDashboardProps) {
 
+  const validScores = sessionsHistory
+    .map((s) => Number(s.score))
+    .filter((s) => Number.isFinite(s) && s >= 0);
+  const averageScore =
+    validScores.length > 0
+      ? Math.round(validScores.reduce((sum, val) => sum + val, 0) / validScores.length)
+      : null;
+
   const targetCompanies = [
     { name: "Google", logo: "G" },
     { name: "Amazon", logo: "A" },
@@ -169,7 +177,9 @@ export default function HomeDashboard({
           </div>
           <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
             <span>Latest Avg. Score</span>
-            <span className="text-sky-400 font-semibold">84% Match</span>
+            <span className="text-sky-400 font-semibold">
+              {averageScore !== null ? `${averageScore}% Avg (${validScores.length} runs)` : "No sessions yet"}
+            </span>
           </div>
         </div>
 

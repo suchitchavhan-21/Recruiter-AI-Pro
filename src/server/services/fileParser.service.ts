@@ -26,13 +26,9 @@ async function parsePdfBuffer(buffer: Buffer): Promise<string> {
     console.error("[FILE PARSE] PDF parsing error:", err);
   }
 
-  // Fallback extraction only for uncompressed plain ASCII runs if binary PDF fails
-  const rawStr = buffer.toString("latin1");
-  const cleanMatches = rawStr.match(/[A-Za-z0-9\s.,;:'"()\-–—/@]{6,}/g);
-  if (cleanMatches && cleanMatches.length > 0) {
-    return cleanMatches.join(" ").substring(0, 15000);
-  }
-  throw new Error("Unable to extract readable text from PDF document.");
+  throw new Error(
+    "Unable to extract selectable text from PDF document. Ensure it is not a scanned image-only or corrupted binary PDF."
+  );
 }
 
 async function parseDocxBuffer(buffer: Buffer): Promise<string> {
@@ -73,10 +69,16 @@ export async function extractDocumentText(
     extractedText = buffer.toString("utf-8");
   }
 
-  // Clean and sanitize extracted text
+  // Clean and normalize while preserving line and section boundaries for ATS parsing
   const sanitized = extractedText
-    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "") // Remove control characters
-    .replace(/\s+/g, " ")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n")
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .split("\n")
+    .map((line) => line.trim())
+    .join("\n")
     .trim();
 
   const words = sanitized.length > 0 ? sanitized.split(/\s+/).length : 0;

@@ -162,6 +162,15 @@ export default function ScannerComparisonAndExportTabs({
                     )}
                   </div>
                 </div>
+
+                {realScanData?.optimizedResumeText && (
+                  <div className="space-y-1 pt-2 border-t border-white/10">
+                    <span className="font-bold text-white block text-[9.5px]">FULL AI-REWRITTEN TEXT PREVIEW</span>
+                    <pre className="whitespace-pre-wrap text-[10px] text-slate-200 bg-black/30 p-3 rounded-xl border border-white/10">
+                      {realScanData.optimizedResumeText}
+                    </pre>
+                  </div>
+                )}
               </div>
             </div>
           </div>

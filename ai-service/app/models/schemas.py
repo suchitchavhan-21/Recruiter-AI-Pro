@@ -17,6 +17,8 @@ class DocumentMetadata(BaseModel):
     technology: Optional[str] = None
     source_type: Optional[str] = "interview_guide"
     difficulty: Optional[str] = "all"
+    owner_id: Optional[str] = None
+    scope: Optional[str] = "global"
     tags: Optional[List[str]] = []
 
 class DocumentIngestRequest(BaseModel):
@@ -56,6 +58,7 @@ class SearchQueryRequest(BaseModel):
     top_k: Optional[int] = 4
     role_filter: Optional[str] = None
     tech_filter: Optional[str] = None
+    owner_id: Optional[str] = None
     similarity_threshold: Optional[float] = None
 
 class SearchResultItem(BaseModel):
@@ -79,6 +82,7 @@ class RAGInterviewRequest(BaseModel):
     company_name: Optional[str] = "Technology Firm"
     persona: Optional[str] = "mentor"
     interviewer_count: Optional[int] = 1
+    owner_id: Optional[str] = None
     top_k: Optional[int] = 4
     include_retrieved_context: Optional[bool] = True
 

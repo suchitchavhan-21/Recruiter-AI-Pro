@@ -13,6 +13,8 @@ process.env.JWT_SECRET = "test-jwt-secret-key-at-least-32-chars-long";
 process.env.JWT_REFRESH_SECRET = "test-refresh-secret-key-at-least-32-chars";
 process.env.ADMIN_PASSCODE = "TestAdminPasscode2026!";
 process.env.GEMINI_API_KEY = "";
+process.env.AI_DAILY_USER_LIMIT = "4";
+process.env.RATE_LIMIT_MAX_AUTH = "200";
 
 import type * as sqliteMod from "../db/sqlite";
 import type * as repoMod from "../db/repository";
@@ -33,6 +35,7 @@ let listResumesByUserId: typeof repoMod.listResumesByUserId;
 let updateResumeForUser: typeof repoMod.updateResumeForUser;
 let insertInterview: typeof repoMod.insertInterview;
 let listAuditLogs: typeof repoMod.listAuditLogs;
+let insertAIUsageLog: typeof repoMod.insertAIUsageLog;
 let generateUUID: typeof repoMod.generateUUID;
 let hashToken: typeof repoMod.hashToken;
 
@@ -120,6 +123,7 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     updateResumeForUser = repo.updateResumeForUser;
     insertInterview = repo.insertInterview;
     listAuditLogs = repo.listAuditLogs;
+    insertAIUsageLog = repo.insertAIUsageLog;
     generateUUID = repo.generateUUID;
     hashToken = repo.hashToken;
 
@@ -994,5 +998,190 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.equal(validRes.status, 503);
     const body = (await validRes.json()) as any;
     assert.equal(body.error.code, "AI_SERVICE_UNAVAILABLE");
+  });
+
+  it("revokes active JWT immediately on logout (sid check) and password change/reset (tokenVersion bump)", async () => {
+    const account = await registerAndVerifyUser("revoke-chain@example.com", "+1 555-810-0001", "InitialPass123!");
+
+    // Logout immediately invalidates access token tied to that session sid
+    const logoutRes = await fetch(`${baseUrl}/api/logout`, {
+      method: "POST",
+      headers: {
+        Cookie: cookieHeader(account.cookies),
+        "X-CSRF-Token": account.csrfToken
+      }
+    });
+    assert.equal(logoutRes.status, 200);
+
+    const postLogoutProfile = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${account.accessToken}` }
+    });
+    assert.equal(postLogoutProfile.status, 401);
+    const postLogoutBody = (await postLogoutProfile.json()) as any;
+    assert.equal(postLogoutBody.error.code, "SESSION_REVOKED");
+
+    // Re-login to get fresh session token, then capture secondary session token before password update
+    const loginA = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "revoke-chain@example.com", password: "InitialPass123!" })
+    });
+    const loginABody = (await loginA.json()) as any;
+    const loginACookies = extractCookies(loginA);
+
+    const loginB = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "revoke-chain@example.com", password: "InitialPass123!" })
+    });
+    const loginBBody = (await loginB.json()) as any;
+
+    // Profile rejects short (<8) password first
+    const weakUpdate = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${loginABody.accessToken}`,
+        "X-CSRF-Token": loginACookies.csrf_token || loginABody.csrfToken
+      },
+      body: JSON.stringify({ currentPassword: "InitialPass123!", newPassword: "short" })
+    });
+    assert.equal(weakUpdate.status, 400);
+
+    // Valid password update increments tokenVersion and invalidates session B immediately
+    const strongUpdate = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${loginABody.accessToken}`,
+        "X-CSRF-Token": loginACookies.csrf_token || loginABody.csrfToken
+      },
+      body: JSON.stringify({ currentPassword: "InitialPass123!", newPassword: "RotatedPass999!" })
+    });
+    assert.equal(strongUpdate.status, 200);
+
+    const staleSessionBRes = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${loginBBody.accessToken}` }
+    });
+    assert.equal(staleSessionBRes.status, 401);
+    const staleBody = (await staleSessionBRes.json()) as any;
+    assert.equal(staleBody.error.code, "TOKEN_REVOKED");
+  });
+
+  it("prevents Host header link poisoning and oversized profile photos", async () => {
+    const parsedBase = new URL(baseUrl);
+    const evilRegPayload = JSON.stringify({
+      fullName: "Host Guard",
+      email: "host-guard@example.com",
+      phoneNumber: "+1 555-820-0001",
+      password: "StrongPass123!",
+      confirmPassword: "StrongPass123!",
+      agreeTerms: true
+    });
+
+    const evilRegBody = await new Promise<any>((resolve, reject) => {
+      const req = http.request(
+        {
+          hostname: parsedBase.hostname,
+          port: Number(parsedBase.port),
+          path: "/api/register",
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": Buffer.byteLength(evilRegPayload),
+            Host: "evil-phishing.example.org",
+            "X-Forwarded-Host": "evil-phishing.example.org"
+          }
+        },
+        (res) => {
+          let raw = "";
+          res.on("data", (chunk) => {
+            raw += chunk;
+          });
+          res.on("end", () => {
+            assert.equal(res.statusCode, 201);
+            resolve(JSON.parse(raw));
+          });
+        }
+      );
+      req.on("error", reject);
+      req.write(evilRegPayload);
+      req.end();
+    });
+
+    assert.ok(evilRegBody.verificationLink.startsWith("http://localhost:3000/"));
+    assert.equal(evilRegBody.verificationLink.includes("evil-phishing.example.org"), false);
+
+    // Oversized profile photo rejected cleanly
+    const account = await registerAndVerifyUser("photo-guard@example.com", "+1 555-820-0002");
+    const hugePhoto = "data:image/png;base64," + "A".repeat(700_000);
+    const photoRes = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${account.accessToken}`,
+        "X-CSRF-Token": account.csrfToken
+      },
+      body: JSON.stringify({ profilePhoto: hugePhoto })
+    });
+    assert.equal(photoRes.status, 400);
+  });
+
+  it("enforces per-user AI daily quota, returns real null-aware analytics, and guards follow-up endpoint", async () => {
+    const user = await registerAndVerifyUser("quota-analytics@example.com", "+1 555-830-0001");
+
+    // Empty analytics returns 0 totals and null unassessed competencies rather than fabricated offsets
+    const emptyAnalytics = await fetch(`${baseUrl}/api/analytics`, {
+      headers: { Authorization: `Bearer ${user.accessToken}` }
+    });
+    assert.equal(emptyAnalytics.status, 200);
+    const analyticsJson = (await emptyAnalytics.json()) as any;
+    assert.equal(analyticsJson.stats.totalInterviews, 0);
+    assert.equal(analyticsJson.stats.avgScore, 0);
+    for (const comp of analyticsJson.competencies) {
+      assert.equal(comp.score, null);
+      assert.equal(comp.sampleCount, 0);
+    }
+
+    // Follow-up endpoint returns 503 when Gemini is unconfigured
+    const followUpRes = await fetch(`${baseUrl}/api/follow-up-question`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.accessToken}`
+      },
+      body: JSON.stringify({
+        questionText: "Explain database connection pooling.",
+        answerText: "We configure PgBouncer in transaction mode with bounded pool sizes.",
+        role: "Backend Engineer"
+      })
+    });
+    assert.equal(followUpRes.status, 503);
+
+    // Seed AI usage logs up to AI_DAILY_USER_LIMIT (=4) to verify 429 quota block
+    for (let i = 0; i < 4; i++) {
+      await insertAIUsageLog({
+        userId: user.user.id,
+        action: "analyze_jd",
+        model: "gemini-3.8-flash",
+        estimatedTokens: 300
+      });
+    }
+
+    const throttledRes = await fetch(`${baseUrl}/api/follow-up-question`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${user.accessToken}`
+      },
+      body: JSON.stringify({
+        questionText: "Explain database connection pooling.",
+        answerText: "We configure PgBouncer in transaction mode with bounded pool sizes.",
+        role: "Backend Engineer"
+      })
+    });
+    assert.equal(throttledRes.status, 429);
+    const throttledBody = (await throttledRes.json()) as any;
+    assert.equal(throttledBody.error.code, "AI_DAILY_QUOTA_EXCEEDED");
   });
 });

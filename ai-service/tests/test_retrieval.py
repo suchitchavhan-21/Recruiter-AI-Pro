@@ -80,3 +80,37 @@ def test_pipeline_generate_rag_interview_requires_ai_or_succeeds_with_model(pipe
     assert res.difficulty == "Senior"
     assert len(res.questions) == 5
     assert res.retrieval_metadata["rag_grounded"] is True
+
+
+def test_hybrid_search_boosts_exact_technical_identifiers(pipeline):
+    pipeline.ingest_text(
+        title="WAL-G Point-In-Time Recovery Guide",
+        content="Use WAL-G continuous archiving to S3 with pgBackRest verification for sub-5-minute PostgreSQL RTO.",
+        metadata={"role": "Backend Engineer", "technology": "PostgreSQL, WAL-G", "scope": "private", "owner_id": "u1"}
+    )
+    res = pipeline.search(query="WAL-G PostgreSQL RTO", top_k=2, owner_id="u1")
+    assert res.results_count >= 1
+    assert any(
+        "WAL-G" in r.text or "WAL-G" in str(r.metadata.get("title") or "") or "WAL-G" in str(r.metadata.get("technology") or "")
+        for r in res.results
+    )
+
+
+def test_embedding_service_fails_closed_when_gemini_configured():
+    from app.embeddings.generator import EmbeddingGenerator, EmbeddingServiceError
+
+    embedder = EmbeddingGenerator(api_key=None)
+    embedder._is_gemini_active = True
+
+    class BrokenModels:
+        @staticmethod
+        def embed_content(**kwargs):
+            raise RuntimeError("Upstream embedding endpoint down")
+
+    class BrokenClient:
+        models = BrokenModels()
+
+    embedder._client = BrokenClient()
+
+    with pytest.raises(EmbeddingServiceError):
+        embedder.embed_text("Distributed consensus Raft log compaction")

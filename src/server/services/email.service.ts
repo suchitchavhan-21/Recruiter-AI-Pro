@@ -1,9 +1,9 @@
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { ENV } from "../config/env";
 
-let transporter: nodemailer.Transporter | null = null;
+let transporter: Transporter | null = null;
 
-function getEmailTransporter(): nodemailer.Transporter {
+function getEmailTransporter(): Transporter {
   if (!transporter) {
     if (ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS) {
       transporter = nodemailer.createTransport({

@@ -1,7 +1,6 @@
 import express from "express";
 import path from "path";
 import fs from "fs";
-import { createServer as createViteServer } from "vite";
 import { createExpressApp } from "./src/server/app";
 import { ENV } from "./src/server/config/env";
 import { runDatabaseSeed } from "./src/server/db/seed";
@@ -32,6 +31,7 @@ async function startServer() {
 
   if (ENV.NODE_ENV !== "production") {
     console.log("🚀 Starting server in DEVELOPMENT mode with Vite Middleware on port", PORT);
+    const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",

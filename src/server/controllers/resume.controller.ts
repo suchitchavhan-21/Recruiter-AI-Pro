@@ -3,6 +3,8 @@ import multer from "multer";
 import { z } from "zod";
 import { extractDocumentText } from "../services/fileParser.service";
 import { scanResumeContent } from "../services/gemini.service";
+import { extractDeterministicATSMetrics } from "../services/atsParser.service";
+import { recordAIServiceUsage } from "../middleware/aiQuota";
 import {
   insertResume,
   listResumesByUserId,
@@ -131,10 +133,18 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   }
 
   try {
+    const deterministic = extractDeterministicATSMetrics(resumeText, targetRole);
     const analysis = await scanResumeContent({
       resumeText,
-      targetRole
+      targetRole,
+      deterministicSummary: deterministic
     });
+    await recordAIServiceUsage(req.user.userId, "resume_scan", "gemini-3.8-flash", Math.round(resumeText.length / 4));
+
+    const enrichedAnalysis = {
+      ...analysis,
+      deterministicMetrics: deterministic
+    };
 
     const resumeRecord: ResumeRecord = {
       id: generateUUID(),
@@ -145,8 +155,8 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       atsScore: analysis.atsScore,
       matchScore: analysis.atsMatch,
       targetRole,
-      parsedContent: resumeText.substring(0, 10000),
-      analysis,
+      parsedContent: resumeText.substring(0, 12000),
+      analysis: enrichedAnalysis,
       suggestions: analysis.suggestions,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
@@ -180,16 +190,19 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       atsMatch: analysis.atsMatch,
       parsedText: resumeText,
       recruiterExecutiveSummary: analysis.summary,
+      grammarIssues: analysis.grammarIssues || [],
+      optimizedResumeText: analysis.optimizedResumeText || "",
+      deterministicMetrics: deterministic,
       roadmapRecommendations,
       roleAlignment: {
         targetRoleAlignmentScore: analysis.atsMatch,
         detectedCurrentRole: analysis.targetRole || targetRole,
         targetRoleAlignmentFeedback: analysis.summary,
-        presentTechSkills: analysis.sections?.skills?.found || [],
-        missingTechSkills: analysis.sections?.skills?.missing || []
+        presentTechSkills: analysis.sections?.skills?.found || deterministic.matchedRoleKeywords,
+        missingTechSkills: analysis.sections?.skills?.missing || deterministic.missingRoleKeywords
       },
       resume: resumeRecord,
-      analysis
+      analysis: enrichedAnalysis
     });
   } catch (err: any) {
     console.error("[RESUME SCAN ERROR]:", err);

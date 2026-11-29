@@ -17,14 +17,27 @@ export class PythonServiceHttpError extends Error {
   }
 }
 
+function buildPythonServiceHeaders(extraHeaders?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extraHeaders || {}) };
+  if (ENV.AI_SERVICE_SECRET && ENV.AI_SERVICE_SECRET.trim().length > 0) {
+    headers["X-Internal-Service-Key"] = ENV.AI_SERVICE_SECRET.trim();
+  }
+  return headers;
+}
+
 async function fetchPythonJson(
   url: string,
   init: RequestInit | undefined,
   actionName: string,
   timeoutMs: number
 ): Promise<any> {
+  const mergedHeaders = {
+    ...buildPythonServiceHeaders(),
+    ...((init?.headers as Record<string, string>) || {})
+  };
   const res = await fetch(url, {
     ...init,
+    headers: mergedHeaders,
     signal: AbortSignal.timeout(timeoutMs)
   });
 
@@ -63,8 +76,9 @@ export function startPythonAIService(): void {
         ...process.env,
         PYTHONPATH: aiServiceDir,
         GEMINI_API_KEY: ENV.GEMINI_API_KEY || "",
-        GEMINI_MODEL: "gemini-4-hydrogen",
-        EMBEDDING_MODEL: "gemini-embedding-001"
+        GEMINI_MODEL: "gemini-3.8-flash",
+        EMBEDDING_MODEL: "gemini-embedding-001",
+        AI_SERVICE_SECRET: ENV.AI_SERVICE_SECRET || ""
       },
       stdio: ["ignore", "pipe", "pipe"]
     });
@@ -141,17 +155,19 @@ export async function callPythonRAGGenerateInterview(params: {
   companyName?: string;
   persona?: string;
   interviewerCount?: number;
+  ownerId?: string;
 }): Promise<any | null> {
   try {
     const res = await fetch(`${AI_SERVICE_URL}/api/v1/rag/generate-interview`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: buildPythonServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         job_description: params.jd,
         role: params.role || "Software Engineer",
         company_name: params.companyName || "Technology Firm",
         persona: params.persona || "mentor",
         interviewer_count: params.interviewerCount || 1,
+        owner_id: params.ownerId,
         include_retrieved_context: true
       }),
       signal: AbortSignal.timeout(20000)
@@ -170,13 +186,13 @@ export async function callPythonRAGGenerateInterview(params: {
 /**
  * Searches the RAG Vector Knowledge Base.
  */
-export async function callPythonRAGSearch(query: string, topK: number = 4): Promise<any> {
+export async function callPythonRAGSearch(query: string, topK: number = 4, ownerId?: string): Promise<any> {
   return fetchPythonJson(
     `${AI_SERVICE_URL}/api/v1/rag/search`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ query, top_k: topK })
+      body: JSON.stringify({ query, top_k: topK, owner_id: ownerId })
     },
     "RAG search",
     8000
@@ -186,13 +202,25 @@ export async function callPythonRAGSearch(query: string, topK: number = 4): Prom
 /**
  * Ingests a text document into the RAG knowledge base.
  */
-export async function callPythonRAGIngest(title: string, content: string, metadata: any = {}): Promise<any> {
+export async function callPythonRAGIngest(
+  title: string,
+  content: string,
+  metadata: any = {},
+  ownerId?: string
+): Promise<any> {
   return fetchPythonJson(
     `${AI_SERVICE_URL}/api/v1/documents/ingest`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, content, metadata })
+      body: JSON.stringify({
+        title,
+        content,
+        metadata: {
+          ...metadata,
+          ...(ownerId ? { owner_id: ownerId, scope: "private" } : {})
+        }
+      })
     },
     "RAG ingestion",
     10000
@@ -200,18 +228,35 @@ export async function callPythonRAGIngest(title: string, content: string, metada
 }
 
 /**
- * Lists all indexed documents in the RAG knowledge base.
+ * Uploads and ingests a document file into the RAG knowledge base.
  */
-export async function callPythonRAGListDocuments(): Promise<any> {
-  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/documents`, undefined, "RAG list documents", 5000);
+export async function callPythonRAGUploadFile(formData: FormData): Promise<any> {
+  return fetchPythonJson(
+    `${AI_SERVICE_URL}/api/v1/documents/upload`,
+    {
+      method: "POST",
+      body: formData
+    },
+    "File upload",
+    15000
+  );
+}
+
+/**
+ * Lists all indexed documents visible to the caller in the RAG knowledge base.
+ */
+export async function callPythonRAGListDocuments(ownerId?: string): Promise<any> {
+  const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
+  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/documents${qs}`, undefined, "RAG list documents", 5000);
 }
 
 /**
  * Deletes a document from the RAG knowledge base.
  */
-export async function callPythonRAGDeleteDocument(documentId: string): Promise<any> {
+export async function callPythonRAGDeleteDocument(documentId: string, ownerId?: string): Promise<any> {
+  const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
   return fetchPythonJson(
-    `${AI_SERVICE_URL}/api/v1/documents/${encodeURIComponent(documentId)}`,
+    `${AI_SERVICE_URL}/api/v1/documents/${encodeURIComponent(documentId)}${qs}`,
     { method: "DELETE" },
     "RAG delete document",
     5000

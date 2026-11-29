@@ -1,13 +1,13 @@
 import os
 import io
-import time
+import hmac
 from contextlib import asynccontextmanager
-from typing import List, Optional
-from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, status
+from typing import Optional
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Header, Query, status
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
 from app.config import settings
+from app.embeddings.generator import EmbeddingServiceError
 from app.rag.pipeline import RAGPipeline, RAGServiceUnavailableError
 from app.models.schemas import (
     HealthResponse,
@@ -18,6 +18,25 @@ from app.models.schemas import (
     RAGInterviewRequest,
     RAGInterviewResponse
 )
+
+
+def verify_internal_service_key(
+    x_internal_service_key: Optional[str] = Header(default=None, alias="X-Internal-Service-Key")
+) -> None:
+    """
+    Requires shared X-Internal-Service-Key authentication whenever AI_SERVICE_SECRET is configured
+    or running in production. Keeps local dev/unit-test environments working smoothly when unset.
+    """
+    expected = (settings.AI_SERVICE_SECRET or "").strip()
+    if settings.NODE_ENV == "production" and not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="AI_SERVICE_SECRET must be configured in production for internal service auth."
+        )
+    if expected:
+        provided = (x_internal_service_key or "").strip()
+        if not provided or not hmac.compare_digest(provided, expected):
+            raise HTTPException(status_code=401, detail="Invalid or missing internal service credentials.")
 
 # Lazy singleton RAG pipeline
 _pipeline_instance: Optional[RAGPipeline] = None
@@ -74,7 +93,7 @@ def get_health(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
         embedding_model=settings.EMBEDDING_MODEL
     )
 
-@app.get("/api/v1/rag/stats", tags=["RAG"])
+@app.get("/api/v1/rag/stats", tags=["RAG"], dependencies=[Depends(verify_internal_service_key)])
 def get_rag_stats(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """Returns vector database status, chunk counts, and model configurations."""
     return {
@@ -86,6 +105,7 @@ def get_rag_stats(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
             "top_k": settings.TOP_K,
             "similarity_threshold": settings.SIMILARITY_THRESHOLD,
             "embedding_model": settings.EMBEDDING_MODEL,
+            "vector_space_mode": pipeline.embedder.vector_space_mode,
             "gemini_model": settings.GEMINI_MODEL
         }
     }
@@ -94,7 +114,7 @@ def get_rag_stats(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
 # 2. DOCUMENT INGESTION & MANAGEMENT
 # ----------------------------------------------------
 
-@app.post("/api/v1/documents/ingest", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"])
+@app.post("/api/v1/documents/ingest", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
 def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
     Ingests text content into the RAG pipeline.
@@ -102,6 +122,8 @@ def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(
     """
     try:
         metadata_dict = req.metadata.model_dump() if req.metadata else {}
+        if metadata_dict.get("owner_id"):
+            metadata_dict["scope"] = "private"
         res = pipeline.ingest_text(
             title=req.title,
             content=req.content,
@@ -112,16 +134,21 @@ def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(
         if not res.success:
             raise HTTPException(status_code=400, detail=res.message)
         return res
+    except EmbeddingServiceError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
 
-@app.post("/api/v1/documents/upload", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"])
+@app.post("/api/v1/documents/upload", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
 async def upload_document_file(
     file: UploadFile = File(...),
     title: Optional[str] = Form(None),
     role: Optional[str] = Form("General"),
     technology: Optional[str] = Form("General"),
     source_type: Optional[str] = Form("upload"),
+    owner_id: Optional[str] = Form(None),
     pipeline: RAGPipeline = Depends(get_rag_pipeline)
 ):
     """
@@ -179,28 +206,43 @@ async def upload_document_file(
         "role": role,
         "technology": technology,
         "source_type": source_type,
-        "file_size": len(file_bytes)
+        "file_size": len(file_bytes),
+        "scope": "private" if owner_id else "global",
+        "owner_id": owner_id
     }
 
-    res = pipeline.ingest_text(
-        title=doc_title,
-        content=content,
-        metadata=metadata
-    )
-    return res
+    try:
+        res = pipeline.ingest_text(
+            title=doc_title,
+            content=content,
+            metadata=metadata
+        )
+        return res
+    except EmbeddingServiceError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
-@app.get("/api/v1/documents", tags=["Documents"])
-def list_documents(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
-    """Lists all knowledge base documents currently indexed in the vector database."""
+@app.get("/api/v1/documents", tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
+def list_documents(
+    owner_id: Optional[str] = Query(default=None),
+    pipeline: RAGPipeline = Depends(get_rag_pipeline)
+):
+    """Lists knowledge base documents visible to the caller."""
     return {
         "success": True,
-        "documents": pipeline.vector_store.list_documents()
+        "documents": pipeline.vector_store.list_documents(owner_id=owner_id)
     }
 
-@app.delete("/api/v1/documents/{document_id}", tags=["Documents"])
-def delete_document(document_id: str, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
-    """Deletes a document and all its chunks from the vector database and rebuilds the FAISS index."""
-    deleted = pipeline.vector_store.delete_document(document_id)
+@app.delete("/api/v1/documents/{document_id}", tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
+def delete_document(
+    document_id: str,
+    owner_id: Optional[str] = Query(default=None),
+    pipeline: RAGPipeline = Depends(get_rag_pipeline)
+):
+    """Deletes an owned document and its chunks from the vector database."""
+    try:
+        deleted = pipeline.vector_store.delete_document(document_id, owner_id=owner_id)
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found.")
     return {
@@ -212,10 +254,10 @@ def delete_document(document_id: str, pipeline: RAGPipeline = Depends(get_rag_pi
 # 3. RETRIEVAL & SEARCH ENDPOINT
 # ----------------------------------------------------
 
-@app.post("/api/v1/rag/search", response_model=SearchResponse, tags=["RAG"])
+@app.post("/api/v1/rag/search", response_model=SearchResponse, tags=["RAG"], dependencies=[Depends(verify_internal_service_key)])
 def search_knowledge_base(req: SearchQueryRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
-    Performs top-K semantic search over indexed knowledge chunks using cosine similarity.
+    Performs top-K hybrid vector + lexical search over indexed knowledge chunks.
     """
     try:
         return pipeline.search(
@@ -223,8 +265,11 @@ def search_knowledge_base(req: SearchQueryRequest, pipeline: RAGPipeline = Depen
             top_k=req.top_k or settings.TOP_K,
             role_filter=req.role_filter,
             tech_filter=req.tech_filter,
-            similarity_threshold=req.similarity_threshold
+            similarity_threshold=req.similarity_threshold,
+            owner_id=req.owner_id
         )
+    except RAGServiceUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Vector search failed: {str(e)}")
 
@@ -232,7 +277,7 @@ def search_knowledge_base(req: SearchQueryRequest, pipeline: RAGPipeline = Depen
 # 4. RAG-GROUNDED INTERVIEW GENERATION
 # ----------------------------------------------------
 
-@app.post("/api/v1/rag/generate-interview", response_model=RAGInterviewResponse, tags=["RAG"])
+@app.post("/api/v1/rag/generate-interview", response_model=RAGInterviewResponse, tags=["RAG"], dependencies=[Depends(verify_internal_service_key)])
 def generate_rag_interview(req: RAGInterviewRequest, pipeline: RAGPipeline = Depends(get_rag_pipeline)):
     """
     Main RAG recruitment endpoint:

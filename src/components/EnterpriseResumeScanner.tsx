@@ -145,9 +145,20 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
         }
 
         const data = await res.json();
-        setRealScanData(data);
-        realScanDataRef.current = data;
+        const normalizedGrammar = (Array.isArray(data.grammarIssues) ? data.grammarIssues : []).map(
+          (g: any, idx: number) => ({
+            id: g.id || `g-${idx + 1}`,
+            category: g.category || "Grammar & Clarity",
+            current: g.current || g.original || "",
+            suggested: g.suggested || g.corrected || "",
+            reason: g.reason || ""
+          })
+        );
+        const normalizedData = { ...data, grammarIssues: normalizedGrammar };
+        setRealScanData(normalizedData);
+        realScanDataRef.current = normalizedData;
         setScannedResumeId(data.resume?.id || data.resumeId || null);
+        setCurrentStageIndex(2);
         isApiLoadingRef.current = false;
       } catch (err: any) {
         apiErrorRef.current = err?.message || "Failed to parse file.";
@@ -170,40 +181,34 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
     setAppliedRoadmap([]);
     setIsOptimized(false);
 
-    let currentIdx = 0;
-    const interval = setInterval(() => {
-      if (currentIdx < PIPELINE_STAGES.length - 2) {
-        currentIdx++;
-        setCurrentStageIndex(currentIdx);
-      } else {
-        clearInterval(interval);
-        setCurrentStageIndex(PIPELINE_STAGES.length - 1);
+    const advanceToAudit = setTimeout(() => {
+      setCurrentStageIndex((prev) => (prev < 1 ? 1 : prev));
+    }, 250);
 
-        const checkCompletion = setInterval(() => {
-          if (!isApiLoadingRef.current) {
-            clearInterval(checkCompletion);
+    const checkCompletion = setInterval(() => {
+      if (!isApiLoadingRef.current) {
+        clearTimeout(advanceToAudit);
+        clearInterval(checkCompletion);
 
-            if (apiErrorRef.current) {
-              setIsScanning(false);
-              triggerToast(`API resume scan failed: ${apiErrorRef.current}`, "error");
-              return;
-            }
+        if (apiErrorRef.current) {
+          setIsScanning(false);
+          triggerToast(`API resume scan failed: ${apiErrorRef.current}`, "error");
+          return;
+        }
 
-            const finalData = realScanDataRef.current;
-            const finalScore = finalData ? (finalData.atsScore ?? finalData.analysis?.atsScore ?? 0) : 0;
+        const finalData = realScanDataRef.current;
+        const finalScore = finalData ? (finalData.atsScore ?? finalData.analysis?.atsScore ?? 0) : 0;
 
-            setIsScanning(false);
-            setHasScanned(true);
-            triggerToast(`AI Scan Completed! Measured ATS Score: ${finalScore}%`, "success");
-            onActivityLog?.(`Scanned resume: ${name} targeting ${targetRole}. Detected Initial ATS score: ${finalScore}%.`);
+        setIsScanning(false);
+        setHasScanned(true);
+        triggerToast(`AI Scan Completed! Measured ATS Score: ${finalScore}%`, "success");
+        onActivityLog?.(`Scanned resume: ${name} targeting ${targetRole}. Detected Initial ATS score: ${finalScore}%.`);
 
-            if (finalData?.resume) {
-              setSavedResumes((prev) => [finalData.resume, ...prev.filter((r) => r.id !== finalData.resume.id)]);
-            }
-          }
-        }, 100);
+        if (finalData?.resume) {
+          setSavedResumes((prev) => [finalData.resume, ...prev.filter((r) => r.id !== finalData.resume.id)]);
+        }
       }
-    }, 180);
+    }, 80);
   };
 
   const handleLoadSavedResume = (record: SavedResumeRecord) => {
@@ -282,7 +287,7 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
 
   const handleOptimizeAll = () => {
     setIsScanning(true);
-    setCurrentStageIndex(11);
+    setCurrentStageIndex(2);
 
     setTimeout(() => {
       setAppliedGrammar(grammarIssues.map((g: any) => g.id));
@@ -359,6 +364,27 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
           2
         );
         triggerBlobDownload("ats_audit_report.json", jsonContent, "application/json;charset=utf-8");
+      } else if (title === "Optimized Resume Text" && realScanData?.optimizedResumeText) {
+        const optimizedLines = [
+          realScanData.optimizedResumeText,
+          "",
+          "----------------------------------------",
+          `Target Role: ${targetRole} | Estimated ATS Score: ${calculatedScore}%`,
+          ...(grammarIssues.length > 0
+            ? [
+                "",
+                "GRAMMAR & IMPACT FIXES:",
+                ...grammarIssues.map(
+                  (g: any, i: number) => `${i + 1}. ${g.original} -> ${g.fixed} (${g.reason})`
+                )
+              ]
+            : [])
+        ];
+        triggerBlobDownload(
+          "optimized_resume_text.txt",
+          optimizedLines.join("\n"),
+          "text/plain;charset=utf-8"
+        );
       } else {
         const lines = [
           `RECRUITER AI PRO — ${title.toUpperCase()}`,
@@ -508,8 +534,13 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
                 </h3>
                 <p className="text-[10.5px] text-slate-400 font-mono">Accepts standard PDF, DOCX, or text file formatting (Max 10MB)</p>
               </div>
-              <div className="pt-4 border-t border-white/10 max-w-md mx-auto text-[10px] text-slate-400 leading-normal">
-                <strong>Enterprise Warning:</strong> Modern ATS parsers utilize linear string serialization. Avoid nesting layouts inside complex graphic tables and canvas overlays.
+              <div className="pt-4 border-t border-white/10 max-w-md mx-auto text-[10px] text-slate-400 leading-normal space-y-1">
+                <p>
+                  <strong>Parser Tips:</strong> Single-column linear PDF/DOCX files preserve text order cleanly.
+                </p>
+                <p className="text-amber-300/90">
+                  <strong>Privacy Notice:</strong> Extracted resume text is sent to Google Gemini API for ATS analysis. Remove sensitive SSNs or confidential employer data before uploading.
+                </p>
               </div>
             </label>
           </div>
@@ -563,7 +594,7 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
               <h3 className="text-white text-sm font-bold tracking-tight">Recruiter AI Pro Processing Pipeline</h3>
             </div>
             <div className="text-[10px] font-mono text-indigo-300 bg-indigo-500/20 px-3 py-1 rounded-full border border-indigo-500/30 animate-pulse">
-              Stage {currentStageIndex + 1} of 17: {PIPELINE_STAGES[currentStageIndex]?.key.toUpperCase()}
+              Stage {currentStageIndex + 1} of {PIPELINE_STAGES.length}: {PIPELINE_STAGES[currentStageIndex]?.key.toUpperCase()}
             </div>
           </div>
 

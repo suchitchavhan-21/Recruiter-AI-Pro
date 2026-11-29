@@ -10,6 +10,7 @@ import {
   findUserByResetToken, 
   insertUser, 
   updateUserById, 
+  incrementUserTokenVersion,
   insertSession, 
   findSessionByTokenHash, 
   revokeSessionById, 
@@ -30,7 +31,8 @@ import {
 } from "../middleware/auth";
 import { sendVerificationEmail, sendPasswordResetEmail } from "../services/email.service";
 import { insertAuditLog } from "../db/repository";
-import { ensureCsrfTokenCookie } from "../middleware/security";
+import { ensureCsrfTokenCookie, resolveClientIp } from "../middleware/security";
+import { safeProfilePhotoSchema } from "../middleware/validate";
 import { ENV } from "../config/env";
 
 export const registerSchema = z.object({
@@ -39,7 +41,7 @@ export const registerSchema = z.object({
   phoneNumber: z.string().min(6, "Please provide a valid phone number."),
   password: z.string().min(8, "Password must be at least 8 characters."),
   confirmPassword: z.string().min(8, "Confirm password is required."),
-  profilePhoto: z.string().optional(),
+  profilePhoto: safeProfilePhotoSchema.optional(),
   agreeTerms: z.boolean().refine(val => val === true, { message: "You must accept the terms of service." }),
   adminKey: z.string().optional()
 });
@@ -65,6 +67,20 @@ function shouldEchoDevLinks(): boolean {
   return !smtpConfigured && ENV.NODE_ENV !== "production";
 }
 
+function resolveSafeAppUrl(req: Request): string {
+  // Always trust configured APP_URL when set, or in production, to prevent Host-header link poisoning
+  if (ENV.APP_URL_CONFIGURED || ENV.NODE_ENV === "production") {
+    return ENV.APP_URL;
+  }
+
+  const hostHeader = (req.get("host") || "").trim();
+  if (/^(localhost|127\.0\.0\.1)(:\d{1,5})?$/i.test(hostHeader)) {
+    return `${req.protocol === "https" ? "https" : "http"}://${hostHeader}`;
+  }
+
+  return ENV.APP_URL;
+}
+
 export function parseClientAgent(req: Request) {
   const ua = req.headers["user-agent"] || "";
   let browser = "Chrome";
@@ -86,8 +102,7 @@ export function parseClientAgent(req: Request) {
     device = "Tablet";
   }
 
-  const forwarded = req.headers["x-forwarded-for"];
-  const ipAddress = (typeof forwarded === "string" ? forwarded.split(",")[0] : req.socket.remoteAddress) || "127.0.0.1";
+  const ipAddress = resolveClientIp(req);
 
   return { browser, operatingSystem, device, ipAddress };
 }
@@ -134,12 +149,13 @@ export async function registerHandler(req: Request, res: Response) {
     email: email.toLowerCase().trim(),
     phoneNumber: phoneNumber.trim(),
     passwordHash,
-    profilePhoto: profilePhoto || "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120",
+    profilePhoto: profilePhoto || "/assets/avatar-candidate.svg",
     role,
     provider: "local",
     emailVerified: false,
     verificationToken,
     accountStatus: "active",
+    tokenVersion: 0,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
   };
@@ -154,7 +170,7 @@ export async function registerHandler(req: Request, res: Response) {
     metadata: { role }
   });
 
-  const appUrl = `${req.protocol}://${req.get("host") || "localhost:3000"}`;
+  const appUrl = resolveSafeAppUrl(req);
   try {
     await sendVerificationEmail(newUser.email, verificationToken, appUrl);
   } catch (mailErr) {
@@ -205,7 +221,7 @@ export async function loginHandler(req: Request, res: Response) {
   }
 
   if (!user.emailVerified) {
-    const appUrl = `${req.protocol}://${req.get("host") || "localhost:3000"}`;
+    const appUrl = resolveSafeAppUrl(req);
     return res.status(403).json({
       success: false,
       error: { code: "EMAIL_NOT_VERIFIED", message: "Please verify your email address before logging in." },
@@ -232,10 +248,13 @@ export async function loginHandler(req: Request, res: Response) {
     });
   }
 
+  const sessionId = generateUUID();
   const accessToken = signAccessToken({
     userId: user.id,
     email: user.email,
-    role: user.role
+    role: user.role,
+    sid: sessionId,
+    tokenVersion: user.tokenVersion ?? 0
   });
 
   const refreshToken = signRefreshToken({ userId: user.id });
@@ -244,7 +263,7 @@ export async function loginHandler(req: Request, res: Response) {
   const clientInfo = parseClientAgent(req);
 
   const newSession: UserSession = {
-    id: generateUUID(),
+    id: sessionId,
     userId: user.id,
     device: clientInfo.device,
     browser: clientInfo.browser,
@@ -260,7 +279,7 @@ export async function loginHandler(req: Request, res: Response) {
   await insertSession(newSession);
   await updateUserById(user.id, { lastLogin: new Date().toISOString() });
 
-  setAuthCookies(res, accessToken, refreshToken);
+  setAuthCookies(res, accessToken, refreshToken, req);
   const csrfToken = ensureCsrfTokenCookie(req, res);
 
   await insertActivity({
@@ -293,12 +312,17 @@ export async function loginHandler(req: Request, res: Response) {
 // 3. LOGOUT
 export async function logoutHandler(req: AuthenticatedRequest, res: Response) {
   const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
+  let revoked = false;
   if (refreshToken) {
     const hash = hashToken(refreshToken);
     const session = await findSessionByTokenHash(hash);
     if (session) {
       await revokeSessionById(session.id);
+      revoked = true;
     }
+  }
+  if (!revoked && req.user?.sessionId) {
+    await revokeSessionById(req.user.sessionId);
   }
 
   if (req.user?.userId) {
@@ -310,7 +334,7 @@ export async function logoutHandler(req: AuthenticatedRequest, res: Response) {
     });
   }
 
-  clearAuthCookies(res);
+  clearAuthCookies(res, req);
 
   return res.status(200).json({
     success: true,
@@ -355,10 +379,13 @@ export async function refreshTokenHandler(req: Request, res: Response) {
   }
 
   // Generate fresh token pair (Token Rotation)
+  const rotatedSessionId = generateUUID();
   const newAccessToken = signAccessToken({
     userId: user.id,
     email: user.email,
-    role: user.role
+    role: user.role,
+    sid: rotatedSessionId,
+    tokenVersion: user.tokenVersion ?? 0
   });
   const newRefreshToken = signRefreshToken({ userId: user.id });
 
@@ -367,7 +394,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
 
   const clientInfo = parseClientAgent(req);
   const rotatedSession: UserSession = {
-    id: generateUUID(),
+    id: rotatedSessionId,
     userId: user.id,
     device: clientInfo.device,
     browser: clientInfo.browser,
@@ -381,7 +408,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
   };
 
   await insertSession(rotatedSession);
-  setAuthCookies(res, newAccessToken, newRefreshToken);
+  setAuthCookies(res, newAccessToken, newRefreshToken, req);
   const csrfToken = ensureCsrfTokenCookie(req, res);
 
   return res.status(200).json({
@@ -447,7 +474,7 @@ export async function forgotPasswordHandler(req: Request, res: Response) {
     resetPasswordExpires: expiresAt
   });
 
-  const appUrl = `${req.protocol}://${req.get("host") || "localhost:3000"}`;
+  const appUrl = resolveSafeAppUrl(req);
   try {
     await sendPasswordResetEmail(user.email, resetToken, appUrl);
   } catch (err) {
@@ -493,9 +520,10 @@ export async function resetPasswordHandler(req: Request, res: Response) {
     resetPasswordExpires: undefined
   });
 
-  // Invalidate all existing sessions and auth cookies on password reset for security
+  // Invalidate all existing sessions, access tokens, and auth cookies on password reset
+  await incrementUserTokenVersion(user.id);
   await revokeAllUserSessions(user.id);
-  clearAuthCookies(res);
+  clearAuthCookies(res, req);
 
   await insertActivity({
     userId: user.id,

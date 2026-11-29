@@ -1,14 +1,19 @@
-import os
 import math
 import hashlib
 import numpy as np
-from typing import List, Union
+from typing import List
 from app.config import settings
+
+
+class EmbeddingServiceError(RuntimeError):
+    """Raised when live Gemini embedding generation fails instead of corrupting the index with mixed hash vectors."""
+
 
 class EmbeddingGenerator:
     """
     Embedding generator supporting Google Gemini semantic embedding model (gemini-embedding-001)
-    with a deterministic lexical-hash fallback for offline local unit testing environments.
+    with a deterministic lexical-hash fallback strictly for unconfigured offline local/unit-test environments.
+    Never mixes hash vectors with neural embeddings inside an active Gemini-backed store.
     """
     DIMENSION = 768
 
@@ -34,11 +39,14 @@ class EmbeddingGenerator:
         """Returns True if the upstream Gemini embedding client is configured."""
         return self._is_gemini_active and self._client is not None
 
+    @property
+    def vector_space_mode(self) -> str:
+        return self.model_name if self.is_gemini_active else "offline-lexical-hash"
+
     def _generate_offline_test_vector(self, text: str) -> np.ndarray:
         """
-        Deterministic 768-dimensional lexical/n-gram test vector for offline testing
-        when Gemini API credentials or network access are unavailable.
-        Note: This is a synthetic vector for test execution, not a neural semantic representation.
+        Deterministic 768-dimensional lexical/n-gram test vector for offline unit testing ONLY
+        when GEMINI_API_KEY is absent.
         """
         vec = np.zeros(self.DIMENSION, dtype=np.float32)
         if not text or not text.strip():
@@ -46,22 +54,19 @@ class EmbeddingGenerator:
 
         cleaned = text.lower().strip()
         words = cleaned.split()
-        
-        # Word-level features
+
         for i, word in enumerate(words):
             h = int(hashlib.md5(word.encode("utf-8")).hexdigest(), 16)
             idx = h % self.DIMENSION
             weight = 1.0 / math.sqrt(i + 1)
             vec[idx] += weight * 1.5
 
-            # Subword 3-grams
             for j in range(max(1, len(word) - 2)):
-                tri = word[j:j+3]
+                tri = word[j:j + 3]
                 th = int(hashlib.sha1(tri.encode("utf-8")).hexdigest(), 16)
                 tidx = th % self.DIMENSION
                 vec[tidx] += 0.4
 
-        # Normalize to unit length (L2 norm) for cosine similarity
         norm = np.linalg.norm(vec)
         if norm > 0:
             vec = vec / norm
@@ -73,7 +78,7 @@ class EmbeddingGenerator:
         if not text or not text.strip():
             return np.zeros(self.DIMENSION, dtype=np.float32)
 
-        if self._client:
+        if self.is_gemini_active:
             try:
                 from google.genai import types
                 response = self._client.models.embed_content(
@@ -88,8 +93,13 @@ class EmbeddingGenerator:
                     if norm > 0:
                         vec = vec / norm
                     return vec
-            except Exception:
-                pass
+                raise EmbeddingServiceError("Gemini embedding API returned no vector values.")
+            except EmbeddingServiceError:
+                raise
+            except Exception as exc:
+                raise EmbeddingServiceError(
+                    f"Gemini embedding request failed ({exc}); refusing to mix incompatible offline vectors."
+                ) from exc
 
         return self._generate_offline_test_vector(text)
 
@@ -98,8 +108,5 @@ class EmbeddingGenerator:
         if not texts:
             return np.empty((0, self.DIMENSION), dtype=np.float32)
 
-        vectors: List[np.ndarray] = []
-        for text in texts:
-            vectors.append(self.embed_text(text))
-
+        vectors: List[np.ndarray] = [self.embed_text(text) for text in texts]
         return np.vstack(vectors).astype(np.float32)
