@@ -26,6 +26,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: ai-service/requirements.txt
+
+      - name: Install Python RAG dependencies
+        run: pip install -r ai-service/requirements.txt
+
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
 

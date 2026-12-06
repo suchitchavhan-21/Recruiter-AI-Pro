@@ -2,7 +2,7 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
 import net from "node:net";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1589,11 +1589,22 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
 
     // Part 1: Live Express -> FastAPI Python RAG microservice proxy & owner isolation
     const aiDir = path.resolve(process.cwd(), "ai-service");
-    const pythonExe =
+    const venvPython =
       process.platform === "win32"
         ? path.join(aiDir, ".venv", "Scripts", "python.exe")
         : path.join(aiDir, ".venv", "bin", "python");
-    assert.equal(fs.existsSync(pythonExe), true, `Expected Python venv executable at ${pythonExe}`);
+    const pythonCandidates = [
+      ...(fs.existsSync(venvPython) ? [venvPython] : []),
+      ...(process.platform === "win32" ? ["python", "python3"] : ["python3", "python"]),
+    ];
+    const pythonExe = pythonCandidates.find(
+      (candidate) =>
+        spawnSync(candidate, ["-c", "import uvicorn, fastapi"], { stdio: "ignore" }).status === 0,
+    );
+    assert.ok(
+      pythonExe,
+      `Expected Python environment with uvicorn and fastapi (checked: ${pythonCandidates.join(", ") || venvPython})`,
+    );
 
     const aiPort = await getFreePort();
     const tmpVectorDir = fs.mkdtempSync(path.join(os.tmpdir(), "recruiter-ai-rag-live-"));
