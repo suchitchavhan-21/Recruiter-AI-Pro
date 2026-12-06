@@ -51,6 +51,7 @@ jobs:
           NODE_ENV: production
 
       - name: Run Chromium browser E2E suite
+        timeout-minutes: 5
         run: npm run test:e2e
 
   python-rag-tests:

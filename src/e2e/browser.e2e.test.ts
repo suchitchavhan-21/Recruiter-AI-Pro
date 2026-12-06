@@ -37,12 +37,30 @@ function findChromiumBinary(): string | null {
 class CDPClient {
   private ws: WebSocket;
   private nextId = 1;
-  private pending = new Map<number, { resolve: (val: any) => void; reject: (err: Error) => void }>();
+  private pending = new Map<number, { resolve: (val: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+  private closedError: Error | null = null;
   public runtimeExceptions: string[] = [];
   public consoleErrors: string[] = [];
 
+  private rejectAllPending(err: Error): void {
+    if (!this.closedError) {
+      this.closedError = err;
+    }
+    for (const [id, entry] of this.pending.entries()) {
+      clearTimeout(entry.timer);
+      this.pending.delete(id);
+      entry.reject(err);
+    }
+  }
+
   private constructor(ws: WebSocket) {
     this.ws = ws;
+    ws.addEventListener("close", () => {
+      this.rejectAllPending(new Error("CDP WebSocket closed unexpectedly"));
+    });
+    ws.addEventListener("error", () => {
+      this.rejectAllPending(new Error("CDP WebSocket errored"));
+    });
     ws.addEventListener("message", (event) => {
       const payload = JSON.parse(String(event.data));
       if (payload.method === "Runtime.consoleAPICalled" && payload.params?.type === "error") {
@@ -59,6 +77,7 @@ class CDPClient {
       if (typeof payload.id === "number") {
         const entry = this.pending.get(payload.id);
         if (entry) {
+          clearTimeout(entry.timer);
           this.pending.delete(payload.id);
           if (payload.error) {
             entry.reject(new Error(payload.error.message || "CDP command failed"));
@@ -90,9 +109,18 @@ class CDPClient {
   }
 
   send(method: string, params: Record<string, any> = {}): Promise<any> {
+    if (this.closedError) {
+      return Promise.reject(this.closedError);
+    }
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        if (this.pending.delete(id)) {
+          reject(new Error(`CDP command '${method}' timed out after 15000ms`));
+        }
+      }, 15000);
+      timer.unref?.();
+      this.pending.set(id, { resolve, reject, timer });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -135,6 +163,11 @@ async function launchHeadlessBrowser(binaryPath: string) {
     [
       "--headless=new",
       "--disable-gpu",
+      "--disable-dev-shm-usage",
+      "--no-sandbox",
+      "--disable-setuid-sandbox",
+      "--use-fake-ui-for-media-stream",
+      "--use-fake-device-for-media-stream",
       "--no-first-run",
       "--no-default-browser-check",
       "--remote-debugging-port=0",
@@ -146,21 +179,34 @@ async function launchHeadlessBrowser(binaryPath: string) {
 
   const debugPort = await new Promise<number>((resolve, reject) => {
     let buffer = "";
-    const timer = setTimeout(() => reject(new Error(`DevTools port timeout: ${buffer}`)), 10000);
+    const cleanup = () => {
+      proc.stderr?.off("data", onData);
+      proc.stdout?.off("data", onData);
+      proc.stderr?.resume();
+      proc.stdout?.resume();
+      proc.off("exit", onExit);
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error(`DevTools port timeout: ${buffer}`));
+    }, 10000);
     const onData = (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
       const match = buffer.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
       if (match) {
         clearTimeout(timer);
+        cleanup();
         resolve(Number(match[1]));
       }
     };
+    const onExit = (code: number | null) => {
+      clearTimeout(timer);
+      cleanup();
+      reject(new Error(`Browser exited prematurely with code ${code}`));
+    };
     proc.stderr?.on("data", onData);
     proc.stdout?.on("data", onData);
-    proc.on("exit", (code) => {
-      clearTimeout(timer);
-      reject(new Error(`Browser exited prematurely with code ${code}`));
-    });
+    proc.once("exit", onExit);
   });
 
   const targets = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as any[];
@@ -210,9 +256,24 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
 
   after(async () => {
     cdp?.close();
-    if (browserProc) {
+    if (browserProc && browserProc.exitCode === null && browserProc.signalCode === null) {
       await new Promise<void>((resolve) => {
-        browserProc!.once("exit", () => resolve());
+        const done = () => {
+          clearTimeout(killTimer);
+          clearTimeout(giveUpTimer);
+          resolve();
+        };
+        const killTimer = setTimeout(() => {
+          try {
+            browserProc!.kill("SIGKILL");
+          } catch {
+            // Ignore kill error
+          }
+        }, 1500);
+        const giveUpTimer = setTimeout(done, 3000);
+        killTimer.unref?.();
+        giveUpTimer.unref?.();
+        browserProc!.once("exit", done);
         browserProc!.kill();
       });
     }
@@ -220,7 +281,15 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
       fs.rmSync(userDataDir, { recursive: true, force: true });
     }
     if (server) {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await new Promise<void>((resolve) => {
+        const fallback = setTimeout(resolve, 2000);
+        fallback.unref?.();
+        server.closeAllConnections?.();
+        server.close(() => {
+          clearTimeout(fallback);
+          resolve();
+        });
+      });
     }
     closeDatabase?.();
   });
