@@ -148,12 +148,51 @@ class CDPClient {
   }
 
   close(): void {
+    this.rejectAllPending(new Error("CDP client closed"));
     try {
       this.ws.close();
     } catch {
       // Ignore close error
     }
   }
+}
+
+async function killBrowserProcess(proc: ChildProcess | null): Promise<void> {
+  if (!proc) return;
+  const terminateGroup = (signal: NodeJS.Signals) => {
+    try {
+      if (process.platform !== "win32" && proc.pid) {
+        process.kill(-proc.pid, signal);
+      }
+    } catch {
+      // Ignore process group signal errors
+    }
+    try {
+      proc.kill(signal);
+    } catch {
+      // Ignore direct kill errors
+    }
+  };
+
+  if (proc.exitCode === null && proc.signalCode === null) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(killTimer);
+        clearTimeout(giveUpTimer);
+        resolve();
+      };
+      const killTimer = setTimeout(() => terminateGroup("SIGKILL"), 1200);
+      const giveUpTimer = setTimeout(done, 2500);
+      killTimer.unref?.();
+      giveUpTimer.unref?.();
+      proc.once("exit", done);
+      terminateGroup("SIGTERM");
+    });
+  }
+
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+  proc.unref();
 }
 
 async function launchHeadlessBrowser(binaryPath: string) {
@@ -166,6 +205,9 @@ async function launchHeadlessBrowser(binaryPath: string) {
       "--disable-dev-shm-usage",
       "--no-sandbox",
       "--disable-setuid-sandbox",
+      "--disable-crash-reporter",
+      "--no-zygote",
+      "--mute-audio",
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
       "--no-first-run",
@@ -174,47 +216,56 @@ async function launchHeadlessBrowser(binaryPath: string) {
       `--user-data-dir=${userDataDir}`,
       "about:blank"
     ],
-    { stdio: ["ignore", "pipe", "pipe"] }
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32"
+    }
   );
 
-  const debugPort = await new Promise<number>((resolve, reject) => {
-    let buffer = "";
-    const cleanup = () => {
-      proc.stderr?.off("data", onData);
-      proc.stdout?.off("data", onData);
-      proc.stderr?.resume();
-      proc.stdout?.resume();
-      proc.off("exit", onExit);
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error(`DevTools port timeout: ${buffer}`));
-    }, 10000);
-    const onData = (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
-      const match = buffer.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
-      if (match) {
+  try {
+    const debugPort = await new Promise<number>((resolve, reject) => {
+      let buffer = "";
+      const cleanup = () => {
+        proc.stderr?.off("data", onData);
+        proc.stdout?.off("data", onData);
+        proc.stderr?.resume();
+        proc.stdout?.resume();
+        proc.off("exit", onExit);
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error(`DevTools port timeout: ${buffer}`));
+      }, 10000);
+      const onData = (chunk: Buffer) => {
+        buffer += chunk.toString("utf8");
+        const match = buffer.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
+        if (match) {
+          clearTimeout(timer);
+          cleanup();
+          resolve(Number(match[1]));
+        }
+      };
+      const onExit = (code: number | null) => {
         clearTimeout(timer);
         cleanup();
-        resolve(Number(match[1]));
-      }
-    };
-    const onExit = (code: number | null) => {
-      clearTimeout(timer);
-      cleanup();
-      reject(new Error(`Browser exited prematurely with code ${code}`));
-    };
-    proc.stderr?.on("data", onData);
-    proc.stdout?.on("data", onData);
-    proc.once("exit", onExit);
-  });
+        reject(new Error(`Browser exited prematurely with code ${code}`));
+      };
+      proc.stderr?.on("data", onData);
+      proc.stdout?.on("data", onData);
+      proc.once("exit", onExit);
+    });
 
-  const targets = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as any[];
-  const pageTarget = targets.find((t) => t.type === "page") || targets[0];
-  assert.ok(pageTarget?.webSocketDebuggerUrl, "Missing CDP page target URL");
+    const targets = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as any[];
+    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
+    assert.ok(pageTarget?.webSocketDebuggerUrl, "Missing CDP page target URL");
 
-  const cdp = await CDPClient.connect(pageTarget.webSocketDebuggerUrl);
-  return { proc, cdp, userDataDir };
+    const cdp = await CDPClient.connect(pageTarget.webSocketDebuggerUrl);
+    return { proc, cdp, userDataDir };
+  } catch (err) {
+    await killBrowserProcess(proc);
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
@@ -256,27 +307,7 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
 
   after(async () => {
     cdp?.close();
-    if (browserProc && browserProc.exitCode === null && browserProc.signalCode === null) {
-      await new Promise<void>((resolve) => {
-        const done = () => {
-          clearTimeout(killTimer);
-          clearTimeout(giveUpTimer);
-          resolve();
-        };
-        const killTimer = setTimeout(() => {
-          try {
-            browserProc!.kill("SIGKILL");
-          } catch {
-            // Ignore kill error
-          }
-        }, 1500);
-        const giveUpTimer = setTimeout(done, 3000);
-        killTimer.unref?.();
-        giveUpTimer.unref?.();
-        browserProc!.once("exit", done);
-        browserProc!.kill();
-      });
-    }
+    await killBrowserProcess(browserProc);
     if (userDataDir) {
       fs.rmSync(userDataDir, { recursive: true, force: true });
     }
