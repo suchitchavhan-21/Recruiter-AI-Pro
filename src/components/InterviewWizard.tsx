@@ -1,21 +1,23 @@
-import React, { useState, useRef } from "react";
-import { 
-  Building2, 
-  User, 
-  FileText, 
-  Award, 
-  HelpCircle, 
-  CheckCircle, 
-  Zap, 
-  ChevronRight, 
-  ChevronLeft, 
-  Sparkles,
+import React, { useState, useRef, useEffect } from "react";
+import { apiFetch } from "../lib/api";
+import {
+  Building2,
+  User,
+  Users,
+  MessageSquare,
+  Cpu,
+  Layers,
+  Code2,
+  Compass,
+  Target,
+  Zap,
+  ChevronRight,
+  ChevronLeft,
   Info,
   Upload,
   CheckCircle2,
-  Lock,
-  UserCheck,
   AlertCircle,
+  Mic,
   X
 } from "lucide-react";
 import { COMPANY_PRESETS, CompanyPreset, CompanyRolePreset } from "../data/companyRoles";
@@ -35,6 +37,8 @@ interface InterviewWizardProps {
     difficulty: "Entry" | "Mid" | "Senior" | "Expert";
     persona: "mentor" | "architect" | "product_leader";
     interviewerCount: number;
+    useRagContext?: boolean;
+    resumeContext?: string;
   }) => void;
   isAnalyzing: boolean;
   sessionsHistory?: InterviewSession[];
@@ -75,6 +79,30 @@ export default function InterviewWizard({
 
   // Filtering states for Step 1
   const [companyFilter, setCompanyFilter] = useState<"all" | "ai" | "cloud" | "fintech" | "startup" | "enterprise" | "gaming" | "healthcare">("all");
+  const [useRagContext, setUseRagContext] = useState<boolean>(true);
+  const [useSavedResume, setUseSavedResume] = useState<boolean>(true);
+  const [latestResume, setLatestResume] = useState<{ resumeName: string; targetRole?: string; parsedContent?: string } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    apiFetch("/api/resumes?limit=1")
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json().catch(() => ({}));
+        const first = Array.isArray(data?.resumes) ? data.resumes[0] : null;
+        if (mounted && first?.resumeName) {
+          setLatestResume({
+            resumeName: first.resumeName,
+            targetRole: first.targetRole,
+            parsedContent: first.parsedContent
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Notice & Dialog states
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -261,98 +289,101 @@ Requirements:
       style: mappedStyle,
       difficulty: mappedDifficulty,
       persona: mappedPersona,
-      interviewerCount: interviewerCount
+      interviewerCount: interviewerCount,
+      useRagContext,
+      resumeContext:
+        useSavedResume && latestResume?.parsedContent
+          ? `Saved Resume (${latestResume.resumeName}${latestResume.targetRole ? ` for ${latestResume.targetRole}` : ""}):\n${latestResume.parsedContent.slice(0, 3200)}`
+          : undefined
     });
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
+    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
       {/* Step Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 font-bold">
+          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
             Step {currentStep} of {totalSteps}
           </span>
-          <h2 className="text-xl md:text-2xl font-bold text-white tracking-tight leading-tight mt-1 font-sans">
-            {currentStep === 1 && "Choose Your Target Company"}
-            {currentStep === 2 && "Select Target Position / Role"}
-            {currentStep === 3 && "Job Description Requirements"}
-            {currentStep === 4 && "Interview Style & Format"}
-            {currentStep === 5 && "Target Interview Difficulty"}
-            {currentStep === 6 && "AI Interview Panel Size"}
-            {currentStep === 7 && "Interviewer Persona Profile"}
-            {currentStep === 8 && "Launch Mock Simulator"}
+          <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mt-1">
+            {currentStep === 1 && "Choose target company"}
+            {currentStep === 2 && "Select target position"}
+            {currentStep === 3 && "Job description requirements"}
+            {currentStep === 4 && "Interview style & format"}
+            {currentStep === 5 && "Target interview difficulty"}
+            {currentStep === 6 && "Interview panel size"}
+            {currentStep === 7 && "Interviewer persona"}
+            {currentStep === 8 && "Launch mock simulator"}
           </h2>
         </div>
 
         {/* Progress bar */}
         <div className="w-full md:w-48 space-y-1.5 shrink-0">
-          <div className="flex justify-between text-[10px] font-mono text-slate-500">
+          <div className="flex justify-between text-xs font-mono text-[var(--text-muted)] tabular-nums">
             <span>Progress</span>
             <span>{Math.round((currentStep / totalSteps) * 100)}%</span>
           </div>
-          <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-[#27272A]/50">
-            <div 
-              className="h-full bg-[#6D5EF8] transition-all duration-300" 
-              style={{ width: `${(currentStep / totalSteps) * 100}%` }}
+          <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden border border-[var(--border-hairline)]">
+            <div
+              className="h-full bg-[var(--accent)]"
+              style={{
+                width: `${(currentStep / totalSteps) * 100}%`,
+                transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)"
+              }}
             />
           </div>
         </div>
       </div>
 
       {/* Main Form Box */}
-      <div className="glass-panel rounded-[24px] p-6 md:p-8 min-h-[440px] flex flex-col justify-between relative overflow-hidden shadow-2xl">
-        {/* Hidden File Input for JD Upload */}
-        <input 
-          type="file" 
-          ref={fileInputRef} 
-          className="hidden" 
-          accept=".txt,.md,.pdf,.doc,.docx" 
-          onChange={handleFileUpload} 
+      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 md:p-8 min-h-[440px] flex flex-col justify-between relative overflow-hidden">
+        <input
+          type="file"
+          ref={fileInputRef}
+          className="hidden"
+          accept=".txt,.md,.pdf,.doc,.docx"
+          onChange={handleFileUpload}
         />
 
-        {/* Validation & Success Feedback Banners */}
         {validationError && (
-          <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-3 animate-fade-in">
+          <div className="mb-4 p-3.5 rounded-lg bg-[var(--bg-app)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs flex items-center justify-between gap-3 animate-fade-in">
             <div className="flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={1.5} />
               <span>{validationError}</span>
             </div>
-            <button 
-              onClick={() => setValidationError(null)} 
-              className="text-rose-400 hover:text-rose-200 p-1 cursor-pointer"
+            <button
+              onClick={() => setValidationError(null)}
+              className="text-[var(--negative)] opacity-80 hover:opacity-100 p-1 cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
           </div>
         )}
 
         {successNotice && (
-          <div className="mb-4 p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs flex items-center justify-between gap-3 animate-fade-in">
+          <div className="mb-4 p-3.5 rounded-lg bg-[var(--bg-app)] border border-[var(--positive)]/40 text-[var(--positive)] text-xs flex items-center justify-between gap-3 animate-fade-in">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
               <span>{successNotice}</span>
             </div>
-            <button 
-              onClick={() => setSuccessNotice(null)} 
-              className="text-emerald-400 hover:text-emerald-200 p-1 cursor-pointer"
+            <button
+              onClick={() => setSuccessNotice(null)}
+              className="text-[var(--positive)] opacity-80 hover:opacity-100 p-1 cursor-pointer"
             >
-              <X className="h-3.5 w-3.5" />
+              <X className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
           </div>
         )}
 
-        {/* Step Contents */}
         <div className="flex-1 pb-8">
-          
           {/* STEP 1: COMPANY SELECTION */}
           {currentStep === 1 && (
             <div className="space-y-6 animate-fade-in">
-              <p className="text-xs text-slate-300 leading-normal max-w-2xl font-medium">
-                Choose a world-class target employer preset or specify your own custom workplace. We map real interview trends specifically for this brand.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-2xl">
+                Choose a target employer preset or specify a custom company to shape question focus.
               </p>
 
-              {/* Tag filters (8 filters requested) */}
               <div className="flex flex-wrap gap-1.5">
                 {[
                   { id: "all", label: "All Companies" },
@@ -362,15 +393,15 @@ Requirements:
                   { id: "startup", label: "Startup Labs" },
                   { id: "enterprise", label: "Enterprise" },
                   { id: "gaming", label: "Gaming" },
-                  { id: "healthcare", label: "Healthcare" },
+                  { id: "healthcare", label: "Healthcare" }
                 ].map((tag) => (
                   <button
                     key={tag.id}
                     onClick={() => setCompanyFilter(tag.id as any)}
-                    className={`px-3 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono transition-all cursor-pointer ${
+                    className={`h-8 px-3 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                       companyFilter === tag.id
-                        ? "glass-btn-primary text-white shadow-md"
-                        : "glass-pill text-slate-300 hover:text-white"
+                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-medium"
+                        : "bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {tag.label}
@@ -378,7 +409,6 @@ Requirements:
                 ))}
               </div>
 
-              {/* Company Logo Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
                 {filteredCompanies.map((c) => {
                   const isSelected = selectedCompanyId === c.id;
@@ -386,63 +416,61 @@ Requirements:
                     <button
                       key={c.id}
                       onClick={() => handleSelectCompany(c.id)}
-                      className={`p-4 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-28 relative overflow-hidden ${
+                      className={`p-4 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-28 ${
                         isSelected
-                          ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                          : "glass-card glass-card-hover"
+                          ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="flex justify-between items-start w-full">
-                        <span className={`w-8 h-8 rounded-xl bg-gradient-to-tr ${c.logoColor} flex items-center justify-center text-white text-xs font-bold shrink-0 shadow-md ring-1 ring-white/20`}>
+                        <span className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-primary)] text-xs font-mono font-medium shrink-0">
                           {c.name.charAt(0)}
                         </span>
-                        {isSelected && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] shadow-[0_0_8px_#818cf8]" />
-                        )}
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
                       </div>
                       <div>
-                        <h4 className="text-xs font-bold text-white truncate">{c.name}</h4>
-                        <span className="text-[9px] text-slate-400 font-mono block truncate mt-0.5">{c.industry}</span>
+                        <h4 className="text-sm font-medium text-[var(--text-primary)] truncate">{c.name}</h4>
+                        <span className="text-xs text-[var(--text-muted)] font-mono block truncate mt-0.5">
+                          {c.industry}
+                        </span>
                       </div>
                     </button>
                   );
                 })}
 
-                {/* Custom Workplace Option */}
                 <button
                   onClick={() => handleSelectCompany("custom")}
-                  className={`p-4 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-28 ${
+                  className={`p-4 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-28 ${
                     selectedCompanyId === "custom"
-                      ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                      : "glass-card glass-card-hover"
+                      ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                      : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                   }`}
                 >
                   <div className="flex justify-between items-start w-full">
-                    <span className="w-8 h-8 rounded-xl glass-pill flex items-center justify-center text-slate-200 text-sm font-bold">
-                      🏢
+                    <span className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] flex items-center justify-center text-[var(--text-secondary)]">
+                      <Building2 className="h-4 w-4" strokeWidth={1.5} />
                     </span>
-                    {selectedCompanyId === "custom" && (
-                      <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] shadow-[0_0_8px_#818cf8]" />
-                    )}
+                    {selectedCompanyId === "custom" && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
                   </div>
                   <div>
-                    <h4 className="text-xs font-bold text-white">Custom / Other</h4>
-                    <span className="text-[9px] text-slate-400 font-mono block mt-0.5">Define your own company</span>
+                    <h4 className="text-sm font-medium text-[var(--text-primary)]">Custom / Other</h4>
+                    <span className="text-xs text-[var(--text-muted)] font-mono block mt-0.5">
+                      Define your company
+                    </span>
                   </div>
                 </button>
               </div>
 
-              {/* Custom input details */}
               {selectedCompanyId === "custom" && (
-                <div className="p-4 glass-card rounded-xl space-y-3 max-w-md animate-slide-up">
-                  <label htmlFor="custom-company-input" className="block text-[9px] font-bold uppercase tracking-wider text-slate-300 font-mono">
-                    Enter Employer Name *
+                <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5 max-w-md animate-slide-up">
+                  <label htmlFor="custom-company-input" className="block text-xs text-[var(--text-secondary)] font-mono">
+                    Employer name *
                   </label>
                   <input
                     id="custom-company-input"
                     type="text"
-                    placeholder="e.g. Anthropic, Linear, Figma, Vercel"
-                    className="w-full glass-input rounded-xl py-2.5 px-3 text-xs text-white placeholder-slate-400 focus:outline-none"
+                    placeholder="Anthropic, Linear, Figma, Vercel"
+                    className="w-full surface-input rounded-lg h-9 px-3 text-xs"
                     value={customCompanyName}
                     onChange={(e) => setCustomCompanyName(e.target.value)}
                   />
@@ -454,8 +482,8 @@ Requirements:
           {/* STEP 2: ROLE SELECTION */}
           {currentStep === 2 && (
             <div className="space-y-5 animate-fade-in">
-              <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                Select your target career track. We have mapped core technical competencies and typical questions expected for these positions at {getActiveCompanyDisplay()}.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Select your target role track at {getActiveCompanyDisplay()}.
               </p>
 
               {selectedCompanyId !== "custom" && selectedCompany ? (
@@ -466,40 +494,37 @@ Requirements:
                       <button
                         key={role.title}
                         onClick={() => handleSelectRole(role)}
-                        className={`w-full p-4 rounded-2xl text-left border transition-all cursor-pointer flex items-center justify-between gap-4 ${
+                        className={`w-full p-4 rounded-xl text-left border transition-colors cursor-pointer flex items-center justify-between gap-4 ${
                           isSelected
-                            ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                            : "glass-card glass-card-hover"
+                            ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                            : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                         }`}
                       >
                         <div>
-                          <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono ${
-                            role.category === "Engineering" ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30" :
-                            role.category === "Product" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30" :
-                            role.category === "Systems" ? "bg-amber-500/20 text-amber-300 border border-amber-500/30" :
-                            "bg-purple-500/20 text-purple-300 border border-purple-500/30"
-                          }`}>
+                          <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-hairline)] text-xs font-mono text-[var(--accent-ink)]">
                             {role.category}
                           </span>
-                          <h4 className="text-xs font-bold text-white mt-1.5">{role.title}</h4>
+                          <h4 className="text-sm font-medium text-[var(--text-primary)] mt-1.5">{role.title}</h4>
                         </div>
                         {isSelected && (
-                          <div className="w-5 h-5 rounded-full bg-[#6D5EF8] flex items-center justify-center text-white text-[10px] shadow-[0_0_8px_#6D5EF8]">✓</div>
+                          <div className="w-5 h-5 rounded-full bg-[var(--accent)] flex items-center justify-center text-white text-xs shrink-0">
+                            ✓
+                          </div>
                         )}
                       </button>
                     );
                   })}
                 </div>
               ) : (
-                <div className="p-4 glass-card rounded-xl space-y-3 max-w-md">
-                  <label htmlFor="custom-role-input" className="block text-[9px] font-bold uppercase tracking-wider text-slate-300 font-mono">
-                    Target Role Title *
+                <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5 max-w-md">
+                  <label htmlFor="custom-role-input" className="block text-xs text-[var(--text-secondary)] font-mono">
+                    Target role title *
                   </label>
                   <input
                     id="custom-role-input"
                     type="text"
-                    placeholder="e.g. Senior Frontend Engineer, Staff PM"
-                    className="w-full glass-input rounded-xl py-2.5 px-3 text-xs text-white placeholder-slate-400 focus:outline-none"
+                    placeholder="Senior Frontend Engineer, Staff PM"
+                    className="w-full surface-input rounded-lg h-9 px-3 text-xs"
                     value={customRoleName}
                     onChange={(e) => setCustomRoleName(e.target.value)}
                   />
@@ -512,26 +537,25 @@ Requirements:
           {currentStep === 3 && (
             <div className="space-y-5 animate-fade-in">
               <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3">
-                <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                  Paste the job listing requirements. Our AI parses keyword targets to formulate real-world questions.
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                  Paste job listing requirements. Questions and evaluation rubrics adapt directly to this text.
                 </p>
-                
+
                 <div className="flex flex-wrap gap-2 shrink-0">
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="px-2.5 py-1.5 glass-pill text-slate-200 hover:text-white rounded-lg text-[10px] font-semibold transition-all cursor-pointer flex items-center gap-1"
+                    className="h-8 px-3 btn-secondary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
                   >
-                    <Upload className="h-3 w-3 text-emerald-400" />
+                    <Upload className="h-3.5 w-3.5 text-[var(--positive)]" strokeWidth={1.5} />
                     <span>Upload File</span>
                   </button>
                   {selectedCompanyId !== "custom" && (
                     <button
                       type="button"
                       onClick={handleAutoFill}
-                      className="px-2.5 py-1.5 glass-pill text-slate-200 hover:text-white rounded-lg text-[10px] font-semibold transition-all cursor-pointer flex items-center gap-1"
+                      className="h-8 px-3 btn-secondary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
                     >
-                      <Sparkles className="h-3 w-3 text-[#818cf8]" />
                       <span>Autofill Template</span>
                     </button>
                   )}
@@ -541,50 +565,49 @@ Requirements:
               <textarea
                 id="wizard-jd-textarea"
                 rows={9}
-                placeholder="Paste requirements, stack, daily responsibilities, or click 'Autofill' above..."
-                className="w-full glass-input rounded-2xl p-4 text-xs text-slate-100 placeholder-slate-400 leading-relaxed focus:outline-none font-mono"
+                placeholder="Paste requirements, stack, and responsibilities"
+                className="w-full surface-input rounded-xl p-4 text-xs leading-relaxed font-mono"
                 value={jdText}
                 onChange={(e) => setJdText(e.target.value)}
               />
             </div>
           )}
 
-          {/* STEP 4: INTERVIEW STYLE (6 Styles) */}
+          {/* STEP 4: INTERVIEW STYLE */}
           {currentStep === 4 && (
             <div className="space-y-6 animate-fade-in">
-              <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                Choose the focus of this mock simulation. We tailor candidate assessment rubrics and focus keywords according to this choice.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Choose the round focus to tailor question types and rubric criteria.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                 {[
-                  { id: "behavioral", title: "STAR Behavioral", desc: "Rigorous focus on core STAR metrics, soft skills, conflict management, and historical narratives.", icon: "💬" },
-                  { id: "technical", title: "Technical Core", desc: "Tests syntax mastery, runtime complexity analysis, debugging methods, and framework performance.", icon: "⚡" },
-                  { id: "system_design", title: "System Design", desc: "Deconstruct databases, distributed caching, partition thresholds, event queues, and consistency tradeoffs.", icon: "🧱" },
-                  { id: "coding", title: "Live Coding", desc: "Focuses on algorithm logic, space-time analysis, array manipulators, edge cases, and performance boundaries.", icon: "💻" },
-                  { id: "leadership", title: "Engineering Leadership", desc: "Assesses delegation mechanics, engineering mentoring, technical strategy, and executive updates.", icon: "👑" },
-                  { id: "hybrid", title: "Mixed Hybrid", desc: "A comprehensive realistic session: balances architectural challenges with historical behavior metrics.", icon: "🔄" },
+                  { id: "behavioral", title: "STAR Behavioral", desc: "Focuses on STAR evidence, conflict resolution, and ownership.", icon: MessageSquare },
+                  { id: "technical", title: "Technical Core", desc: "Tests runtime complexity, debugging, and framework fundamentals.", icon: Cpu },
+                  { id: "system_design", title: "System Design", desc: "Covers databases, caching, queues, and reliability trade-offs.", icon: Layers },
+                  { id: "coding", title: "Live Coding", desc: "Focuses on algorithms, data structures, and edge-case analysis.", icon: Code2 },
+                  { id: "leadership", title: "Engineering Leadership", desc: "Assesses technical strategy, mentoring, and stakeholder trade-offs.", icon: Compass },
+                  { id: "hybrid", title: "Mixed Hybrid", desc: "Balances architectural deep-dives with behavioral scenarios.", icon: Target }
                 ].map((style) => {
                   const isSelected = selectedStyle === style.id;
+                  const StyleIcon = style.icon;
                   return (
                     <button
                       key={style.id}
                       onClick={() => setSelectedStyle(style.id as any)}
-                      className={`p-4 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-40 ${
+                      className={`p-4 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-36 ${
                         isSelected
-                          ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                          : "glass-card glass-card-hover"
+                          ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="flex justify-between items-center w-full">
-                        <span className="text-lg">{style.icon}</span>
-                        {isSelected && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] shadow-[0_0_8px_#818cf8]" />
-                        )}
+                        <StyleIcon className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
                       </div>
-                      <div className="space-y-0.5">
-                        <h4 className="text-xs font-bold text-white leading-snug">{style.title}</h4>
-                        <p className="text-[9.5px] text-slate-300 leading-relaxed line-clamp-2 font-normal">{style.desc}</p>
+                      <div className="space-y-1">
+                        <h4 className="text-sm font-medium text-[var(--text-primary)]">{style.title}</h4>
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed line-clamp-2">{style.desc}</p>
                       </div>
                     </button>
                   );
@@ -593,56 +616,58 @@ Requirements:
             </div>
           )}
 
-          {/* STEP 5: DIFFICULTY SELECTION (6 Difficulties) */}
+          {/* STEP 5: DIFFICULTY SELECTION */}
           {currentStep === 5 && (
             <div className="space-y-6 animate-fade-in">
-              <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-strong)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <span className="text-[9.5px] font-mono font-bold uppercase tracking-wider text-indigo-300 block">
-                    Adaptive Difficulty Calibration — {calibration.label}
+                  <span className="text-xs font-mono text-[var(--accent-ink)] block">
+                    Adaptive difficulty calibration · {calibration.label}
                   </span>
-                  <p className="text-[11px] text-slate-300">{calibration.reason}</p>
+                  <p className="text-xs text-[var(--text-secondary)]">{calibration.reason}</p>
                 </div>
                 {selectedDifficulty !== calibration.wizardDifficulty && (
                   <button
                     type="button"
                     onClick={() => setSelectedDifficulty(calibration.wizardDifficulty)}
-                    className="px-3 py-1.5 glass-btn-primary text-white rounded-xl text-[10px] font-mono font-bold shrink-0 cursor-pointer"
+                    className="h-8 px-3 btn-primary rounded-lg text-xs font-mono font-medium shrink-0 cursor-pointer"
                   >
                     Apply Calibrated Level
                   </button>
                 )}
               </div>
 
-              <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                Select your target difficulty. Higher levels present stricter AI evaluations, follow-ups, and structural critiques.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Select target difficulty. Higher levels apply stricter follow-ups and rubric grading.
               </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
                 {[
-                  { id: "easy", title: "Easy", info: "Associate", desc: "Covers base concepts, syntax variables, and basic operational hygiene." },
-                  { id: "medium", title: "Medium", info: "L4 Professional", desc: "Requires architectural awareness and robust unit optimization logic." },
-                  { id: "hard", title: "Hard", info: "Senior / L5", desc: "Tests distributed limits, trade-offs, and critical mentoring methodologies." },
-                  { id: "faang", title: "FAANG Caliber", info: "Big Tech Standard", desc: "Intense evaluation mapping Google L5 / Meta IC5 hiring bars." },
-                  { id: "staff", title: "Staff Engineer", info: "L6 Leadership", desc: "Requires strategic roadmapping, technical isolation, and multi-team scale design." },
-                  { id: "principal", title: "Principal Architect", info: "L7 Executive", desc: "Strategic cross-department integration boundaries, zero failure ledgers, massive scales." },
+                  { id: "easy", title: "Easy", info: "Associate", desc: "Core syntax, foundational workflows, and operational hygiene." },
+                  { id: "medium", title: "Medium", info: "L4 Professional", desc: "Architectural awareness and practical optimization trade-offs." },
+                  { id: "hard", title: "Hard", info: "Senior / L5", desc: "Distributed limits, failure modes, and mentoring scope." },
+                  { id: "faang", title: "FAANG Caliber", info: "Big Tech Bar", desc: "Evaluation matching Google L5 and Meta IC5 hiring bars." },
+                  { id: "staff", title: "Staff Engineer", info: "L6 Leadership", desc: "Multi-team architecture, isolation, and strategic trade-offs." },
+                  { id: "principal", title: "Principal Architect", info: "L7 Executive", desc: "Cross-org system boundaries and high-scale reliability." }
                 ].map((diff) => {
                   const isSelected = selectedDifficulty === diff.id;
                   return (
                     <button
                       key={diff.id}
                       onClick={() => setSelectedDifficulty(diff.id as any)}
-                      className={`p-4 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-36 ${
+                      className={`p-4 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-32 ${
                         isSelected
-                          ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                          : "glass-card glass-card-hover"
+                          ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div>
-                        <h4 className="text-xs font-bold text-white">{diff.title}</h4>
-                        <span className="text-[9px] text-indigo-300 font-mono block mt-0.5">{diff.info}</span>
+                        <h4 className="text-sm font-medium text-[var(--text-primary)]">{diff.title}</h4>
+                        <span className="text-xs text-[var(--accent-ink)] font-mono block mt-0.5">{diff.info}</span>
                       </div>
-                      <p className="text-[9px] text-slate-300 leading-relaxed line-clamp-2 mt-1.5">{diff.desc}</p>
+                      <p className="text-xs text-[var(--text-secondary)] leading-normal line-clamp-2 mt-1.5">
+                        {diff.desc}
+                      </p>
                     </button>
                   );
                 })}
@@ -650,48 +675,46 @@ Requirements:
             </div>
           )}
 
-          {/* STEP 6: AI INTERVIEW PANEL SIZE */}
+          {/* STEP 6: INTERVIEW PANEL SIZE */}
           {currentStep === 6 && (
             <div className="space-y-6 animate-fade-in">
-              <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                Select your preferred interview panel style. A larger panel creates a highly realistic, interactive experience with multiple voices and perspectives.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Choose a 1-on-1 interview or a multi-interviewer panel with distinct technical and behavioral perspectives.
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {[
-                  { id: 1, title: "Single AI Interviewer", icon: "👤", desc: "A 1-on-1 personalized conversation with your selected coach persona." },
-                  { id: 2, title: "Two AI Interviewers (Duo)", icon: "👥", desc: "Interactive session with two distinct recruiters focusing on Technical and Behavioral areas." },
-                  { id: 3, title: "Three AI Interviewers (Full Panel)", icon: "🏛️", desc: "A complete board-style interview with HR Manager, Technical Expert, and Hiring Manager." },
+                  { id: 1, title: "Single Interviewer", icon: User, desc: "A 1-on-1 conversation with your selected persona." },
+                  { id: 2, title: "Two Interviewers", icon: Users, desc: "Two recruiters covering technical and behavioral depth." },
+                  { id: 3, title: "Full Board Panel", icon: Building2, desc: "HR Manager, Principal Engineer, and Hiring Manager." }
                 ].map((panel) => {
                   const isSelected = interviewerCount === panel.id;
+                  const PanelIcon = panel.icon;
                   return (
                     <button
                       key={panel.id}
                       onClick={() => setInterviewerCount(panel.id)}
-                      className={`p-5 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-44 ${
+                      className={`p-5 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-40 ${
                         isSelected
-                          ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                          : "glass-card glass-card-hover"
+                          ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="flex justify-between items-center w-full">
-                        <span className="text-2xl">{panel.icon}</span>
-                        {isSelected && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] shadow-[0_0_8px_#818cf8]" />
-                        )}
+                        <PanelIcon className="h-5 w-5 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
                       </div>
                       <div className="space-y-1">
-                        <h4 className="text-xs font-bold text-white">{panel.title}</h4>
-                        <p className="text-[9.5px] text-slate-300 leading-relaxed font-normal">{panel.desc}</p>
+                        <h4 className="text-sm font-medium text-[var(--text-primary)]">{panel.title}</h4>
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{panel.desc}</p>
                       </div>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Dynamic Panel Members Preview Card */}
-              <div className="p-5 glass-card rounded-2xl space-y-3">
-                <h4 className="text-[10px] font-mono text-indigo-300 font-bold uppercase tracking-wider">Meet Your Panel Members</h4>
+              <div className="p-5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-3">
+                <h4 className="text-xs font-mono text-[var(--text-muted)]">Panel members</h4>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   {(() => {
                     const list = [
@@ -725,18 +748,23 @@ Requirements:
                     }
 
                     return selectedList.map((member) => (
-                      <div key={member.id} className="flex items-center gap-3 p-2.5 glass-card rounded-xl">
-                        <div className="w-8 h-8 rounded-full overflow-hidden border border-white/20 shadow-sm shrink-0">
-                          <img 
-                            src={member.img} 
-                            alt={member.name} 
+                      <div
+                        key={member.id}
+                        className="flex items-center gap-3 p-3 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-lg"
+                      >
+                        <div className="w-8 h-8 rounded-full overflow-hidden border border-[var(--border-strong)] shrink-0">
+                          <img
+                            src={member.img}
+                            alt={member.name}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
                         </div>
-                        <div>
-                          <h5 className="text-[11px] font-bold text-white">{member.name}</h5>
-                          <p className="text-[9px] text-slate-300 font-mono">{member.role} ({member.focus})</p>
+                        <div className="min-w-0">
+                          <h5 className="text-xs font-medium text-[var(--text-primary)] truncate">{member.name}</h5>
+                          <p className="text-xs text-[var(--text-muted)] font-mono truncate">
+                            {member.role} · {member.focus}
+                          </p>
                         </div>
                       </div>
                     ));
@@ -746,46 +774,41 @@ Requirements:
             </div>
           )}
 
-          {/* STEP 7: INTERVIEWER PERSONALITY (7 Personas) */}
+          {/* STEP 7: INTERVIEWER PERSONALITY */}
           {currentStep === 7 && (
             <div className="space-y-6 animate-fade-in">
-              <p className="text-xs text-slate-300 leading-normal max-w-xl font-medium">
-                Select your lead interviewer's style profile. This affects their questioning demeanor, feedback tone, and prompt criteria.
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Select your lead interviewer style to set questioning cadence and critique strictness.
               </p>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
                 {[
-                  { id: "mentor", title: "Growth Mentor", emoji: "🍃", style: "Supportive Coach", desc: "Friendly, gives constructive suggestions and high encouragement." },
-                  { id: "architect", title: "Strict Architect", emoji: "⚡", style: "Deep Technical Focus", desc: "Probes system limits, concurrency gaps, and transaction locks." },
-                  { id: "director", title: "Product Director", emoji: "📈", style: "Strategic Growth", desc: "Probes customer-centric trade-offs, priority maps, and RICE values." },
-                  { id: "recruiter", title: "Behavioral Recruiter", emoji: "🎯", style: "STAR & Culture", desc: "Focuses on culture fit, ownership, delegation, and STAR metrics." },
-                  { id: "strict_faang", title: "Strict FAANG", emoji: "🏛️", style: "Deep Big Tech Bar", desc: "Unforgiving follow-ups on performance bottlenecks and low latency." },
-                  { id: "friendly_startup", title: "Friendly Startup", emoji: "🦄", style: "Dynamic Velocity", desc: "Values fast output delivery, prototype iteration, and ownership." },
-                  { id: "executive", title: "Executive VP", emoji: "👑", style: "High-Level Board", desc: "Probes organizational impact, budgeting limits, and resource strategy." },
+                  { id: "mentor", title: "Growth Mentor", style: "Supportive coach", desc: "Constructive guidance and clear coaching suggestions." },
+                  { id: "architect", title: "Strict Architect", style: "Technical depth", desc: "Probes system limits, concurrency gaps, and locks." },
+                  { id: "director", title: "Product Director", style: "Strategic growth", desc: "Probes customer trade-offs and prioritization criteria." },
+                  { id: "recruiter", title: "Behavioral Recruiter", style: "STAR & culture", desc: "Focuses on ownership, delegation, and STAR metrics." },
+                  { id: "strict_faang", title: "Strict FAANG", style: "Big Tech bar", desc: "Direct follow-ups on bottlenecks and latency targets." },
+                  { id: "friendly_startup", title: "Friendly Startup", style: "Velocity", desc: "Values practical shipping speed and end-to-end ownership." },
+                  { id: "executive", title: "Executive VP", style: "Board level", desc: "Probes org impact, scoping, and resource strategy." }
                 ].map((p) => {
                   const isSelected = selectedPersona === p.id;
                   return (
                     <button
                       key={p.id}
                       onClick={() => setSelectedPersona(p.id as any)}
-                      className={`p-4 text-left rounded-2xl border transition-all cursor-pointer flex flex-col justify-between h-48 ${
+                      className={`p-4 text-left rounded-xl border transition-colors cursor-pointer flex flex-col justify-between h-40 ${
                         isSelected
-                          ? "bg-indigo-500/20 border-indigo-400/60 shadow-lg shadow-indigo-500/20 ring-1 ring-white/20"
-                          : "glass-card glass-card-hover"
+                          ? "bg-[var(--bg-raised)] border-[var(--accent)]"
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                       }`}
                     >
                       <div className="flex justify-between items-center w-full">
-                        <span className="text-lg">{p.emoji}</span>
-                        {isSelected && (
-                          <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] shadow-[0_0_8px_#818cf8]" />
-                        )}
+                        <span className="text-xs text-[var(--accent-ink)] font-mono">{p.style}</span>
+                        {isSelected && <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />}
                       </div>
-                      <div className="space-y-1 mt-2">
-                        <h4 className="text-xs font-bold text-white truncate leading-tight">{p.title}</h4>
-                        <span className="text-[8.5px] text-amber-300 font-bold bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded block max-w-max font-mono">
-                          {p.style}
-                        </span>
-                        <p className="text-[9.5px] text-slate-300 leading-normal line-clamp-3 mt-1 font-normal">{p.desc}</p>
+                      <div className="space-y-1">
+                        <h4 className="text-sm font-medium text-[var(--text-primary)] truncate">{p.title}</h4>
+                        <p className="text-xs text-[var(--text-secondary)] leading-normal line-clamp-3">{p.desc}</p>
                       </div>
                     </button>
                   );
@@ -797,109 +820,146 @@ Requirements:
           {/* STEP 8: READY TO LAUNCH */}
           {currentStep === 8 && (
             <div className="space-y-6 animate-fade-in max-w-xl mx-auto text-center">
-              <div className="w-12 h-12 glass-pill rounded-2xl flex items-center justify-center text-white text-lg mx-auto mb-4">
-                🚀
+              <div className="w-11 h-11 bg-[var(--bg-raised)] border border-[var(--border-strong)] rounded-xl flex items-center justify-center text-[var(--accent-ink)] mx-auto">
+                <Mic className="h-5 w-5" strokeWidth={1.5} />
               </div>
-              
-              <h3 className="text-lg font-bold text-white tracking-tight">Configuration Complete</h3>
-              <p className="text-xs text-slate-300">Review your final interview receipt prior to kicking off the simulation.</p>
 
-              {/* Receipt Visualizer */}
-              <div className="glass-card rounded-2xl p-5 text-left space-y-4 font-mono text-[11px] text-slate-200">
-                <div className="flex justify-between border-b border-white/10 pb-2 text-[10px] font-bold text-[#818cf8]">
-                  <span>TRACKING METRIC</span>
-                  <span>CALIBRATION</span>
-                </div>
-                
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Target Employer:</span>
-                  <span className="text-white font-bold">{getActiveCompanyDisplay()}</span>
-                </div>
+              <div>
+                <h3 className="text-lg font-medium text-[var(--text-primary)] tracking-tight">
+                  Session configuration complete
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  Review your simulation parameters before entering the boardroom.
+                </p>
+              </div>
 
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Position Title:</span>
-                  <span className="text-white font-bold truncate max-w-[200px]">{getActiveRoleDisplay()}</span>
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-5 text-left space-y-3.5 font-mono text-xs text-[var(--text-secondary)]">
+                <div className="flex justify-between border-b border-[var(--border-hairline)] pb-2 text-[var(--text-muted)]">
+                  <span>Parameter</span>
+                  <span>Selection</span>
                 </div>
 
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Interview Style:</span>
-                  <span className="text-indigo-300 font-bold uppercase">{selectedStyle}</span>
+                  <span className="text-[var(--text-muted)]">Target employer</span>
+                  <span className="text-[var(--text-primary)] font-medium">{getActiveCompanyDisplay()}</span>
                 </div>
 
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Difficulty Grade:</span>
-                  <span className="text-emerald-300 font-bold uppercase">{selectedDifficulty} Level</span>
+                  <span className="text-[var(--text-muted)]">Position title</span>
+                  <span className="text-[var(--text-primary)] font-medium truncate max-w-[220px]">
+                    {getActiveRoleDisplay()}
+                  </span>
                 </div>
 
                 <div className="flex justify-between">
-                  <span className="text-slate-400">AI Personality:</span>
-                  <span className="text-amber-300 font-bold uppercase">{selectedPersona}</span>
+                  <span className="text-[var(--text-muted)]">Interview style</span>
+                  <span className="text-[var(--accent-ink)] font-medium">{selectedStyle}</span>
                 </div>
 
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Panel Size:</span>
-                  <span className="text-indigo-300 font-bold uppercase">
-                    {interviewerCount === 1 ? "1 (Single)" : interviewerCount === 2 ? "2 (Duo Panel)" : "3 (Full Panel)"}
+                  <span className="text-[var(--text-muted)]">Difficulty</span>
+                  <span className="text-[var(--positive)] font-medium">{selectedDifficulty}</span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Persona</span>
+                  <span className="text-[var(--text-primary)] font-medium">{selectedPersona}</span>
+                </div>
+
+                <div className="flex justify-between">
+                  <span className="text-[var(--text-muted)]">Panel size</span>
+                  <span className="text-[var(--text-primary)] font-medium">
+                    {interviewerCount === 1
+                      ? "1 (Single)"
+                      : interviewerCount === 2
+                      ? "2 (Duo panel)"
+                      : "3 (Full panel)"}
                   </span>
                 </div>
 
                 <div className="flex justify-between items-center py-1">
-                  <span className="text-slate-400">Knowledge Grounding:</span>
-                  <span className="text-emerald-400 font-mono text-[10px] bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                    FAISS RAG Active
-                  </span>
+                  <span className="text-[var(--text-muted)]">Knowledge grounding</span>
+                  <label className="flex items-center gap-2 text-xs font-mono cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useRagContext}
+                      onChange={(e) => setUseRagContext(e.target.checked)}
+                      className="rounded border-[var(--border-strong)] cursor-pointer"
+                    />
+                    <span className={useRagContext ? "text-[var(--positive)]" : "text-[var(--text-secondary)]"}>
+                      {useRagContext ? "Use RAG KB (if online)" : "Direct JD analysis"}
+                    </span>
+                  </label>
                 </div>
 
-                <div className="flex justify-between border-t border-white/10 pt-3 text-[10px] text-slate-400 leading-normal">
-                  <div className="flex gap-1.5 items-start">
-                    <Info className="h-3.5 w-3.5 text-slate-300 shrink-0 mt-0.5" />
-                    <span>Real-time speech recognition is active. You may respond either by typing or by speaking using your system microphone.</span>
+                {latestResume && (
+                  <div className="flex justify-between items-center py-1">
+                    <span className="text-[var(--text-muted)]">Resume tailoring</span>
+                    <label className="flex items-center gap-2 text-xs font-mono cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useSavedResume}
+                        onChange={(e) => setUseSavedResume(e.target.checked)}
+                        className="rounded border-[var(--border-strong)] cursor-pointer"
+                      />
+                      <span className="text-[var(--text-primary)] truncate max-w-[200px]">
+                        {latestResume.resumeName}
+                      </span>
+                    </label>
+                  </div>
+                )}
+
+                <div className="border-t border-[var(--border-hairline)] pt-3 text-xs text-[var(--text-secondary)] leading-relaxed font-sans">
+                  <div className="flex gap-2 items-start">
+                    <Info className="h-4 w-4 text-[var(--text-muted)] shrink-0 mt-0.5" strokeWidth={1.5} />
+                    <span>Respond either by typing or speaking with your system microphone.</span>
                   </div>
                 </div>
 
-                <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-3 py-2 text-[10px] text-amber-200/90 leading-relaxed">
-                  <strong>Privacy &amp; AI Processing Notice:</strong> Job descriptions and spoken/typed interview responses are transmitted to Gemini AI models to generate questions and rubric feedback. Avoid submitting sensitive secrets, passwords, or private identifiers.
+                <div className="rounded-lg border border-[var(--warning)]/30 bg-[var(--bg-card)] px-3 py-2.5 text-xs text-[var(--text-secondary)] leading-relaxed font-sans">
+                  <strong className="font-medium text-[var(--warning)]">Privacy notice: </strong>
+                  Job descriptions and responses are processed by Gemini models to generate questions and rubric feedback. Avoid submitting secrets or private identifiers.
                 </div>
               </div>
 
-              {isAnalyzing ? (
-                <div className="p-4 glass-card rounded-xl space-y-2">
-                  <div className="w-5 h-5 border-2 border-[#818cf8] border-t-transparent rounded-full animate-spin mx-auto"></div>
-                  <span className="text-xs font-mono text-slate-300 animate-pulse block">Web Searching Industry Trends & Synthesizing Questions...</span>
+              {isAnalyzing && (
+                <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2">
+                  <div className="w-5 h-5 border-2 border-[var(--accent)] border-t-transparent rounded-full animate-spin mx-auto" />
+                  <span className="text-xs font-mono text-[var(--text-secondary)] block">
+                    Synthesizing role-specific questions
+                  </span>
                 </div>
-              ) : null}
+              )}
             </div>
           )}
-
         </div>
 
         {/* Wizard Controls */}
-        <div className="flex justify-between border-t border-white/10 pt-4 mt-auto">
+        <div className="flex justify-between border-t border-[var(--border-hairline)] pt-4 mt-auto">
           <button
             onClick={handlePrevStep}
             disabled={currentStep === 1 || isAnalyzing}
-            className="px-4 py-2 glass-btn-secondary text-slate-300 hover:text-white rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="h-9 px-4 btn-secondary rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <ChevronLeft className="h-4 w-4" strokeWidth={1.5} />
             <span>Back</span>
           </button>
 
           {currentStep < totalSteps ? (
             <button
               onClick={handleNextStep}
-              className="px-4 py-2 glass-btn-primary text-white rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+              className="h-9 px-4 btn-primary rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
             >
               <span>Continue</span>
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
             </button>
           ) : (
             <button
               onClick={handleStart}
               disabled={isAnalyzing}
-              className="px-6 py-2.5 glass-btn-primary text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-lg disabled:opacity-50"
+              className="h-9 px-5 btn-primary rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
             >
-              <Zap className="h-4 w-4" />
+              <Zap className="h-4 w-4" strokeWidth={1.5} />
               <span>Begin Simulation</span>
             </button>
           )}

@@ -15,10 +15,7 @@ export function mapBackendInterview(rec: any): InterviewSession {
   const created = rec.createdAt || new Date().toISOString();
   return {
     id: rec.id,
-    timestamp:
-      new Date(created).toLocaleDateString() +
-      " " +
-      new Date(created).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    timestamp: created,
     company: rec.company || "Target Company",
     role: rec.role || "Software Engineer",
     persona: rec.persona || "mentor",
@@ -45,7 +42,7 @@ export function mapBackendStory(rec: any): SavedSTARStory {
   const created = rec.createdAt || new Date().toISOString();
   return {
     id: rec.id,
-    timestamp: new Date(created).toLocaleDateString(),
+    timestamp: created,
     role: rec.role || rec.title || "STAR Story",
     company: rec.company || "Self Drafted Story",
     situation: rec.situation || "",
@@ -209,20 +206,29 @@ export function useAuthWorkspace({
     }));
   };
 
+  const resetWorkspaceClientState = () => {
+    setCurrentUser(null);
+    setSessionsHistory([]);
+    setSavedStarStories([]);
+    setApplications([]);
+    onClearReplay();
+    navigateHome();
+  };
+
   const handleLogout = async () => {
     try {
       await apiFetch("/api/logout", { method: "POST" });
     } catch (err) {
       console.error("Logout failed:", err);
     } finally {
-      setCurrentUser(null);
-      setSessionsHistory([]);
-      setSavedStarStories([]);
-      setApplications([]);
-      onClearReplay();
-      navigateHome();
+      resetWorkspaceClientState();
       showNotification("Session logged out successfully.", "success");
     }
+  };
+
+  const handleAccountDeleted = () => {
+    resetWorkspaceClientState();
+    showNotification("Your account and workspace data were permanently deleted.", "success");
   };
 
   const handleDeleteSession = async (id: string) => {
@@ -307,6 +313,11 @@ export function useAuthWorkspace({
     setApplications((prev) => prev.map((app) => (app.id === id ? { ...app, status } : app)));
   };
 
+  const handleApplicationDeleted = (id: string) => {
+    setApplications((prev) => prev.filter((app) => app.id !== id));
+    showNotification("Tracked application removed.", "success");
+  };
+
   return {
     currentUser,
     setCurrentUser,
@@ -317,11 +328,13 @@ export function useAuthWorkspace({
     checkActiveAuthSession,
     handleUpdateCurrentUser,
     handleLogout,
+    handleAccountDeleted,
     handleDeleteSession,
     handleClearAllSessions,
     handleSaveStarStory,
     handleDeleteStarStory,
     handleApplicationPersisted,
-    handleApplicationStatusChange
+    handleApplicationStatusChange,
+    handleApplicationDeleted
   };
 }

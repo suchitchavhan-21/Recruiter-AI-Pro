@@ -1,5 +1,63 @@
 const CSRF_COOKIE_NAME = "csrf_token";
 let cachedCsrfToken: string | null = null;
+let inflightRefreshPromise: Promise<{ accessToken: string; refreshToken?: string; csrfToken?: string } | null> | null = null;
+
+async function refreshSessionTokens(): Promise<{ accessToken: string; refreshToken?: string; csrfToken?: string } | null> {
+  if (inflightRefreshPromise) {
+    return inflightRefreshPromise;
+  }
+
+  inflightRefreshPromise = (async () => {
+    const refreshToken = localStorage.getItem("refresh_token");
+    if (!refreshToken && !readCookie(CSRF_COOKIE_NAME)) {
+      return null;
+    }
+
+    try {
+      const csrfToken = await resolveCsrfToken();
+      const refreshHeaders: Record<string, string> = {
+        "Content-Type": "application/json"
+      };
+      if (refreshToken) {
+        refreshHeaders["X-Refresh-Token"] = refreshToken;
+      }
+      if (csrfToken) {
+        refreshHeaders["X-CSRF-Token"] = csrfToken;
+      }
+
+      const refreshResponse = await window.fetch("/api/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+        headers: refreshHeaders,
+        body: JSON.stringify(refreshToken ? { refreshToken } : {})
+      });
+
+      if (!refreshResponse.ok) {
+        return null;
+      }
+
+      const refreshData = await refreshResponse.json();
+      if (refreshData?.csrfToken) {
+        cachedCsrfToken = refreshData.csrfToken;
+      }
+      if (refreshData?.accessToken) {
+        localStorage.setItem("access_token", refreshData.accessToken);
+        if (refreshData.refreshToken) {
+          localStorage.setItem("refresh_token", refreshData.refreshToken);
+        }
+        return refreshData;
+      }
+      return null;
+    } catch (err) {
+      console.error("Auto token refresh failed:", err);
+      return null;
+    } finally {
+      inflightRefreshPromise = null;
+    }
+  })();
+
+  return inflightRefreshPromise;
+}
 
 function readCookie(name: string): string | null {
   if (typeof document === "undefined" || !document.cookie) return null;
@@ -71,7 +129,8 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   // 3. Execute the actual fetch request
   const response = await window.fetch(input, options);
 
-  // 4. Transparent token refresh interception on 401 Unauthorized
+  // 4. Transparent token refresh interception on 401 Unauthorized (deduplicated across parallel calls)
+  let finalResponse = response;
   if (
     response.status === 401 &&
     isApiCall &&
@@ -82,52 +141,17 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     !url.includes("/api/auth/refresh") &&
     !url.includes("/api/refresh-token")
   ) {
-    const refreshToken = localStorage.getItem("refresh_token");
-    if (refreshToken) {
-      try {
-        const csrfToken = await resolveCsrfToken();
-        const refreshHeaders: Record<string, string> = {
-          "Content-Type": "application/json",
-          "X-Refresh-Token": refreshToken
-        };
-        if (csrfToken) {
-          refreshHeaders["X-CSRF-Token"] = csrfToken;
-        }
-
-        const refreshResponse = await window.fetch("/api/auth/refresh", {
-          method: "POST",
-          credentials: "include",
-          headers: refreshHeaders,
-          body: JSON.stringify({ refreshToken })
-        });
-
-        if (refreshResponse.ok) {
-          const refreshData = await refreshResponse.json();
-          if (refreshData?.csrfToken) {
-            cachedCsrfToken = refreshData.csrfToken;
-          }
-          if (refreshData && refreshData.accessToken) {
-            localStorage.setItem("access_token", refreshData.accessToken);
-            if (refreshData.refreshToken) {
-              localStorage.setItem("refresh_token", refreshData.refreshToken);
-            }
-
-            // Re-sign request and retry
-            const retryInit = { ...options };
-            const retryHeaders = new Headers(retryInit.headers || {});
-            retryHeaders.set("Authorization", `Bearer ${refreshData.accessToken}`);
-            const updatedCsrf = readCookie(CSRF_COOKIE_NAME) || cachedCsrfToken;
-            if (updatedCsrf) {
-              retryHeaders.set("X-CSRF-Token", updatedCsrf);
-            }
-            retryInit.headers = retryHeaders;
-
-            return window.fetch(input, retryInit);
-          }
-        }
-      } catch (err) {
-        console.error("Auto token refresh failed:", err);
+    const refreshed = await refreshSessionTokens();
+    if (refreshed?.accessToken) {
+      const retryInit = { ...options };
+      const retryHeaders = new Headers(retryInit.headers || {});
+      retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`);
+      const updatedCsrf = readCookie(CSRF_COOKIE_NAME) || cachedCsrfToken;
+      if (updatedCsrf) {
+        retryHeaders.set("X-CSRF-Token", updatedCsrf);
       }
+      retryInit.headers = retryHeaders;
+      finalResponse = await window.fetch(input, retryInit);
     }
   }
 
@@ -140,7 +164,7 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     url.includes("/csrf-token")
   ) {
     try {
-      const clone = response.clone();
+      const clone = finalResponse.clone();
       const data = await clone.json();
       if (data && data.accessToken) {
         localStorage.setItem("access_token", data.accessToken);
@@ -163,10 +187,13 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     cachedCsrfToken = null;
   }
 
-  // Clear token if server responds with 401 Unauthorized (and refresh failed/was not possible)
-  if (response.status === 401 && isApiCall && !url.includes("/login")) {
+  // Clear tokens only when refresh failed or retried request still fails 401
+  if (finalResponse.status === 401 && isApiCall && !url.includes("/login")) {
     localStorage.removeItem("access_token");
+    if (url.includes("/refresh")) {
+      localStorage.removeItem("refresh_token");
+    }
   }
 
-  return response;
+  return finalResponse;
 }

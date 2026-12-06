@@ -39,11 +39,16 @@ class CDPClient {
   private nextId = 1;
   private pending = new Map<number, { resolve: (val: any) => void; reject: (err: Error) => void }>();
   public runtimeExceptions: string[] = [];
+  public consoleErrors: string[] = [];
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
     ws.addEventListener("message", (event) => {
       const payload = JSON.parse(String(event.data));
+      if (payload.method === "Runtime.consoleAPICalled" && payload.params?.type === "error") {
+        const text = (payload.params?.args || []).map((a: any) => a.value ?? a.description ?? "").join(" ").trim();
+        if (text) this.consoleErrors.push(text);
+      }
       if (payload.method === "Runtime.exceptionThrown") {
         const desc =
           payload.params?.exceptionDetails?.exception?.description ||
@@ -303,14 +308,229 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     })()`);
     await cdp.waitFor('document.body.innerText.includes("Systems Engineer") && document.body.innerText.includes("Datadog")');
 
-    // 6. Navigate to Analytics Dashboard and verify real DB state
+    // 6. Delete tracked Datadog application and verify removal persists across reload
+    await cdp.evaluate(`document.querySelector('button[aria-label="Delete application for Systems Engineer"]').click()`);
+    await cdp.waitFor('document.body.innerText.includes("No Applications Logged Yet")');
+
+    // 7. Navigate through EVERY remaining workspace route to verify real rendering & zero runtime errors:
+    // Home -> Interview Wizard -> RAG Knowledge (live SQLite fallback ingest/search/delete) -> Resume Scanner -> Study Hub -> Profile -> Analytics Dashboard
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Home").click()`);
+    await cdp.waitFor('document.body.innerText.includes("Structured mock interviews and ATS resume audits")');
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Interview").click()`);
+    await cdp.waitFor('document.body.innerText.includes("Step 1 of")');
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("RAG Knowledge")).click()`);
+    await cdp.waitFor('document.body.innerText.includes("Knowledge Base & Retrieval Index") && document.body.innerText.includes("SQLite Local")');
+
+    // Exercise actual RAGKnowledgeHub React UI in Chromium against standalone SQLite RAG backend
+    await cdp.evaluate(`(() => {
+      const setNative = (el, v) => {
+        const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const titleInput = document.querySelector('input[placeholder="Distributed consensus rubric"]');
+      const forms = Array.from(document.querySelectorAll("form"));
+      const textForm = forms.find(f => f.contains(titleInput));
+      const area = textForm.querySelector("textarea");
+      setNative(titleInput, "E2E Architecture Guide");
+      setNative(area, "# Caching Strategy\\nUse Redis write-through caching with TTL jitter to avoid thundering herds.");
+      textForm.querySelector('button[type="submit"]').click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("E2E Architecture Guide")');
+
+    await cdp.evaluate(`(() => {
+      const searchInput = document.querySelector('input[placeholder*="Search passages"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(searchInput, "Redis thundering herds TTL");
+      searchInput.dispatchEvent(new Event("input", { bubbles: true }));
+      const btn = Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Run semantic search"));
+      btn.click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("Redis write-through caching")');
+
+    await cdp.evaluate(`(() => {
+      const titleEl = Array.from(document.querySelectorAll("*")).find(el => el.textContent === "E2E Architecture Guide");
+      const card = titleEl?.closest("div.flex.items-center.justify-between, div.p-3, div.rounded-lg, div.border");
+      const delBtn = card?.querySelector("button");
+      delBtn?.click();
+    })()`);
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Resume Scanner")).click()`);
+    await cdp.waitFor('document.querySelector("#scanner-jd-input") !== null');
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Study Hub")).click()`);
+    await cdp.waitFor('document.body.innerText.includes("STAR")');
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Profile").click()`);
+    await cdp.waitFor('document.body.innerText.includes("Candidate Profile")');
+
+    // Navigate to Analytics Dashboard and verify full browser reload retains HttpOnly session + /dashboard
     await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Dashboard")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Candidate Analytics")');
 
-    // 7. Full browser reload retains HttpOnly session + URL route (/dashboard)
+    // 8. Full browser reload retains HttpOnly session + URL route (/dashboard)
     await cdp.send("Page.reload");
     await cdp.waitFor('document.body.innerText.includes("Candidate: Browser Tester") && document.body.innerText.includes("Candidate Analytics")');
 
+    // 9. Verify JSON 404 on unknown API route and /api/health metadata inside real browser session
+    const apiCheck = await cdp.evaluate(`Promise.all([
+      fetch("/api/health").then(r => r.json()),
+      fetch("/api/does-not-exist-e2e").then(async r => ({ status: r.status, body: await r.json() }))
+    ])`);
+    assert.equal(apiCheck[0].checks.database, "ok");
+    assert.equal(apiCheck[0].checks.smtpConfigured, false);
+    assert.equal(apiCheck[1].status, 404);
+    assert.equal(apiCheck[1].body.error.code, "NOT_FOUND");
+
     assert.equal(cdp.runtimeExceptions.length, 0, `Unexpected browser exceptions: ${cdp.runtimeExceptions.join(" | ")}`);
+    assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
+  });
+
+  it("drives Boardroom Screen Share Whiteboard/Code Pad + STAR Worksheet insert -> FeedbackReport in Chromium (AI routes stubbed in page)", async (t) => {
+    if (!browserBinary || !cdp) {
+      t.skip("Chromium CDP session unavailable");
+      return;
+    }
+
+    cdp.runtimeExceptions.length = 0;
+    cdp.consoleErrors.length = 0;
+
+    // Seed a real persisted STAR story into SQLite via browser CSRF-protected API before launching simulation
+    const starCreated = await cdp.evaluate(`(async () => {
+      const tokRes = await fetch("/api/csrf-token");
+      const tokData = await tokRes.json();
+      const headers = { "Content-Type": "application/json" };
+      if (tokData?.csrfToken) headers["X-CSRF-Token"] = tokData.csrfToken;
+      const res = await fetch("/api/star-stories", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          role: "Backend Engineer",
+          company: "Stripe",
+          title: "Ledger Idempotency Incident",
+          situation: "Payment retries spiked during gateway brownout.",
+          task: "Prevent duplicate ledger entries cleanly.",
+          action: "Enforced DB unique idempotency keys.",
+          result: "Zero double-charges across 120k retries."
+        })
+      });
+      return res.status;
+    })()`);
+    assert.equal(starCreated, 201);
+
+    await cdp.send("Page.reload");
+    await cdp.waitFor('document.body.innerText.includes("Candidate: Browser Tester")');
+
+    // Intercept ONLY AI endpoints in window.fetch so offline test can enter Boardroom & grade answers deterministically
+    await cdp.evaluate(`(() => {
+      const origFetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.endsWith("/api/analyze-jd") || url.endsWith("/api/interviews/analyze-jd")) {
+          return new Response(JSON.stringify({
+            difficulty: "Senior",
+            skills: ["Distributed Systems", "Idempotency"],
+            companyTrends: "Reliability and strict ledger guarantees.",
+            questions: [
+              {
+                id: 1,
+                text: "Design an idempotent ledger API for high-retry traffic.",
+                type: "technical",
+                expectedFocus: "Idempotency keys, transactional storage, retry backoff"
+              },
+              {
+                id: 2,
+                text: "Describe resolving a production reliability outage.",
+                type: "behavioral",
+                expectedFocus: "Ownership, root-cause fix, measurable outcome"
+              }
+            ]
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        if (url.endsWith("/api/evaluate-interview") || url.endsWith("/api/interviews/evaluate")) {
+          const payload = init?.body ? JSON.parse(String(init.body)) : {};
+          const firstAnswer = payload?.qaPairs?.[0]?.answerText || "";
+          return new Response(JSON.stringify({
+            overallRating: "Strong Hire",
+            score: firstAnswer.includes("Shard Router") && firstAnswer.includes("export function ledgerWrite") ? 94 : 60,
+            overallFeedback: "Evaluated attached whiteboard, code pad, and STAR story cleanly.",
+            strengths: ["Provided interactive whiteboard & code artifact"],
+            improvements: ["Continue quantifying SLA headroom"],
+            questionBreakdown: [
+              { questionText: "Design an idempotent ledger API for high-retry traffic.", critique: "Strong architecture + code.", modelAnswer: "Idempotent unique constraint.", score: 94 },
+              { questionText: "Describe resolving a production reliability outage.", critique: "Solid STAR narrative.", modelAnswer: "Post-mortem with guardrails.", score: 94 }
+            ]
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        return origFetch(input, init);
+      };
+    })()`);
+
+    // Launch simulation from Roles & Tracker preset -> enters live ActiveInterview Boardroom
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Tracker")).click()`);
+    await cdp.waitFor('document.body.innerText.includes("Practice Mock")');
+    await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Practice Mock")).click()`);
+    await cdp.waitFor('document.querySelector("#active-interview-boardroom") !== null');
+    await cdp.waitFor('document.body.innerText.includes("Design an idempotent ledger API")');
+
+    // Open interactive PresentationModal: verify Prompt & Rubric (no 250k RPS static copy), Whiteboard add+attach, Code Pad edit+attach
+    await cdp.evaluate(`document.querySelector("#dock-btn-presentation").click()`);
+    await cdp.waitFor('document.querySelector("#modal-boardroom-presentation") !== null');
+    const modalCheck = await cdp.evaluate(`(() => {
+      const txt = document.querySelector("#modal-boardroom-presentation").innerText;
+      return { hasPrompt: txt.includes("Design an idempotent ledger API"), hasStaticMock: txt.includes("250,000 requests per second") };
+    })()`);
+    assert.equal(modalCheck.hasPrompt, true);
+    assert.equal(modalCheck.hasStaticMock, false);
+
+    // Switch to Whiteboard tab -> add node "Shard Router" -> Attach Diagram to Answer
+    await cdp.evaluate(`(() => {
+      const modal = document.querySelector("#modal-boardroom-presentation");
+      Array.from(modal.querySelectorAll("button")).find(b => b.textContent.includes("Whiteboard")).click();
+    })()`);
+    await cdp.waitFor('document.querySelector(\'input[aria-label="Component label"]\') !== null');
+    await cdp.evaluate(`(() => {
+      const input = document.querySelector('input[aria-label="Component label"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Shard Router");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const modal = document.querySelector("#modal-boardroom-presentation");
+      Array.from(modal.querySelectorAll("button")).find(b => b.textContent.includes("Add Node")).click();
+    })()`);
+    await cdp.waitFor('document.querySelector("#modal-boardroom-presentation").innerText.includes("Shard Router")');
+    await cdp.evaluate(`Array.from(document.querySelectorAll("#modal-boardroom-presentation button")).find(b => b.textContent.includes("Attach Diagram to Answer")).click()`);
+
+    // Switch to Code Pad tab -> edit snippet -> Attach Code to Answer -> Escape closes modal
+    await cdp.evaluate(`Array.from(document.querySelectorAll("#modal-boardroom-presentation button")).find(b => b.textContent.includes("Code Pad")).click()`);
+    await cdp.waitFor('document.querySelector(\'textarea[aria-label="Interview code scratchpad"]\') !== null');
+    await cdp.evaluate(`(() => {
+      const area = document.querySelector('textarea[aria-label="Interview code scratchpad"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, "export function ledgerWrite() { return true; }");
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      Array.from(document.querySelectorAll("#modal-boardroom-presentation button")).find(b => b.textContent.includes("Attach Code to Answer")).click();
+    })()`);
+    await cdp.evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await cdp.waitFor('document.querySelector("#modal-boardroom-presentation") === null');
+
+    // Submit Question 1 with attached Whiteboard + Code artifacts
+    await cdp.waitFor('document.querySelector("#candidate-answer-textarea").value.includes("Shard Router") && document.querySelector("#candidate-answer-textarea").value.includes("ledgerWrite")');
+    await cdp.evaluate(`document.querySelector("#btn-submit-boardroom-answer").click()`);
+
+    // Question 2 (Behavioral): open Coach -> switch to Worksheet drawer -> Insert real persisted SQLite STAR story -> Finish & verify FeedbackReport
+    await cdp.waitFor('document.body.innerText.includes("Describe resolving a production reliability outage")');
+    await cdp.evaluate(`document.querySelector("#dock-btn-ai-coach").click()`);
+    await cdp.waitFor('document.querySelector("#drawer-tab-answer") !== null');
+    await cdp.evaluate(`document.querySelector("#drawer-tab-answer").click()`);
+    await cdp.waitFor('document.body.innerText.includes("Ledger Idempotency Incident")');
+    await cdp.evaluate(`Array.from(document.querySelectorAll("#boardroom-multitab-drawer button")).find(b => b.textContent.includes("Insert STAR")).click()`);
+    await cdp.waitFor('document.querySelector("#candidate-answer-textarea").value.includes("Zero double-charges across 120k retries")');
+    await cdp.evaluate(`document.querySelector("#btn-submit-boardroom-answer").click()`);
+
+    await cdp.waitFor('document.body.innerText.includes("Strong Hire") && document.body.innerText.includes("Evaluated attached whiteboard")');
+    const scoreVisible = await cdp.evaluate(`document.body.innerText.includes("94%")`);
+    assert.equal(scoreVisible, true);
+
+    assert.equal(cdp.runtimeExceptions.length, 0, `Unexpected browser exceptions: ${cdp.runtimeExceptions.join(" | ")}`);
+    assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
   });
 });

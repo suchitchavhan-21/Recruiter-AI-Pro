@@ -3,10 +3,11 @@ import path from "path";
 import fs from "fs";
 import { createExpressApp } from "./src/server/app";
 import { ENV } from "./src/server/config/env";
+import { closeDatabase } from "./src/server/db/sqlite";
 import { runDatabaseSeed } from "./src/server/db/seed";
 import { startPythonAIService } from "./src/server/services/pythonService";
 
-const PORT = ENV.PORT || 3000;
+const PORT = ENV.PORT ?? 3000;
 
 async function startServer() {
   // Optionally start the Python FastAPI RAG microservice in the background if explicitly enabled
@@ -28,6 +29,7 @@ async function startServer() {
   }
 
   const app = createExpressApp();
+  let viteServer: { close: () => Promise<void> } | null = null;
 
   if (ENV.NODE_ENV !== "production") {
     console.log("🚀 Starting server in DEVELOPMENT mode with Vite Middleware on port", PORT);
@@ -36,6 +38,7 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
     });
+    viteServer = vite;
     app.use(vite.middlewares);
   } else {
     let finalDistPath = path.join(process.cwd(), "dist");
@@ -56,12 +59,56 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`✅ Recruiter AI Pro Server is actively running on http://localhost:${PORT} (bound to 0.0.0.0:${PORT})`);
   });
+
+  server.on("error", async (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`❌ Port ${PORT} is already in use. Stop the existing server on port ${PORT} or set PORT in .env.`);
+    } else {
+      console.error("❌ Server listen error:", err);
+    }
+    try {
+      await viteServer?.close();
+    } catch {
+      // Ignore Vite close error on failed startup
+    }
+    closeDatabase();
+    process.exit(1);
+  });
+
+  let isShuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`\n🛑 Received ${signal}. Shutting down Recruiter AI Pro Server cleanly...`);
+
+    const forceExitTimer = setTimeout(() => {
+      closeDatabase();
+      process.exit(1);
+    }, 5000);
+    forceExitTimer.unref();
+
+    server.close(async () => {
+      try {
+        await viteServer?.close();
+      } catch {
+        // Ignore Vite close error during shutdown
+      }
+      closeDatabase();
+      clearTimeout(forceExitTimer);
+      process.exit(0);
+    });
+    server.closeIdleConnections?.();
+  };
+
+  process.once("SIGINT", () => shutdown("SIGINT"));
+  process.once("SIGTERM", () => shutdown("SIGTERM"));
 }
 
 startServer().catch((err) => {
   console.error("❌ Fatal server startup error:", err);
+  closeDatabase();
   process.exit(1);
 });

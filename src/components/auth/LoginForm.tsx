@@ -44,26 +44,26 @@ export function LoginForm({
       
       {/* Heading & Subtitle */}
       <div className="space-y-1.5">
-        <h2 className="text-[30px] sm:text-[32px] font-bold text-white tracking-tight leading-tight">
-          Welcome back
+        <h2 className="text-[28px] font-medium text-[#ededed] tracking-tight leading-tight">
+          Sign in
         </h2>
-        <p className="text-[14px] sm:text-[15px] text-slate-400">
-          Sign in to continue to Recruiter AI Coach.
+        <p className="text-[14px] text-[#a1a1a6]">
+          Access your Recruiter AI Pro studio workspace
         </p>
       </div>
 
       {/* Success Announcement */}
       {successMessage && (
-        <div className="p-3.5 bg-emerald-950/40 backdrop-blur-md border border-emerald-500/30 rounded-xl flex items-start gap-2.5 text-xs text-emerald-300">
-          <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-emerald-400" />
+        <div className="p-3.5 bg-[#141415] border border-[#4cc38a]/35 rounded-xl flex items-start gap-2.5 text-xs text-[#4cc38a]">
+          <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={1.5} />
           <span>{successMessage}</span>
         </div>
       )}
 
       {/* Error Announcement */}
       {errorMessage && (
-        <div className="p-3.5 bg-red-950/40 backdrop-blur-md border border-red-500/30 rounded-xl flex items-start gap-2.5 text-xs text-red-300">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-red-400" />
+        <div className="p-3.5 bg-[#141415] border border-[#e5484d]/35 rounded-xl flex items-start gap-2.5 text-xs text-[#e5484d]">
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={1.5} />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -93,7 +93,7 @@ export function LoginForm({
             <button
               type="button"
               onClick={onNavigateForgot}
-              className="text-xs text-indigo-400 hover:text-indigo-300 font-medium cursor-pointer transition-colors"
+              className="text-xs text-[#60a5fa] hover:text-[#93c5fd] font-medium cursor-pointer transition-colors"
             >
               Forgot password?
             </button>
@@ -109,9 +109,9 @@ export function LoginForm({
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer transition-colors"
+              className="text-[#85858b] hover:text-[#ededed] p-1 cursor-pointer transition-colors"
             >
-              {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
             </button>
           }
         />
@@ -123,16 +123,16 @@ export function LoginForm({
               type="checkbox"
               checked={rememberMe}
               onChange={(e) => setRememberMe(e.target.checked)}
-              className="w-4 h-4 rounded border-white/20 bg-slate-900/60 text-indigo-500 focus:ring-indigo-500 cursor-pointer"
+              className="w-4 h-4 rounded border-white/15 bg-[#141415] accent-[#3b82f6] cursor-pointer"
             />
-            <span className="text-xs text-slate-300">Remember me</span>
+            <span className="text-xs text-[#a1a1a6]">Remember me</span>
           </label>
 
           {/* Discrete Admin Link */}
           <button
             type="button"
             onClick={() => setShowAdminLogin(!showAdminLogin)}
-            className="text-xs text-slate-400 hover:text-indigo-300 cursor-pointer transition-colors"
+            className="text-xs text-[#85858b] hover:text-[#60a5fa] cursor-pointer transition-colors"
           >
             {showAdminLogin ? "Candidate access" : "Administrator access"}
           </button>
@@ -158,7 +158,7 @@ export function LoginForm({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-white" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#141415]" strokeWidth={1.75} />
               <span>Signing in...</span>
             </>
           ) : (
@@ -169,20 +169,20 @@ export function LoginForm({
       </form>
 
       {/* Bottom Registration Link */}
-      <div className="text-center text-[13px] text-slate-400 pt-3 border-t border-white/10">
+      <div className="text-center text-[13px] text-[#a1a1a6] pt-3 border-t border-white/8">
         <span>Don't have an account? </span>
         <button
           type="button"
           onClick={onNavigateRegister}
-          className="text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer transition-colors ml-1"
+          className="text-[#60a5fa] hover:text-[#93c5fd] font-medium cursor-pointer transition-colors ml-1"
         >
           Create account
         </button>
       </div>
 
       {/* Security Trust Indicator */}
-      <div className="flex items-center justify-center gap-1.5 text-xs text-slate-500">
-        <Shield className="h-3.5 w-3.5 text-slate-500 shrink-0" />
+      <div className="flex items-center justify-center gap-1.5 text-xs text-[#85858b]">
+        <Shield className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
         <span>Secure authentication and protected account access.</span>
       </div>
 

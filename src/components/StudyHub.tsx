@@ -1,24 +1,14 @@
 import React, { useState } from "react";
 import { apiFetch } from "../lib/api";
-import { 
-  BookOpen, 
-  Sparkles, 
-  Terminal, 
-  Award, 
-  HelpCircle, 
-  ChevronRight, 
-  CheckCircle,
+import { formatDisplayDate } from "../lib/dateUtils";
+import {
+  BookOpen,
+  Terminal,
   FileText,
-  Bookmark,
-  Zap,
-  BookMarked,
-  Layers,
   ArrowRight,
-  Shield,
-  Briefcase,
-  Database,
-  Search,
-  Cpu
+  Layers,
+  GitBranch,
+  Archive
 } from "lucide-react";
 import { SavedSTARStory, UserProfile } from "../types";
 
@@ -532,12 +522,12 @@ Requirements:
     <div className="space-y-6 animate-fade-in max-w-6xl mx-auto">
       {/* Status Notice Toast */}
       {statusNotice && (
-        <div className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-3 animate-fade-in ${
+        <div className={`p-3.5 rounded-xl border bg-[var(--bg-card)] text-xs flex items-center justify-between gap-3 animate-fade-in ${
           statusNotice.type === "success" 
-            ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+            ? "border-[var(--positive)]/40 text-[var(--positive)]"
             : statusNotice.type === "error"
-            ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
-            : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300"
+            ? "border-[var(--negative)]/40 text-[var(--negative)]"
+            : "border-[var(--accent)]/40 text-[var(--accent-ink)]"
         }`}>
           <span>{statusNotice.text}</span>
           <button onClick={() => setStatusNotice(null)} className="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
@@ -545,32 +535,31 @@ Requirements:
       )}
 
       {/* Tab selection header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-slate-200/60 dark:border-white/10 pb-5">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight font-sans">
-            SaaS Study & Preparation Hub
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
+            Study & Preparation Hub
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Build STAR story sheets, browse target role templates, review distributed systems layouts, and practice core algorithms.
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
+            Build STAR story sheets, browse role templates, review system design notes, and practice core patterns.
           </p>
         </div>
 
-        {/* Sub Navigation */}
-        <div className="flex flex-wrap gap-1.5 glass-dock p-1.5 rounded-2xl">
+        <div className="flex flex-wrap gap-1 bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl">
           {[
             { id: "star_builder", label: "STAR Worksheet" },
             { id: "templates", label: "Role Templates" },
             { id: "system_design", label: "System Design" },
             { id: "algorithmic", label: "Algorithms" },
-            { id: "behavioral_bank", label: "Answer Bank" },
+            { id: "behavioral_bank", label: "Answer Bank" }
           ].map((sub) => (
             <button
               key={sub.id}
               onClick={() => setActiveSubTab(sub.id as any)}
-              className={`px-3 py-2 rounded-xl text-[9.5px] font-bold uppercase tracking-wider font-mono transition-all cursor-pointer ${
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
                 activeSubTab === sub.id
-                  ? "bg-[#6D5EF8] text-white shadow-md"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
               }`}
             >
               {sub.label}
@@ -582,19 +571,21 @@ Requirements:
       {/* SUB-TAB 1: STAR STORY WORKSHEET BUILDER */}
       {activeSubTab === "star_builder" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 glass-panel p-6 rounded-2xl space-y-5 shadow-sm">
+          <div className="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
             <div>
-              <span className="text-[10px] font-bold text-[#6D5EF8] uppercase font-mono tracking-wider">STAR Formulation Portal</span>
-              <h3 className="text-slate-900 dark:text-white text-base font-bold tracking-tight mt-0.5 font-sans">Interactive Story Optimization Worksheet</h3>
+              <span className="text-xs font-mono text-[var(--text-muted)]">STAR worksheet</span>
+              <h3 className="text-[var(--text-primary)] text-base font-medium tracking-tight mt-0.5">
+                Story Optimization Worksheet
+              </h3>
             </div>
 
             <form onSubmit={handleGradeSTAR} className="space-y-4">
               <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 font-mono mb-1.5">Story / Context Title</label>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1.5">Story or context title</label>
                 <input
                   type="text"
-                  placeholder="e.g. Scaling checkout cache clusters under mutation storms"
-                  className="w-full glass-input rounded-xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                  placeholder="Scaling checkout cache clusters under mutation storms"
+                  className="w-full surface-input rounded-lg py-2 px-3 text-sm"
                   value={storyTitle}
                   onChange={(e) => setStoryTitle(e.target.value)}
                 />
@@ -602,22 +593,26 @@ Requirements:
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-indigo-500 dark:text-indigo-400 font-mono mb-1.5">Situation (Context & Tension)</label>
+                  <label className="block text-xs font-mono text-[var(--accent-ink)] mb-1.5">
+                    Situation (Context & tension)
+                  </label>
                   <textarea
                     rows={4}
-                    placeholder="Describe the context, the scale bottleneck, database lock storms, or project friction..."
-                    className="w-full glass-input rounded-xl p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed placeholder-slate-400 dark:placeholder-slate-500"
+                    placeholder="Describe the context, scale bottleneck, or project constraint"
+                    className="w-full surface-input rounded-lg p-3 text-xs leading-relaxed"
                     value={situation}
                     onChange={(e) => setSituation(e.target.value)}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400 font-mono mb-1.5">Task (Your Personal Directive)</label>
+                  <label className="block text-xs font-mono text-[var(--positive)] mb-1.5">
+                    Task (Your directive)
+                  </label>
                   <textarea
                     rows={4}
-                    placeholder="What was your specific mandate? Why was it challenging and what were the scaling constraints..."
-                    className="w-full glass-input rounded-xl p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed placeholder-slate-400 dark:placeholder-slate-500"
+                    placeholder="What was your specific mandate and technical constraint?"
+                    className="w-full surface-input rounded-lg p-3 text-xs leading-relaxed"
                     value={task}
                     onChange={(e) => setTask(e.target.value)}
                   />
@@ -626,22 +621,26 @@ Requirements:
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 font-mono mb-1.5">Action (Your Engineering Work)</label>
+                  <label className="block text-xs font-mono text-[var(--warning)] mb-1.5">
+                    Action (Engineering work)
+                  </label>
                   <textarea
                     rows={5}
-                    placeholder="What specific actions did you take? Explain technologies used (Redis lock, mTLS, CSS layers), trade-offs, and design compromises..."
-                    className="w-full glass-input rounded-xl p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed placeholder-slate-400 dark:placeholder-slate-500"
+                    placeholder="Explain technologies, trade-offs, and implementation steps"
+                    className="w-full surface-input rounded-lg p-3 text-xs leading-relaxed"
                     value={action}
                     onChange={(e) => setAction(e.target.value)}
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400 font-mono mb-1.5">Result (Quantifiable Outcome)</label>
+                  <label className="block text-xs font-mono text-[var(--text-primary)] mb-1.5">
+                    Result (Quantified outcome)
+                  </label>
                   <textarea
                     rows={5}
-                    placeholder="What was the result? Quantify performance savings (e.g. CPU load reduced by 40%, latency down to 80ms, 0 transaction failures)..."
-                    className="w-full glass-input rounded-xl p-3 text-xs text-slate-800 dark:text-slate-200 leading-relaxed placeholder-slate-400 dark:placeholder-slate-500"
+                    placeholder="Quantify latency, throughput, or reliability gains"
+                    className="w-full surface-input rounded-lg p-3 text-xs leading-relaxed"
                     value={result}
                     onChange={(e) => setResult(e.target.value)}
                   />
@@ -651,56 +650,64 @@ Requirements:
               <button
                 type="submit"
                 disabled={isEvaluating}
-                className="w-full bg-[#6D5EF8] hover:bg-[#6D5EF8]/90 text-white py-3 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-[#6D5EF8]/20 disabled:opacity-50"
+                className="w-full h-10 btn-primary rounded-lg text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {isEvaluating ? (
                   <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                    <span className="font-mono text-xs uppercase tracking-wider">Auditing STAR narrative coordinates...</span>
+                    <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+                    <span className="font-mono text-xs">Auditing STAR narrative</span>
                   </>
                 ) : (
-                  <>
-                    <Zap className="h-4 w-4" />
-                    <span>Grade My STAR Story Narrative</span>
-                  </>
+                  <span>Grade STAR Story Narrative</span>
                 )}
               </button>
             </form>
           </div>
 
           <div className="lg:col-span-5 space-y-6">
-            {/* Detailed feedback reports */}
             {evaluation ? (
-              <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-4 animate-fade-in shadow-sm">
-                <div className="flex justify-between items-center border-b border-[#27272A] pb-3">
-                  <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider">AI Recruiter Scorecard</h4>
-                  <span className="px-2.5 py-1 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold rounded-lg font-mono">{evaluation.overallRating}</span>
+              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
+                <div className="flex justify-between items-center border-b border-[var(--border-hairline)] pb-3">
+                  <h4 className="text-sm font-medium text-[var(--text-primary)]">STAR Scorecard</h4>
+                  <span className="px-2.5 py-0.5 bg-[var(--bg-app)] border border-[var(--positive)]/40 text-[var(--positive)] text-xs font-medium rounded-md font-mono">
+                    {evaluation.overallRating}
+                  </span>
                 </div>
 
-                <div className="space-y-3.5 text-[10.5px] leading-relaxed text-slate-300">
+                <div className="space-y-3 text-xs leading-relaxed text-[var(--text-secondary)]">
                   <div>
-                    <span className="block text-[9px] font-bold text-indigo-400 uppercase font-mono mb-1">Situation Critique</span>
-                    <p className="bg-[#09090B] border border-[#27272A]/80 p-3 rounded-lg">{evaluation.critiqueSituation}</p>
+                    <span className="block text-xs font-mono text-[var(--accent-ink)] mb-1">Situation critique</span>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg">
+                      {evaluation.critiqueSituation}
+                    </p>
                   </div>
 
                   <div>
-                    <span className="block text-[9px] font-bold text-emerald-400 uppercase font-mono mb-1">Task Critique</span>
-                    <p className="bg-[#09090B] border border-[#27272A]/80 p-3 rounded-lg">{evaluation.critiqueTask}</p>
+                    <span className="block text-xs font-mono text-[var(--positive)] mb-1">Task critique</span>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg">
+                      {evaluation.critiqueTask}
+                    </p>
                   </div>
 
                   <div>
-                    <span className="block text-[9px] font-bold text-amber-400 uppercase font-mono mb-1">Action Critique</span>
-                    <p className="bg-[#09090B] border border-[#27272A]/80 p-3 rounded-lg">{evaluation.critiqueAction}</p>
+                    <span className="block text-xs font-mono text-[var(--warning)] mb-1">Action critique</span>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg">
+                      {evaluation.critiqueAction}
+                    </p>
                   </div>
 
                   <div>
-                    <span className="block text-[9px] font-bold text-rose-400 uppercase font-mono mb-1">Result Critique</span>
-                    <p className="bg-[#09090B] border border-[#27272A]/80 p-3 rounded-lg">{evaluation.critiqueResult}</p>
+                    <span className="block text-xs font-mono text-[var(--negative)] mb-1">Result critique</span>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg">
+                      {evaluation.critiqueResult}
+                    </p>
                   </div>
 
-                  <div className="border-t border-[#27272A]/80 pt-3">
-                    <span className="block text-[9px] font-bold text-slate-500 uppercase font-mono mb-2">Refactored Premium Story Model</span>
-                    <p className="bg-[#6D5EF8]/5 border border-[#6D5EF8]/20 p-4 rounded-xl text-xs font-mono text-indigo-200 whitespace-pre-line leading-relaxed">
+                  <div className="border-t border-[var(--border-hairline)] pt-3">
+                    <span className="block text-xs font-mono text-[var(--text-muted)] mb-2">
+                      Refactored model story
+                    </span>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-strong)] p-3.5 rounded-lg text-xs font-mono text-[var(--text-primary)] whitespace-pre-line leading-relaxed">
                       {evaluation.expertModelStory}
                     </p>
                   </div>
@@ -709,17 +716,19 @@ Requirements:
                 <button
                   type="button"
                   onClick={handleSaveToBank}
-                  className="w-full py-2.5 bg-[#09090B] hover:bg-[#111827] border border-[#27272A] text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  className="w-full h-9 btn-secondary rounded-lg text-[13px] font-medium cursor-pointer"
                 >
                   Save Story to Answer Bank
                 </button>
               </div>
             ) : (
-              <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] text-center space-y-4 h-full flex flex-col justify-center py-16 shadow-sm">
-                <span className="text-3xl block select-none">✨</span>
-                <h4 className="text-xs font-bold text-white">Grading HUD Idle</h4>
-                <p className="text-[10.5px] text-slate-500 max-w-xs mx-auto leading-relaxed">
-                  Draft your Situation, Task, Action, and Result parameters on the left and click grade. Our system will analyze, score, and rebuild a pristine model answer matching OpenAI or Stripe requirements.
+              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl text-center space-y-3 h-full flex flex-col justify-center items-center py-16">
+                <div className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center">
+                  <FileText className="h-5 w-5 text-[var(--text-muted)]" strokeWidth={1.5} />
+                </div>
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">Grading console ready</h4>
+                <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto leading-relaxed">
+                  Draft your Situation, Task, Action, and Result fields on the left to generate structured feedback and a benchmark rewrite.
                 </p>
               </div>
             )}
@@ -730,10 +739,9 @@ Requirements:
       {/* SUB-TAB 2: ROLE TEMPLATES PAGE */}
       {activeSubTab === "templates" && (
         <div className="space-y-6 animate-fade-in">
-          {/* Header & Categories filtering */}
-          <div className="bg-[#111827] border border-[#27272A] p-5 rounded-2xl space-y-4 shadow-sm">
-            <p className="text-xs text-slate-400">
-              Browse pre-configured job requirements across 9 critical career channels. Select any template to instantly seed the AI interviewer simulator.
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl space-y-4">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Browse pre-configured role expectations across 9 tracks. Select a template to seed an interview session.
             </p>
 
             <div className="flex flex-wrap gap-1.5">
@@ -741,21 +749,21 @@ Requirements:
                 { id: "all", label: "All Curated Roles" },
                 { id: "frontend", label: "Frontend" },
                 { id: "backend", label: "Backend" },
-                { id: "ai", label: "AI & Learning" },
+                { id: "ai", label: "AI & ML" },
                 { id: "cloud", label: "Cloud Platform" },
                 { id: "data_science", label: "Data Science" },
-                { id: "devops", label: "DevOps Pipeline" },
+                { id: "devops", label: "DevOps" },
                 { id: "system_design", label: "System Design" },
                 { id: "product_management", label: "Product Management" },
-                { id: "cyber_security", label: "Cyber Security" },
-              ].map(cat => (
+                { id: "cyber_security", label: "Cyber Security" }
+              ].map((cat) => (
                 <button
                   key={cat.id}
                   onClick={() => setSelectedTemplateCat(cat.id)}
-                  className={`px-3 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono transition-all cursor-pointer ${
+                  className={`h-8 px-3 rounded-lg text-xs font-mono transition-colors cursor-pointer ${
                     selectedTemplateCat === cat.id
-                      ? "bg-[#6D5EF8] text-white"
-                      : "bg-[#09090B] text-slate-400 hover:text-slate-200 border border-[#27272A]"
+                      ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-medium"
+                      : "bg-[var(--bg-app)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-hairline)]"
                   }`}
                 >
                   {cat.label}
@@ -764,52 +772,50 @@ Requirements:
             </div>
           </div>
 
-          {/* Templates Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {filteredTemplates.map(tmpl => {
+            {filteredTemplates.map((tmpl) => {
               const isExpanded = expandedTmplId === tmpl.id;
               return (
-                <div 
+                <div
                   key={tmpl.id}
-                  className={`bg-[#111827] border border-[#27272A] rounded-2xl p-5 flex flex-col justify-between min-h-[420px] h-auto shadow-sm hover:border-slate-700 transition-all ${
-                    isExpanded ? "md:col-span-2 lg:col-span-3 border-[#6D5EF8]/60 bg-[#111827]/95" : ""
+                  className={`bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 flex flex-col justify-between min-h-[400px] transition-colors ${
+                    isExpanded ? "md:col-span-2 lg:col-span-3 border-[var(--accent)]" : ""
                   }`}
                 >
-                  {/* Meta details */}
                   <div className="space-y-4">
                     <div className="flex justify-between items-center">
-                      <span className="text-[9px] font-bold text-indigo-400 uppercase font-mono px-2 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20">
+                      <span className="text-xs font-mono text-[var(--accent-ink)] px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)]">
                         {tmpl.categoryLabel}
                       </span>
-                      <span className="text-[10px] text-slate-500 font-mono font-bold">
-                        at {tmpl.company}
+                      <span className="text-xs text-[var(--text-muted)] font-mono">
+                        {tmpl.company}
                       </span>
                     </div>
 
                     <div className="space-y-1">
-                      <h4 className="text-sm font-bold text-white leading-snug">{tmpl.role}</h4>
-                      <span className="text-[9.5px] text-slate-500 font-mono block">{tmpl.department}</span>
+                      <h4 className="text-base font-medium text-[var(--text-primary)] leading-snug">{tmpl.role}</h4>
+                      <span className="text-xs text-[var(--text-muted)] font-mono block">{tmpl.department}</span>
                     </div>
 
-                    {/* Expandable layouts for expanded state */}
                     <div className={`grid grid-cols-1 gap-5 ${isExpanded ? "lg:grid-cols-3" : ""}`}>
-                      {/* Left/Standard Panel */}
                       <div className="space-y-3.5">
-                        {/* Core Requirements snippet */}
                         <div className="space-y-1">
-                          <span className="text-[9px] font-bold text-slate-400 font-mono uppercase tracking-wider block">Target JD Summary</span>
-                          <p className={`text-[10.5px] text-slate-400 leading-normal bg-[#09090B]/60 p-2.5 rounded-lg border border-[#27272A]/40 font-sans ${isExpanded ? "" : "line-clamp-4"}`}>
+                          <span className="text-xs text-[var(--text-muted)] font-mono block">Target JD summary</span>
+                          <p
+                            className={`text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--bg-app)] p-3 rounded-lg border border-[var(--border-hairline)] ${
+                              isExpanded ? "" : "line-clamp-4"
+                            }`}
+                          >
                             {tmpl.jdText}
                           </p>
                         </div>
 
-                        {/* Key Sample Questions */}
                         <div className="space-y-1.5">
-                          <span className="text-[9px] font-bold text-[#6D5EF8] font-mono uppercase tracking-wider block">Sample Calibration Questions</span>
-                          <div className="space-y-1">
+                          <span className="text-xs text-[var(--accent-ink)] font-mono block">Sample questions</span>
+                          <div className="space-y-1.5">
                             {tmpl.questions.map((q, idx) => (
-                              <div key={idx} className="flex gap-1.5 items-start text-[9.5px] text-slate-400 leading-relaxed font-mono">
-                                <span className="text-indigo-400 shrink-0 font-bold">Q{idx+1}:</span>
+                              <div key={idx} className="flex gap-2 items-start text-xs text-[var(--text-secondary)] leading-relaxed font-mono">
+                                <span className="text-[var(--accent-ink)] shrink-0">Q{idx + 1}:</span>
                                 <span>{q}</span>
                               </div>
                             ))}
@@ -817,16 +823,15 @@ Requirements:
                         </div>
                       </div>
 
-                      {/* Middle & Right panels shown only when Expanded to support gorgeous layout of resources */}
                       {isExpanded && (
-                        <div className="lg:col-span-2 border-t lg:border-t-0 lg:border-l border-[#27272A] pt-4 lg:pt-0 lg:pl-6 space-y-4">
+                        <div className="lg:col-span-2 border-t lg:border-t-0 lg:border-l border-[var(--border-hairline)] pt-4 lg:pt-0 lg:pl-6 space-y-4">
                           <div>
-                            <span className="text-[10px] font-bold text-indigo-400 uppercase font-mono tracking-wider flex items-center gap-1.5">
-                              <BookOpen className="h-4 w-4 text-[#6D5EF8]" />
-                              Role-Specific Study Materials & Reference Resources
+                            <span className="text-xs font-medium text-[var(--text-primary)] font-mono flex items-center gap-1.5">
+                              <BookOpen className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                              <span>Reference study materials</span>
                             </span>
-                            <p className="text-[10.5px] text-slate-400 mt-1">
-                              These real-world documentation guidelines, technical roadmaps, and textbooks are specifically curated to master the technical standards required at {tmpl.company}.
+                            <p className="text-xs text-[var(--text-secondary)] mt-1">
+                              Documentation and technical guides aligned with {tmpl.company} expectations.
                             </p>
                           </div>
 
@@ -837,17 +842,17 @@ Requirements:
                                 href={res.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="block p-3 bg-[#09090B] border border-[#27272A]/80 hover:border-[#6D5EF8]/60 rounded-xl hover:bg-[#09090B]/40 transition-all group"
+                                className="block p-3.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] rounded-lg transition-colors group"
                               >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-[10.5px] font-bold text-white group-hover:text-[#6D5EF8] transition-colors font-sans">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-ink)] transition-colors">
                                     {res.title}
                                   </span>
-                                  <span className="text-[8px] text-slate-500 font-mono uppercase font-bold tracking-widest flex items-center gap-0.5 border border-[#27272A] px-1.5 py-0.5 rounded bg-slate-900 group-hover:text-white transition-colors">
-                                    LINK ↗
+                                  <span className="text-xs text-[var(--text-muted)] font-mono border border-[var(--border-hairline)] px-1.5 py-0.5 rounded shrink-0">
+                                    Open
                                   </span>
                                 </div>
-                                <p className="text-[9.5px] text-slate-400 mt-1 font-sans leading-normal">
+                                <p className="text-xs text-[var(--text-secondary)] mt-1.5 leading-normal">
                                   {res.description}
                                 </p>
                               </a>
@@ -858,16 +863,20 @@ Requirements:
                     </div>
                   </div>
 
-                  {/* CTA launch button */}
-                  <div className="pt-4 border-t border-[#27272A]/60 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mt-5">
-                    <div className="flex flex-wrap gap-1 max-w-full">
-                      {tmpl.skills.slice(0, isExpanded ? tmpl.skills.length : 2).map(sk => (
-                        <span key={sk} className="text-[8px] bg-slate-900 border border-[#27272A] px-2 py-0.5 rounded font-mono text-slate-400">
+                  <div className="pt-4 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between mt-5">
+                    <div className="flex flex-wrap gap-1.5 max-w-full">
+                      {tmpl.skills.slice(0, isExpanded ? tmpl.skills.length : 2).map((sk) => (
+                        <span
+                          key={sk}
+                          className="text-xs bg-[var(--bg-app)] border border-[var(--border-hairline)] px-2 py-0.5 rounded font-mono text-[var(--text-secondary)]"
+                        >
                           {sk}
                         </span>
                       ))}
                       {!isExpanded && tmpl.skills.length > 2 && (
-                        <span className="text-[8px] text-slate-600 font-mono mt-0.5">+{tmpl.skills.length - 2}</span>
+                        <span className="text-xs text-[var(--text-muted)] font-mono self-center">
+                          +{tmpl.skills.length - 2}
+                        </span>
                       )}
                     </div>
 
@@ -875,21 +884,17 @@ Requirements:
                       <button
                         type="button"
                         onClick={() => setExpandedTmplId(isExpanded ? null : tmpl.id)}
-                        className={`px-3 py-2 border rounded-xl text-[10px] font-bold font-mono uppercase tracking-wider transition-all cursor-pointer ${
-                          isExpanded 
-                            ? "bg-slate-900 border-[#27272A] text-slate-300 hover:text-white hover:bg-slate-800" 
-                            : "bg-[#6D5EF8]/5 border-[#6D5EF8]/20 text-[#6D5EF8] hover:bg-[#6D5EF8]/10"
-                        }`}
+                        className="h-8 px-3 btn-secondary rounded-lg text-xs font-mono cursor-pointer"
                       >
-                        {isExpanded ? "Collapse Resources" : "Study Materials"}
+                        {isExpanded ? "Collapse" : "Study Materials"}
                       </button>
 
                       <button
                         onClick={() => handlePracticeWithTemplate(tmpl)}
-                        className="px-3.5 py-2 bg-[#6D5EF8] hover:bg-[#6D5EF8]/90 text-white rounded-xl text-[10px] font-bold cursor-pointer transition-all flex items-center gap-1 shrink-0"
+                        className="h-8 px-3.5 btn-primary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5 shrink-0"
                       >
-                        <span>Practice Simulation</span>
-                        <ArrowRight className="h-3 w-3" />
+                        <span>Practice</span>
+                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
                       </button>
                     </div>
                   </div>
@@ -903,33 +908,39 @@ Requirements:
       {/* SUB-TAB 3: SYSTEM DESIGN COMPENDIUM */}
       {activeSubTab === "system_design" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-[#111827] border border-[#27272A] p-5 rounded-[18px] space-y-3 shadow-sm">
-            <span className="text-[9px] font-bold text-[#6D5EF8] uppercase font-mono bg-[#6D5EF8]/10 px-2.5 py-1 border border-[#6D5EF8]/20 rounded max-w-max block">Distributed Caching</span>
-            <h4 className="text-xs font-bold text-white font-sans mt-2">Consistent Hashing & Dynamic Ring Topology</h4>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              When scaling Redis clusters under massive concurrent requests, standard hash mod allocation leads to full cache misses upon node addition. 
-              <strong> Consistent Hashing</strong> maps servers and request keys onto a virtual mathematical ring ($2^{32} - 1$). Keys are assigned to the closest server proceeding clockwise.
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
+            <span className="text-xs font-mono text-[var(--accent-ink)] bg-[var(--bg-app)] px-2.5 py-1 border border-[var(--border-hairline)] rounded inline-block">
+              Distributed caching
+            </span>
+            <h4 className="text-base font-medium text-[var(--text-primary)]">
+              Consistent Hashing & Dynamic Ring Topology
+            </h4>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              When scaling Redis clusters under high concurrency, standard hash mod allocation causes widespread cache misses when nodes are added. Consistent hashing maps nodes and keys onto a ring so only K/N keys move on rebalance.
             </p>
-            <div className="p-3.5 bg-slate-950 border border-[#27272A] rounded-xl font-mono text-[10px] text-slate-400">
-              <strong className="text-indigo-400 block mb-1">Key concepts to state in design reviews:</strong>
-              • Virtual Nodes (Vnodes) to prevent distribution skew.<br />
-              • Exponential fallbacks under cluster node failovers.<br />
-              • Cache stampede mitigation: locking or background refresh threads.
+            <div className="p-3.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg font-mono text-xs text-[var(--text-secondary)] space-y-1">
+              <strong className="text-[var(--accent-ink)] block mb-1 font-medium">Review checkpoints</strong>
+              <p>• Virtual nodes (vnodes) to prevent hot shards.</p>
+              <p>• Exponential backoff during cluster failover.</p>
+              <p>• Cache stampede mitigation via singleflight locking.</p>
             </div>
           </div>
 
-          <div className="bg-[#111827] border border-[#27272A] p-5 rounded-[18px] space-y-3 shadow-sm">
-            <span className="text-[9px] font-bold text-emerald-400 uppercase font-mono bg-emerald-500/10 px-2.5 py-1 border border-emerald-500/20 rounded max-w-max block">API Operations</span>
-            <h4 className="text-xs font-bold text-white font-sans mt-2">Token Bucket Rate Limiting Architecture</h4>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              To protect payment systems or API gateways from DDoS saturation, you must enforce server-level limits.
-              <strong> Token Bucket</strong> stores tokens in a bucket representing concurrency bounds. Tokens accumulate at a continuous tick speed. Incoming requests exhaust 1 token; if the bucket is empty, request aborts with 429.
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
+            <span className="text-xs font-mono text-[var(--positive)] bg-[var(--bg-app)] px-2.5 py-1 border border-[var(--border-hairline)] rounded inline-block">
+              API operations
+            </span>
+            <h4 className="text-base font-medium text-[var(--text-primary)]">
+              Token Bucket Rate Limiting Architecture
+            </h4>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Token bucket enforces burst-tolerant server limits at API gateways. Tokens refill at a steady rate; incoming requests consume one token and reject with HTTP 429 once empty.
             </p>
-            <div className="p-3.5 bg-slate-950 border border-[#27272A] rounded-xl font-mono text-[10px] text-slate-400">
-              <strong className="text-emerald-400 block mb-1">Key concepts to state in design reviews:</strong>
-              • Store keys in Redis sorted sets (ZSET) for sliding window algorithms.<br />
-              • Handle mTLS authentication limits on edge routing nodes.<br />
-              • Configure strict idempotency keys to safely retry billing failures.
+            <div className="p-3.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg font-mono text-xs text-[var(--text-secondary)] space-y-1">
+              <strong className="text-[var(--positive)] block mb-1 font-medium">Review checkpoints</strong>
+              <p>• Atomic Lua scripts or Redis sorted sets for sliding windows.</p>
+              <p>• Edge mTLS limits before upstream routing.</p>
+              <p>• Idempotency keys for safe client retries.</p>
             </div>
           </div>
         </div>
@@ -937,32 +948,40 @@ Requirements:
 
       {/* SUB-TAB 4: ALGORITHMIC CORE */}
       {activeSubTab === "algorithmic" && (
-        <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-5 shadow-sm">
+        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
           <div className="space-y-1">
-            <span className="text-[10px] font-bold text-slate-500 uppercase font-mono tracking-wider">Interviewer Patterns</span>
-            <h3 className="text-white text-sm font-bold tracking-tight font-sans">Algorithmic Problem-Solving Cheat Sheet</h3>
+            <span className="text-xs font-mono text-[var(--text-muted)]">Interviewer patterns</span>
+            <h3 className="text-[var(--text-primary)] text-base font-medium tracking-tight">
+              Algorithmic Problem-Solving Reference
+            </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-[#27272A]/85 pt-4">
-            <div className="p-4 bg-slate-950 border border-[#27272A] rounded-xl space-y-2">
-              <span className="text-lg select-none">🪟</span>
-              <h4 className="text-xs font-bold text-white">Sliding Window Pattern</h4>
-              <p className="text-[10px] text-slate-500 leading-relaxed font-sans">Used for arrays, sequences, or substrings where you compute a continuous run (e.g. maximum subarray of size K).</p>
-              <div className="text-[9px] font-mono text-slate-400 pt-1">Complexity: O(N) Time • O(1) Space</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-[var(--border-hairline)] pt-4">
+            <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5">
+              <Layers className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+              <h4 className="text-sm font-medium text-[var(--text-primary)]">Sliding Window Pattern</h4>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Used for arrays or substrings where you track a contiguous range, such as maximum subarray of size K.
+              </p>
+              <div className="text-xs font-mono text-[var(--text-muted)] pt-1">O(N) time · O(1) space</div>
             </div>
 
-            <div className="p-4 bg-slate-950 border border-[#27272A] rounded-xl space-y-2">
-              <span className="text-lg select-none">🔄</span>
-              <h4 className="text-xs font-bold text-white">Two Pointers Method</h4>
-              <p className="text-[10px] text-slate-500 leading-relaxed font-sans">Sorting first then operating index pointers from both ends towards the center (e.g. Two Sum sorted, Valid Palindrome).</p>
-              <div className="text-[9px] font-mono text-slate-400 pt-1">Complexity: O(N log N) Time • O(1) Space</div>
+            <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5">
+              <Terminal className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+              <h4 className="text-sm font-medium text-[var(--text-primary)]">Two Pointers Method</h4>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Sort input first, then step index pointers from opposite ends toward the middle.
+              </p>
+              <div className="text-xs font-mono text-[var(--text-muted)] pt-1">O(N log N) time · O(1) space</div>
             </div>
 
-            <div className="p-4 bg-slate-950 border border-[#27272A] rounded-xl space-y-2">
-              <span className="text-lg select-none">🗺️</span>
-              <h4 className="text-xs font-bold text-white">Breadth First Search (BFS)</h4>
-              <p className="text-[10px] text-slate-500 leading-relaxed font-sans">Using a Queue (FIFO) to explore graph nodes layer-by-layer (e.g., shortest path, binary tree level order traversal).</p>
-              <div className="text-[9px] font-mono text-slate-400 pt-1">Complexity: O(V + E) Time • O(V) Space</div>
+            <div className="p-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5">
+              <GitBranch className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+              <h4 className="text-sm font-medium text-[var(--text-primary)]">Breadth-First Search</h4>
+              <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                Use a FIFO queue to traverse graph nodes level by level for shortest unweighted paths.
+              </p>
+              <div className="text-xs font-mono text-[var(--text-muted)] pt-1">O(V + E) time · O(V) space</div>
             </div>
           </div>
         </div>
@@ -970,46 +989,61 @@ Requirements:
 
       {/* SUB-TAB 5: MY SAVED STORIES ANSWER BANK */}
       {activeSubTab === "behavioral_bank" && (
-        <div className="space-y-3.5">
+        <div className="space-y-4">
           {savedStarStories.length > 0 ? (
             savedStarStories.map((story) => (
-              <div key={story.id} className="bg-[#111827] border border-[#27272A] p-5 rounded-[18px] space-y-4 shadow-sm">
-                <div className="flex justify-between items-start gap-4 border-b border-[#27272A] pb-3">
+              <div
+                key={story.id}
+                className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl space-y-4"
+              >
+                <div className="flex justify-between items-start gap-4 border-b border-[var(--border-hairline)] pb-3">
                   <div>
-                    <h4 className="text-xs font-bold text-white font-sans">{story.role}</h4>
-                    <span className="text-[9px] text-slate-500 font-mono block mt-1 font-bold">Created: {story.timestamp} • Rating: {story.company}</span>
+                    <h4 className="text-sm font-medium text-[var(--text-primary)]">{story.role}</h4>
+                    <span className="text-xs text-[var(--text-muted)] font-mono block mt-1">
+                      Created: {formatDisplayDate(story.timestamp)} · Rating: {story.company}
+                    </span>
                   </div>
                   <button
                     onClick={() => onDeleteStarStory(story.id)}
-                    className="text-[10px] font-bold text-[#EF4444] hover:text-red-300 font-mono cursor-pointer"
+                    className="text-xs font-medium text-[var(--negative)] hover:underline font-mono cursor-pointer"
                   >
                     Delete Story
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-[10px] text-slate-400 leading-relaxed">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs text-[var(--text-secondary)] leading-relaxed">
                   <div>
-                    <strong className="text-indigo-400 block font-mono uppercase tracking-wider mb-1">Situation</strong>
-                    <p className="bg-[#09090B] p-2.5 rounded-lg border border-[#27272A]/60">{story.situation}</p>
+                    <strong className="text-[var(--accent-ink)] block font-mono font-medium mb-1">Situation</strong>
+                    <p className="bg-[var(--bg-app)] p-3 rounded-lg border border-[var(--border-hairline)]">
+                      {story.situation}
+                    </p>
                   </div>
                   <div>
-                    <strong className="text-emerald-400 block font-mono uppercase tracking-wider mb-1">Task</strong>
-                    <p className="bg-[#09090B] p-2.5 rounded-lg border border-[#27272A]/60">{story.task}</p>
+                    <strong className="text-[var(--positive)] block font-mono font-medium mb-1">Task</strong>
+                    <p className="bg-[var(--bg-app)] p-3 rounded-lg border border-[var(--border-hairline)]">
+                      {story.task}
+                    </p>
                   </div>
                   <div>
-                    <strong className="text-amber-400 block font-mono uppercase tracking-wider mb-1">Action</strong>
-                    <p className="bg-[#09090B] p-2.5 rounded-lg border border-[#27272A]/60">{story.action}</p>
+                    <strong className="text-[var(--warning)] block font-mono font-medium mb-1">Action</strong>
+                    <p className="bg-[var(--bg-app)] p-3 rounded-lg border border-[var(--border-hairline)]">
+                      {story.action}
+                    </p>
                   </div>
                   <div>
-                    <strong className="text-rose-400 block font-mono uppercase tracking-wider mb-1">Result</strong>
-                    <p className="bg-[#09090B] p-2.5 rounded-lg border border-[#27272A]/60">{story.result}</p>
+                    <strong className="text-[var(--text-primary)] block font-mono font-medium mb-1">Result</strong>
+                    <p className="bg-[var(--bg-app)] p-3 rounded-lg border border-[var(--border-hairline)]">
+                      {story.result}
+                    </p>
                   </div>
                 </div>
 
                 {story.expertStory && (
-                  <div className="pt-3 border-t border-[#27272A]/80">
-                    <strong className="text-[10px] text-slate-500 font-mono uppercase tracking-wider block mb-1">Graded AI Model Answer Template</strong>
-                    <p className="bg-[#6D5EF8]/5 border border-[#6D5EF8]/25 p-3.5 rounded-xl font-mono text-[10.5px] text-indigo-300 whitespace-pre-line leading-relaxed">
+                  <div className="pt-3 border-t border-[var(--border-hairline)]">
+                    <strong className="text-xs text-[var(--text-muted)] font-mono font-medium block mb-1.5">
+                      Refactored model answer
+                    </strong>
+                    <p className="bg-[var(--bg-app)] border border-[var(--border-strong)] p-3.5 rounded-lg font-mono text-xs text-[var(--text-primary)] whitespace-pre-line leading-relaxed">
                       {story.expertStory}
                     </p>
                   </div>
@@ -1017,11 +1051,13 @@ Requirements:
               </div>
             ))
           ) : (
-            <div className="p-8 text-center bg-[#111827] border border-[#27272A] rounded-[18px] space-y-2 py-16 shadow-sm">
-              <span className="text-3xl block select-none">🗄️</span>
-              <h4 className="text-xs font-bold text-white">Answer Bank Empty</h4>
-              <p className="text-[10px] text-slate-500 max-w-xs mx-auto leading-relaxed">
-                You haven't saved any formatted STAR stories yet. Use the STAR Story Worksheet tab to build, grade, and catalog high-impact behavioral scenarios.
+            <div className="p-8 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-3 py-16">
+              <div className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] mx-auto flex items-center justify-center">
+                <Archive className="h-5 w-5 text-[var(--text-muted)]" strokeWidth={1.5} />
+              </div>
+              <h4 className="text-sm font-medium text-[var(--text-primary)]">Answer bank empty</h4>
+              <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto leading-relaxed">
+                Save formatted STAR stories from the STAR Worksheet tab to build your behavioral library.
               </p>
             </div>
           )}

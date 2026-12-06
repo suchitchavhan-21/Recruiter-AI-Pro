@@ -18,7 +18,7 @@ class EmbeddingGenerator:
     DIMENSION = 768
 
     def __init__(self, api_key: str = None, model_name: str = None):
-        self.api_key = api_key or settings.GEMINI_API_KEY
+        self.api_key = api_key if api_key is not None else settings.GEMINI_API_KEY
         self.model_name = model_name or settings.EMBEDDING_MODEL
         self._client = None
         self._is_gemini_active = False

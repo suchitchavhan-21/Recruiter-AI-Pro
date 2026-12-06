@@ -1,6 +1,8 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import net from "node:net";
+import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -1183,5 +1185,764 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.equal(throttledRes.status, 429);
     const throttledBody = (await throttledRes.json()) as any;
     assert.equal(throttledBody.error.code, "AI_DAILY_QUOTA_EXCEEDED");
+  });
+
+  it("blocks untrusted CSRF origins, keeps plain-HTTP prod cookies usable, and enforces prod SMTP & password rules", async () => {
+    const user = await registerAndVerifyUser("csrf-origin-qa001@example.com", "+1 555-840-0001");
+
+    // QA-001: Cross-origin state-changing request must fail 403 even with valid cookie + matching X-CSRF-Token
+    const evilOriginRes = await fetch(`${baseUrl}/api/applications`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://evil.example.com",
+        Cookie: cookieHeader(user.cookies),
+        "X-CSRF-Token": user.csrfToken
+      },
+      body: JSON.stringify({
+        company: "Evil Corp",
+        role: "Security Engineer",
+        applicantName: "Test Candidate",
+        applicantEmail: "csrf-origin-qa001@example.com"
+      })
+    });
+    assert.equal(evilOriginRes.status, 403);
+    const evilBody = (await evilOriginRes.json()) as any;
+    assert.equal(evilBody.error.code, "CSRF_ORIGIN_INVALID");
+
+    // Untrusted Referer fallback also rejected when Origin is omitted
+    const evilRefererRes = await fetch(`${baseUrl}/api/applications`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Referer: "https://attacker.invalid/phish.html",
+        Cookie: cookieHeader(user.cookies),
+        "X-CSRF-Token": user.csrfToken
+      },
+      body: JSON.stringify({
+        company: "Evil Corp",
+        role: "Security Engineer",
+        applicantName: "Test Candidate",
+        applicantEmail: "csrf-origin-qa001@example.com"
+      })
+    });
+    assert.equal(evilRefererRes.status, 403);
+
+    // Same loopback origin succeeds cleanly
+    const sameOriginRes = await fetch(`${baseUrl}/api/applications`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+        Cookie: cookieHeader(user.cookies),
+        "X-CSRF-Token": user.csrfToken
+      },
+      body: JSON.stringify({
+        company: "Safe Corp",
+        role: "Backend Engineer",
+        applicantName: "Test Candidate",
+        applicantEmail: "csrf-origin-qa001@example.com"
+      })
+    });
+    assert.equal(sameOriginRes.status, 201);
+
+    // QA-014: Backend rejects weak passwords consistently with frontend rules
+    const weakRegRes = await fetch(`${baseUrl}/api/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Weak Pass User",
+        email: "weakpass@example.com",
+        phoneNumber: "+1 555-840-0002",
+        password: "password",
+        confirmPassword: "password",
+        agreeTerms: true
+      })
+    });
+    assert.equal(weakRegRes.status, 400);
+
+    // QA-003 & QA-014 (Production HTTP checks): plain HTTP login omits Secure flag; forgot-password fails 503 without SMTP
+    const { ENV } = await import("../config/env");
+    const prevEnv = ENV.NODE_ENV;
+    (ENV as any).NODE_ENV = "production";
+    try {
+      const prodLoginRes = await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "csrf-origin-qa001@example.com",
+          password: "StrongPass123!"
+        })
+      });
+      assert.equal(prodLoginRes.status, 200);
+      const setCookies = prodLoginRes.headers.getSetCookie();
+      assert.ok(setCookies.length >= 2);
+      for (const rawCookie of setCookies) {
+        assert.equal(/;\s*Secure\b/i.test(rawCookie), false, `Plain HTTP cookie must not set Secure: ${rawCookie}`);
+        assert.match(rawCookie, /SameSite=Lax/i);
+      }
+
+      const prodForgotRes = await fetch(`${baseUrl}/api/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "csrf-origin-qa001@example.com" })
+      });
+      assert.equal(prodForgotRes.status, 503);
+      const prodForgotBody = (await prodForgotRes.json()) as any;
+      assert.equal(prodForgotBody.error.code, "SMTP_NOT_CONFIGURED");
+    } finally {
+      (ENV as any).NODE_ENV = prevEnv;
+    }
+  });
+
+  it("handles multipart upload rejections with 400, enforces 404/403 REST deletes, health/404 metadata, and FastAPI error formatting", async () => {
+    const admin = await registerAndVerifyUser("qa-rest-admin@example.com", "+1 555-850-0001");
+    await updateUserById(admin.user.id, { role: "admin" });
+    const other = await registerAndVerifyUser("qa-rest-other@example.com", "+1 555-850-0002");
+
+    // Re-login as admin to capture role=admin token
+    const adminLogin = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "qa-rest-admin@example.com", password: "StrongPass123!" })
+    });
+    const adminToken = ((await adminLogin.json()) as any).accessToken as string;
+
+    // QA-005: Multipart .exe and wrong field name must return 400 (never 500)
+    const exeForm = new FormData();
+    exeForm.append("resume", new Blob(["MZ-binary"], { type: "application/x-msdownload" }), "payload.exe");
+    const exeRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: exeForm
+    });
+    assert.equal(exeRes.status, 400);
+    assert.equal(((await exeRes.json()) as any).error.code, "INVALID_FILE_FORMAT");
+
+    const wrongFieldForm = new FormData();
+    wrongFieldForm.append("file", new Blob(["hello resume text"], { type: "text/plain" }), "resume.txt");
+    const wrongFieldRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}` },
+      body: wrongFieldForm
+    });
+    assert.equal(wrongFieldRes.status, 400);
+    assert.equal(((await wrongFieldRes.json()) as any).error.code, "LIMIT_UNEXPECTED_FILE");
+
+    // QA-016: Empty base64Data string returns EMPTY_FILE
+    const emptyBase64Res = await fetch(`${baseUrl}/api/resumes/scan`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ fileName: "blank.pdf", base64Data: "" })
+    });
+    assert.equal(emptyBase64Res.status, 400);
+    assert.equal(((await emptyBase64Res.json()) as any).error.code, "EMPTY_FILE");
+
+    // QA-015: Nonexistent DELETE returns 404; application DELETE works and enforces ownership
+    const missingResumeDel = await fetch(`${baseUrl}/api/resumes/nonexistent-id-123`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(missingResumeDel.status, 404);
+
+    const missingStarDel = await fetch(`${baseUrl}/api/star-stories/nonexistent-id-123`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(missingStarDel.status, 404);
+
+    const createAppRes = await fetch(`${baseUrl}/api/applications`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({
+        company: "Linear",
+        role: "Platform Engineer",
+        applicantName: "Test Candidate",
+        applicantEmail: "qa-rest-admin@example.com"
+      })
+    });
+    assert.equal(createAppRes.status, 201);
+    const createdAppId = ((await createAppRes.json()) as any).application.id as string;
+
+    const otherDelApp = await fetch(`${baseUrl}/api/applications/${createdAppId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${other.accessToken}` }
+    });
+    assert.equal(otherDelApp.status, 404);
+
+    const ownerDelApp = await fetch(`${baseUrl}/api/applications/${createdAppId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(ownerDelApp.status, 200);
+    const secondDelApp = await fetch(`${baseUrl}/api/applications/${createdAppId}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${adminToken}` }
+    });
+    assert.equal(secondDelApp.status, 404);
+
+    // QA-007 & QA-014: Admin missing status -> 400, weak reset password -> 400, confirmed reset blocked unless ALLOW_ADMIN_DB_RESET=true
+    const missingStatusRes = await fetch(`${baseUrl}/api/admin/users/${other.user.id}/status`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({})
+    });
+    assert.equal(missingStatusRes.status, 400);
+
+    const weakAdminResetRes = await fetch(`${baseUrl}/api/admin/users/${other.user.id}/reset-password`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ newPassword: "password" })
+    });
+    assert.equal(weakAdminResetRes.status, 400);
+
+    const blockedResetRes = await fetch(`${baseUrl}/api/admin/reset`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${adminToken}`
+      },
+      body: JSON.stringify({ confirm: "RESET_DATABASE" })
+    });
+    assert.equal(blockedResetRes.status, 403);
+    assert.equal(((await blockedResetRes.json()) as any).error.code, "ADMIN_RESET_DISABLED");
+
+    // QA-016: /api/health reports smtpConfigured; Bearer undefined -> INVALID_TOKEN; unknown /api/* -> JSON 404
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    const healthJson = (await healthRes.json()) as any;
+    assert.equal(healthJson.checks.smtpConfigured, false);
+
+    const undefinedBearerRes = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: "Bearer undefined" }
+    });
+    assert.equal(undefinedBearerRes.status, 401);
+    assert.equal(((await undefinedBearerRes.json()) as any).error.code, "INVALID_TOKEN");
+
+    const notFoundApiRes = await fetch(`${baseUrl}/api/does-not-exist-endpoint`);
+    assert.equal(notFoundApiRes.status, 404);
+    assert.equal(((await notFoundApiRes.json()) as any).error.code, "NOT_FOUND");
+
+    // QA-010: Python FastAPI array validation details serialize cleanly without [object Object]
+    const mockPyServer = http.createServer((_req, res) => {
+      res.writeHead(422, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          detail: [{ loc: ["body", "content"], msg: "String should have at least 10 characters" }]
+        })
+      );
+    });
+    await new Promise<void>((resolve) => mockPyServer.listen(0, "127.0.0.1", resolve));
+    const { ENV } = await import("../config/env");
+    const prevAiUrl = ENV.AI_SERVICE_URL;
+    try {
+      const pyAddr = mockPyServer.address() as any;
+      (ENV as any).AI_SERVICE_URL = `http://127.0.0.1:${pyAddr.port}`;
+      const { callPythonRAGIngest } = await import("../services/pythonService");
+      await assert.rejects(
+        () => callPythonRAGIngest("T", "tiny"),
+        (err: any) => {
+          assert.equal(err.statusCode, 422);
+          assert.ok(!String(err.message).includes("[object Object]"));
+          assert.ok(String(err.message).includes("content: String should have at least 10 characters"));
+          return true;
+        }
+      );
+    } finally {
+      (ENV as any).AI_SERVICE_URL = prevAiUrl;
+      await new Promise<void>((resolve) => mockPyServer.close(() => resolve()));
+    }
+
+    // QA-016: Shared auth limiter across /api/auth/login and /api/login
+    const prevAuthMax = ENV.RATE_LIMIT_MAX_AUTH;
+    (ENV as any).RATE_LIMIT_MAX_AUTH = 2;
+    const { createExpressApp } = await import("../app");
+    const limitedServer = http.createServer(createExpressApp());
+    await new Promise<void>((resolve) => limitedServer.listen(0, "127.0.0.1", resolve));
+    try {
+      const limAddr = limitedServer.address() as any;
+      const limBase = `http://127.0.0.1:${limAddr.port}`;
+      const r1 = await fetch(`${limBase}/api/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "nobody@example.com", password: "StrongPass123!" })
+      });
+      const r2 = await fetch(`${limBase}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "nobody@example.com", password: "StrongPass123!" })
+      });
+      const r3 = await fetch(`${limBase}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "nobody@example.com", password: "StrongPass123!" })
+      });
+      assert.equal(r1.status, 401);
+      assert.equal(r2.status, 401);
+      assert.equal(r3.status, 429);
+    } finally {
+      (ENV as any).RATE_LIMIT_MAX_AUTH = prevAuthMax;
+      await new Promise<void>((resolve) => limitedServer.close(() => resolve()));
+    }
+  });
+
+  it("enforces RAG Zod validation, RAG daily AI quota, and atomic concurrent refresh token rotation", async () => {
+    const ragUser = await registerAndVerifyUser("rag-qa@example.com", "+15550008811");
+
+    // 1. RAG validation rejects whitespace-only query and out-of-range top_k
+    const emptyQueryRes = await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ragUser.accessToken}`
+      },
+      body: JSON.stringify({ query: "   ", top_k: 4 })
+    });
+    assert.equal(emptyQueryRes.status, 400);
+
+    const hugeTopKRes = await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ragUser.accessToken}`
+      },
+      body: JSON.stringify({ query: "distributed cache", top_k: 500 })
+    });
+    assert.equal(hugeTopKRes.status, 400);
+
+    // 2. RAG endpoints enforce per-user AI_DAILY_USER_LIMIT (4 in test env)
+    for (let i = 0; i < 4; i++) {
+      await insertAIUsageLog({
+        userId: ragUser.user.id,
+        action: "rag_search",
+        model: "gemini-embedding-001",
+        estimatedTokens: 10
+      });
+    }
+    const ragQuotaRes = await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ragUser.accessToken}`
+      },
+      body: JSON.stringify({ query: "distributed cache", top_k: 3 })
+    });
+    assert.equal(ragQuotaRes.status, 429);
+    assert.equal(((await ragQuotaRes.json()) as any).error.code, "AI_DAILY_QUOTA_EXCEEDED");
+
+    const ragIngestQuotaRes = await fetch(`${baseUrl}/api/rag/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ragUser.accessToken}`
+      },
+      body: JSON.stringify({
+        title: "Architecture Runbook",
+        content: "Always use WAL mode and atomic transactions for session rotation."
+      })
+    });
+    assert.equal(ragIngestQuotaRes.status, 429);
+
+    // 3. Concurrent refresh token rotation succeeds once and rejects duplicate reuse atomically
+    const [refA, refB] = await Promise.all([
+      fetch(`${baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: ragUser.refreshToken })
+      }),
+      fetch(`${baseUrl}/api/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: ragUser.refreshToken })
+      })
+    ]);
+    const statuses = [refA.status, refB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 401]);
+  });
+
+  it("proxies live Express RAG requests to spawned FastAPI ai-service with owner isolation and delivers real SMTP emails over TCP", async () => {
+    const { ENV } = await import("../config/env");
+
+    const getFreePort = () =>
+      new Promise<number>((resolve, reject) => {
+        const srv = net.createServer();
+        srv.unref();
+        srv.on("error", reject);
+        srv.listen(0, "127.0.0.1", () => {
+          const addr = srv.address();
+          const port = typeof addr === "object" && addr ? addr.port : 0;
+          srv.close((err) => (err ? reject(err) : resolve(port)));
+        });
+      });
+
+    // Part 1: Live Express -> FastAPI Python RAG microservice proxy & owner isolation
+    const aiDir = path.resolve(process.cwd(), "ai-service");
+    const pythonExe =
+      process.platform === "win32"
+        ? path.join(aiDir, ".venv", "Scripts", "python.exe")
+        : path.join(aiDir, ".venv", "bin", "python");
+    assert.equal(fs.existsSync(pythonExe), true, `Expected Python venv executable at ${pythonExe}`);
+
+    const aiPort = await getFreePort();
+    const tmpVectorDir = fs.mkdtempSync(path.join(os.tmpdir(), "recruiter-ai-rag-live-"));
+    const prevAiUrl = ENV.AI_SERVICE_URL;
+    const prevAiSecret = ENV.AI_SERVICE_SECRET;
+    const testAiSecret = prevAiSecret && prevAiSecret.trim().length > 0 ? prevAiSecret.trim() : "live-test-internal-secret";
+
+    let pyProc: ChildProcess | null = null;
+    try {
+      ENV.AI_SERVICE_URL = `http://127.0.0.1:${aiPort}`;
+      ENV.AI_SERVICE_SECRET = testAiSecret;
+
+      pyProc = spawn(
+        pythonExe,
+        ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", String(aiPort)],
+        {
+          cwd: aiDir,
+          env: {
+            ...process.env,
+            NODE_ENV: "test",
+            GEMINI_API_KEY: "",
+            AI_SERVICE_HOST: "127.0.0.1",
+            AI_SERVICE_PORT: String(aiPort),
+            AI_SERVICE_SECRET: testAiSecret,
+            VECTOR_STORE_PATH: tmpVectorDir,
+            ALLOWED_ORIGINS: baseUrl
+          },
+          stdio: "pipe"
+        }
+      );
+
+      let ready = false;
+      const deadline = Date.now() + 25000;
+      while (Date.now() < deadline) {
+        if (pyProc.exitCode !== null) {
+          throw new Error(`Python ai-service exited prematurely with code ${pyProc.exitCode}`);
+        }
+        try {
+          const healthRes = await fetch(`http://127.0.0.1:${aiPort}/health`, {
+            headers: { "X-Internal-Service-Key": testAiSecret }
+          });
+          if (healthRes.ok) {
+            ready = true;
+            break;
+          }
+        } catch {
+          // Wait for uvicorn socket bind
+        }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      assert.equal(ready, true, "Spawned FastAPI ai-service did not become healthy in time");
+
+      const ownerA = await registerAndVerifyUser("rag-proxy-a@example.com", "+15550009901");
+      const ownerB = await registerAndVerifyUser("rag-proxy-b@example.com", "+15550009902");
+
+      const statusRes = await fetch(`${baseUrl}/api/rag/status`, {
+        headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+      });
+      assert.equal(statusRes.status, 200);
+      const statusJson = (await statusRes.json()) as any;
+      assert.equal(statusJson.status, "active");
+      assert.equal(statusJson.service, "FastAPI FAISS RAG Service");
+
+      // Owner A ingests a private architectural note through Express -> FastAPI
+      const ingestRes = await fetch(`${baseUrl}/api/rag/ingest`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ownerA.accessToken}`
+        },
+        body: JSON.stringify({
+          title: "Raft Quorum Playbook",
+          content: "Raft consensus requires a strict majority quorum and randomized election timeouts to prevent split votes during leader election.",
+          metadata: { role: "Backend Engineer", technology: "Distributed Systems" }
+        })
+      });
+      assert.equal(ingestRes.status, 201);
+      const ingestJson = (await ingestRes.json()) as any;
+      assert.ok(ingestJson.document_id);
+      assert.ok(ingestJson.chunks_created >= 1);
+
+      // Owner A sees the ingested document; Owner B cannot see or search or delete it
+      const listARes = await fetch(`${baseUrl}/api/rag/documents`, {
+        headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+      });
+      assert.equal(listARes.status, 200);
+      const listAJson = (await listARes.json()) as any;
+      assert.ok(listAJson.documents.some((d: any) => d.document_id === ingestJson.document_id));
+
+      const listBRes = await fetch(`${baseUrl}/api/rag/documents`, {
+        headers: { Authorization: `Bearer ${ownerB.accessToken}` }
+      });
+      assert.equal(listBRes.status, 200);
+      const listBJson = (await listBRes.json()) as any;
+      assert.equal(listBJson.documents.some((d: any) => d.document_id === ingestJson.document_id), false);
+
+      const searchARes = await fetch(`${baseUrl}/api/rag/search`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ownerA.accessToken}`
+        },
+        body: JSON.stringify({ query: "Raft majority quorum split votes", top_k: 10 })
+      });
+      assert.equal(searchARes.status, 200);
+      const searchAJson = (await searchARes.json()) as any;
+      assert.ok(Array.isArray(searchAJson.results) && searchAJson.results.length >= 1);
+      assert.ok(searchAJson.results.some((r: any) => r.document_id === ingestJson.document_id));
+
+      const searchBRes = await fetch(`${baseUrl}/api/rag/search`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${ownerB.accessToken}`
+        },
+        body: JSON.stringify({ query: "Raft majority quorum split votes", top_k: 10 })
+      });
+      assert.equal(searchBRes.status, 200);
+      const searchBJson = (await searchBRes.json()) as any;
+      assert.equal(searchBJson.results.some((r: any) => r.document_id === ingestJson.document_id), false);
+
+      const delBRes = await fetch(`${baseUrl}/api/rag/documents/${encodeURIComponent(ingestJson.document_id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${ownerB.accessToken}` }
+      });
+      assert.equal(delBRes.status, 403);
+
+      const delARes = await fetch(`${baseUrl}/api/rag/documents/${encodeURIComponent(ingestJson.document_id)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+      });
+      assert.equal(delARes.status, 200);
+    } finally {
+      ENV.AI_SERVICE_URL = prevAiUrl;
+      ENV.AI_SERVICE_SECRET = prevAiSecret;
+      if (pyProc && pyProc.exitCode === null) {
+        pyProc.kill();
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      fs.rmSync(tmpVectorDir, { recursive: true, force: true });
+    }
+
+    // Part 2: Real nodemailer SMTP delivery against an in-process TCP SMTP sink
+    const receivedRcpts: string[] = [];
+    const receivedBodies: string[] = [];
+    const sockets = new Set<net.Socket>();
+    const smtpServer = net.createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      let buffer = "";
+      let inData = false;
+      let authStep = 0;
+      let currentData = "";
+      socket.write("220 localhost ESMTP TestSink\r\n");
+
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        while (true) {
+          if (inData) {
+            const endIdx = buffer.indexOf("\r\n.\r\n");
+            if (endIdx === -1) break;
+            currentData += buffer.slice(0, endIdx);
+            buffer = buffer.slice(endIdx + 5);
+            inData = false;
+            receivedBodies.push(currentData);
+            currentData = "";
+            socket.write("250 2.0.0 Ok: queued\r\n");
+            continue;
+          }
+          const lineIdx = buffer.indexOf("\r\n");
+          if (lineIdx === -1) break;
+          const line = buffer.slice(0, lineIdx);
+          buffer = buffer.slice(lineIdx + 2);
+          const upper = line.toUpperCase();
+
+          if (authStep === 1) {
+            authStep = 2;
+            socket.write("334 UGFzc3dvcmQ6\r\n");
+          } else if (authStep === 2) {
+            authStep = 0;
+            socket.write("235 2.7.0 Authentication successful\r\n");
+          } else if (upper.startsWith("EHLO")) {
+            socket.write("250-localhost\r\n250 AUTH PLAIN LOGIN\r\n");
+          } else if (upper.startsWith("HELO")) {
+            socket.write("250 localhost\r\n");
+          } else if (upper.startsWith("AUTH PLAIN")) {
+            socket.write("235 2.7.0 Authentication successful\r\n");
+          } else if (upper.startsWith("AUTH LOGIN")) {
+            authStep = 1;
+            socket.write("334 VXNlcm5hbWU6\r\n");
+          } else if (upper.startsWith("MAIL FROM:")) {
+            socket.write("250 2.1.0 Ok\r\n");
+          } else if (upper.startsWith("RCPT TO:")) {
+            receivedRcpts.push(line);
+            socket.write("250 2.1.5 Ok\r\n");
+          } else if (upper === "DATA") {
+            inData = true;
+            socket.write("354 End data with <CR><LF>.<CR><LF>\r\n");
+          } else if (upper === "QUIT") {
+            socket.write("221 2.0.0 Bye\r\n");
+            socket.end();
+          } else {
+            socket.write("250 Ok\r\n");
+          }
+        }
+      });
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      smtpServer.on("error", reject);
+      smtpServer.listen(0, "127.0.0.1", () => resolve());
+    });
+
+    const smtpAddr = smtpServer.address() as net.AddressInfo;
+    const prevSmtpHost = ENV.SMTP_HOST;
+    const prevSmtpPort = ENV.SMTP_PORT;
+    const prevSmtpUser = ENV.SMTP_USER;
+    const prevSmtpPass = ENV.SMTP_PASS;
+
+    try {
+      ENV.SMTP_HOST = "127.0.0.1";
+      ENV.SMTP_PORT = smtpAddr.port;
+      ENV.SMTP_USER = "smtp-user";
+      ENV.SMTP_PASS = "smtp-pass";
+
+      const emailMod = await import(`../services/email.service?liveSmtp=${Date.now()}`);
+      assert.equal(emailMod.isSmtpConfigured(), true);
+      await emailMod.sendVerificationEmail("smtp-verify@example.com", "verify-tok-999", "https://app.example.test");
+      await emailMod.sendPasswordResetEmail("smtp-verify@example.com", "reset-tok-888", "https://app.example.test");
+
+      assert.equal(receivedRcpts.length, 2);
+      assert.ok(receivedRcpts.every((r) => r.includes("smtp-verify@example.com")));
+      assert.equal(receivedBodies.length, 2);
+      assert.ok(receivedBodies[0].includes("Verify Your Email Address - Recruiter AI Pro"));
+      assert.ok(receivedBodies[0].includes("verify-tok-999"));
+      assert.ok(receivedBodies[1].includes("Password Reset Request - Recruiter AI Pro"));
+      assert.ok(receivedBodies[1].includes("reset-tok-888"));
+    } finally {
+      ENV.SMTP_HOST = prevSmtpHost;
+      ENV.SMTP_PORT = prevSmtpPort;
+      ENV.SMTP_USER = prevSmtpUser;
+      ENV.SMTP_PASS = prevSmtpPass;
+      for (const s of sockets) s.destroy();
+      await new Promise<void>((resolve) => smtpServer.close(() => resolve()));
+    }
+  });
+
+  it("secures POST /api/interviews/live-token with auth and fail-closed 503 when Gemini is unconfigured", async () => {
+    const unauth = await fetch(`${baseUrl}/api/interviews/live-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: "Backend Engineer" })
+    });
+    assert.equal(unauth.status, 401);
+
+    const liveUser = await registerAndVerifyUser("live-token-user@example.com", "+15550009911");
+    const unavailableRes = await fetch(`${baseUrl}/api/interviews/live-token`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${liveUser.accessToken}`
+      },
+      body: JSON.stringify({
+        role: "Backend Engineer",
+        companyName: "Stripe",
+        questionText: "Explain idempotency keys."
+      })
+    });
+    assert.equal(unavailableRes.status, 503);
+    const unavailableJson = (await unavailableRes.json()) as any;
+    assert.equal(unavailableJson.error?.code, "AI_SERVICE_UNAVAILABLE");
+  });
+
+  it("provides standalone SQLite RAG fallback with strict owner isolation when Python ai-service is offline", async () => {
+    const ownerA = await registerAndVerifyUser("sqlite-rag-a@example.com", "+15550007701");
+    const ownerB = await registerAndVerifyUser("sqlite-rag-b@example.com", "+15550007702");
+
+    const statusRes = await fetch(`${baseUrl}/api/rag/status`, {
+      headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+    });
+    assert.equal(statusRes.status, 200);
+    const statusJson = (await statusRes.json()) as any;
+    assert.equal(statusJson.status, "fallback");
+
+    // Ingest directly into SQLite RAG store when FastAPI is offline
+    const ingestRes = await fetch(`${baseUrl}/api/rag/ingest`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ownerA.accessToken}`
+      },
+      body: JSON.stringify({
+        title: "Kafka Idempotency Notes",
+        content: "# Consumer Deduplication\nAlways store processed message IDs in an ACID database transaction to guarantee exactly-once state updates.",
+        metadata: { role: "Backend Engineer" }
+      })
+    });
+    assert.equal(ingestRes.status, 201);
+    const ingestJson = (await ingestRes.json()) as any;
+    assert.ok(ingestJson.document_id);
+    assert.equal(ingestJson.storage_backend, "sqlite-fallback");
+
+    // Owner A lists & finds the chunk; Owner B cannot see, search, or delete it
+    const listARes = await fetch(`${baseUrl}/api/rag/documents`, {
+      headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+    });
+    const listAJson = (await listARes.json()) as any;
+    assert.ok(listAJson.documents.some((d: any) => d.document_id === ingestJson.document_id));
+
+    const listBRes = await fetch(`${baseUrl}/api/rag/documents`, {
+      headers: { Authorization: `Bearer ${ownerB.accessToken}` }
+    });
+    const listBJson = (await listBRes.json()) as any;
+    assert.equal(listBJson.documents.some((d: any) => d.document_id === ingestJson.document_id), false);
+
+    const searchARes = await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ownerA.accessToken}`
+      },
+      body: JSON.stringify({ query: "Kafka Consumer Deduplication ACID", top_k: 4 })
+    });
+    assert.equal(searchARes.status, 200);
+    const searchAJson = (await searchARes.json()) as any;
+    assert.ok(searchAJson.results.some((r: any) => r.document_id === ingestJson.document_id));
+
+    const searchBRes = await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${ownerB.accessToken}`
+      },
+      body: JSON.stringify({ query: "Kafka Consumer Deduplication ACID", top_k: 4 })
+    });
+    assert.equal(searchBRes.status, 200);
+    const searchBJson = (await searchBRes.json()) as any;
+    assert.equal(searchBJson.results.length, 0);
+
+    const delBRes = await fetch(`${baseUrl}/api/rag/documents/${encodeURIComponent(ingestJson.document_id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${ownerB.accessToken}` }
+    });
+    assert.equal(delBRes.status, 403);
+
+    const delARes = await fetch(`${baseUrl}/api/rag/documents/${encodeURIComponent(ingestJson.document_id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${ownerA.accessToken}` }
+    });
+    assert.equal(delARes.status, 200);
   });
 });

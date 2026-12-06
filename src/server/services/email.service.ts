@@ -3,9 +3,13 @@ import { ENV } from "../config/env";
 
 let transporter: Transporter | null = null;
 
+export function isSmtpConfigured(): boolean {
+  return Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
+}
+
 function getEmailTransporter(): Transporter {
   if (!transporter) {
-    if (ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS) {
+    if (isSmtpConfigured()) {
       transporter = nodemailer.createTransport({
         host: ENV.SMTP_HOST,
         port: ENV.SMTP_PORT,
@@ -15,7 +19,10 @@ function getEmailTransporter(): Transporter {
         }
       });
     } else {
-      // Safe fallback console transporter for development / testing
+      if (ENV.NODE_ENV === "production") {
+        console.warn("[MAIL WARNING] SMTP_HOST/SMTP_USER/SMTP_PASS are not configured in production; emails will only write to console outbox.");
+      }
+      // Safe fallback console transporter for development / testing / local container preview
       transporter = {
         sendMail: async (mailOptions: any) => {
           console.log("\n==============================================");

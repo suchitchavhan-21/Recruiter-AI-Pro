@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from "express";
+import multer from "multer";
 import { ENV } from "../config/env";
 
 export function centralErrorHandler(
@@ -7,18 +8,36 @@ export function centralErrorHandler(
   res: Response,
   next: NextFunction
 ) {
-  const statusCode = typeof err.statusCode === "number" ? err.statusCode : 500;
-  const errorCode = err.code || "INTERNAL_SERVER_ERROR";
-  const isProdInternalError = ENV.NODE_ENV === "production" && statusCode >= 500 && !err.expose;
+  let statusCode = typeof err?.statusCode === "number" ? err.statusCode : 500;
+  let errorCode = err?.code || "INTERNAL_SERVER_ERROR";
+  let rawMessage = err?.message || "An unexpected system error occurred.";
+
+  if (err instanceof multer.MulterError) {
+    if (err.code === "LIMIT_FILE_SIZE") {
+      statusCode = 413;
+      errorCode = "FILE_TOO_LARGE";
+      rawMessage = "Uploaded file exceeds the maximum allowed size limit.";
+    } else {
+      statusCode = 400;
+      errorCode = err.code || "INVALID_UPLOAD";
+      rawMessage = err.message || "Invalid multipart file upload request.";
+    }
+  }
+
+  const isProdInternalError = ENV.NODE_ENV === "production" && statusCode >= 500 && !err?.expose;
   const errorMessage = isProdInternalError
     ? "An unexpected internal server error occurred."
-    : err.message || "An unexpected system error occurred.";
+    : rawMessage;
 
   // Safe structured error logging (omitting tokens/passwords)
-  console.error(`[SERVER ERROR] [${req.method} ${req.path}] Status: ${statusCode} Code: ${errorCode}`, {
-    message: err.message,
-    stack: ENV.NODE_ENV === "development" ? err.stack : undefined
-  });
+  if (statusCode >= 500) {
+    console.error(`[SERVER ERROR] [${req.method} ${req.path}] Status: ${statusCode} Code: ${errorCode}`, {
+      message: rawMessage,
+      stack: ENV.NODE_ENV === "development" ? err?.stack : undefined
+    });
+  } else {
+    console.warn(`[CLIENT ERROR] [${req.method} ${req.path}] Status: ${statusCode} Code: ${errorCode}: ${rawMessage}`);
+  }
 
   if (res.headersSent) {
     return next(err);
@@ -29,7 +48,7 @@ export function centralErrorHandler(
     error: {
       code: errorCode,
       message: errorMessage,
-      ...(ENV.NODE_ENV === "development" ? { debug: err.stack } : {})
+      ...(ENV.NODE_ENV === "development" && statusCode >= 500 ? { debug: err?.stack } : {})
     }
   });
 }

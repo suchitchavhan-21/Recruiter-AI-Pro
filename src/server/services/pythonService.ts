@@ -7,6 +7,10 @@ let isPythonServiceReady = false;
 
 export const AI_SERVICE_URL = ENV.AI_SERVICE_URL;
 
+function getAiServiceUrl(): string {
+  return ENV.AI_SERVICE_URL || process.env.AI_SERVICE_URL || AI_SERVICE_URL;
+}
+
 export class PythonServiceHttpError extends Error {
   statusCode: number;
 
@@ -23,6 +27,36 @@ function buildPythonServiceHeaders(extraHeaders?: Record<string, string>): Recor
     headers["X-Internal-Service-Key"] = ENV.AI_SERVICE_SECRET.trim();
   }
   return headers;
+}
+
+function formatPythonErrorDetail(parsed: any, fallback: string): string {
+  const raw = parsed?.detail ?? parsed?.error?.message ?? parsed?.error ?? parsed?.message;
+  if (typeof raw === "string" && raw.trim()) {
+    return raw;
+  }
+  if (Array.isArray(raw)) {
+    const parts = raw.map((item) => {
+      if (typeof item === "string") return item;
+      if (item && typeof item === "object") {
+        const loc = Array.isArray(item.loc)
+          ? item.loc.filter((part: unknown) => part !== "body").join(".")
+          : "";
+        const msg = typeof item.msg === "string" ? item.msg : JSON.stringify(item);
+        return loc ? `${loc}: ${msg}` : msg;
+      }
+      return String(item);
+    });
+    return parts.filter(Boolean).join("; ") || fallback;
+  }
+  if (raw && typeof raw === "object") {
+    if (typeof raw.message === "string") return raw.message;
+    try {
+      return JSON.stringify(raw);
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
 }
 
 async function fetchPythonJson(
@@ -47,7 +81,7 @@ async function fetchPythonJson(
     if (bodyText) {
       try {
         const parsed = JSON.parse(bodyText);
-        detail = parsed?.detail || parsed?.error?.message || parsed?.error || bodyText;
+        detail = formatPythonErrorDetail(parsed, bodyText);
       } catch {
         detail = bodyText;
       }
@@ -76,7 +110,7 @@ export function startPythonAIService(): void {
         ...process.env,
         PYTHONPATH: aiServiceDir,
         GEMINI_API_KEY: ENV.GEMINI_API_KEY || "",
-        GEMINI_MODEL: "gemini-3.8-flash",
+        GEMINI_MODEL: "gemini-3.5-flash",
         EMBEDDING_MODEL: "gemini-embedding-001",
         AI_SERVICE_SECRET: ENV.AI_SERVICE_SECRET || ""
       },
@@ -114,7 +148,7 @@ export function startPythonAIService(): void {
     // Run health check ping
     setTimeout(async () => {
       try {
-        const res = await fetch(`${AI_SERVICE_URL}/health`);
+        const res = await fetch(`${getAiServiceUrl()}/health`);
         if (res.ok) {
           isPythonServiceReady = true;
           console.log("✅ [PYTHON AI SERVICE] Health check passed.");
@@ -134,7 +168,7 @@ export function startPythonAIService(): void {
  */
 export async function checkPythonServiceHealth(): Promise<{ ready: boolean; stats?: any }> {
   try {
-    const res = await fetch(`${AI_SERVICE_URL}/health`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${getAiServiceUrl()}/health`, { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
       const data = await res.json();
       isPythonServiceReady = true;
@@ -158,7 +192,7 @@ export async function callPythonRAGGenerateInterview(params: {
   ownerId?: string;
 }): Promise<any | null> {
   try {
-    const res = await fetch(`${AI_SERVICE_URL}/api/v1/rag/generate-interview`, {
+    const res = await fetch(`${getAiServiceUrl()}/api/v1/rag/generate-interview`, {
       method: "POST",
       headers: buildPythonServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
@@ -188,7 +222,7 @@ export async function callPythonRAGGenerateInterview(params: {
  */
 export async function callPythonRAGSearch(query: string, topK: number = 4, ownerId?: string): Promise<any> {
   return fetchPythonJson(
-    `${AI_SERVICE_URL}/api/v1/rag/search`,
+    `${getAiServiceUrl()}/api/v1/rag/search`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -209,7 +243,7 @@ export async function callPythonRAGIngest(
   ownerId?: string
 ): Promise<any> {
   return fetchPythonJson(
-    `${AI_SERVICE_URL}/api/v1/documents/ingest`,
+    `${getAiServiceUrl()}/api/v1/documents/ingest`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -232,7 +266,7 @@ export async function callPythonRAGIngest(
  */
 export async function callPythonRAGUploadFile(formData: FormData): Promise<any> {
   return fetchPythonJson(
-    `${AI_SERVICE_URL}/api/v1/documents/upload`,
+    `${getAiServiceUrl()}/api/v1/documents/upload`,
     {
       method: "POST",
       body: formData
@@ -247,7 +281,7 @@ export async function callPythonRAGUploadFile(formData: FormData): Promise<any> 
  */
 export async function callPythonRAGListDocuments(ownerId?: string): Promise<any> {
   const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
-  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/documents${qs}`, undefined, "RAG list documents", 5000);
+  return fetchPythonJson(`${getAiServiceUrl()}/api/v1/documents${qs}`, undefined, "RAG list documents", 5000);
 }
 
 /**
@@ -256,7 +290,7 @@ export async function callPythonRAGListDocuments(ownerId?: string): Promise<any>
 export async function callPythonRAGDeleteDocument(documentId: string, ownerId?: string): Promise<any> {
   const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
   return fetchPythonJson(
-    `${AI_SERVICE_URL}/api/v1/documents/${encodeURIComponent(documentId)}${qs}`,
+    `${getAiServiceUrl()}/api/v1/documents/${encodeURIComponent(documentId)}${qs}`,
     { method: "DELETE" },
     "RAG delete document",
     5000
@@ -267,5 +301,5 @@ export async function callPythonRAGDeleteDocument(documentId: string, ownerId?: 
  * Fetches RAG pipeline stats.
  */
 export async function callPythonRAGStats(): Promise<any> {
-  return fetchPythonJson(`${AI_SERVICE_URL}/api/v1/rag/stats`, undefined, "RAG stats", 5000);
+  return fetchPythonJson(`${getAiServiceUrl()}/api/v1/rag/stats`, undefined, "RAG stats", 5000);
 }

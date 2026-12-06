@@ -47,26 +47,26 @@ export class WorkspaceErrorBoundary extends React.Component<
     return (
       <div
         role="alert"
-        className="max-w-lg mx-auto my-12 p-6 glass-panel rounded-2xl border border-rose-500/30 space-y-4 text-center"
+        className="max-w-lg mx-auto my-12 p-6 bg-[var(--bg-card)] rounded-xl border border-[var(--negative)]/40 space-y-4 text-center"
       >
-        <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center mx-auto">
-          <AlertTriangle className="h-5 w-5" />
+        <div className="w-11 h-11 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-[var(--negative)] flex items-center justify-center mx-auto">
+          <AlertTriangle className="h-5 w-5" strokeWidth={1.5} />
         </div>
         <div className="space-y-1">
-          <h3 className="text-sm font-bold text-white">Workspace Module Interrupted</h3>
-          <p className="text-xs text-slate-400 leading-relaxed">
+          <h3 className="text-sm font-medium text-[var(--text-primary)]">Workspace Module Interrupted</h3>
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             A component encountered an unexpected state. Your saved SQLite records remain intact.
           </p>
           {this.state.errorMessage && (
-            <p className="text-[10px] font-mono text-rose-300 break-words pt-1">{this.state.errorMessage}</p>
+            <p className="text-xs font-mono text-[var(--negative)] break-words pt-1">{this.state.errorMessage}</p>
           )}
         </div>
         <button
           type="button"
           onClick={this.handleRecover}
-          className="px-4 py-2 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          className="h-9 px-4 btn-primary rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
           <span>Recover Workspace</span>
         </button>
       </div>

@@ -17,25 +17,25 @@ export function EmailVerification({
   onDismiss
 }: EmailVerificationProps) {
   return (
-    <div className="p-4 bg-emerald-950/40 border border-emerald-500/30 rounded-xl text-left space-y-2.5 shadow-lg shadow-emerald-950/30">
+    <div className="p-4 bg-[#141415] border border-[#4cc38a]/35 rounded-xl text-left space-y-2.5">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-emerald-300 font-semibold text-xs sm:text-sm">
-          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
+        <div className="flex items-center gap-2 text-[#4cc38a] font-medium text-xs sm:text-sm">
+          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
           <span>Account Verification Required</span>
         </div>
         {onDismiss && (
           <button
             type="button"
             onClick={onDismiss}
-            className="text-[11px] text-emerald-400 hover:underline cursor-pointer"
+            className="text-xs text-[#85858b] hover:text-[#ededed] cursor-pointer transition-colors"
           >
             Dismiss
           </button>
         )}
       </div>
 
-      <p className="text-xs text-emerald-200/90 leading-relaxed">
-        A verification link was generated for <strong className="text-white">{email}</strong>.
+      <p className="text-xs text-[#a1a1a6] leading-relaxed">
+        A verification link was generated for <strong className="text-[#ededed] font-medium">{email}</strong>.
       </p>
 
       {verificationLink && (
@@ -44,16 +44,16 @@ export function EmailVerification({
             type="button"
             onClick={onVerifyAndLogin}
             disabled={isLoading}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 shadow-xs"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4cc38a] hover:bg-[#5cd098] text-[#141415] text-xs font-medium rounded-lg transition-colors cursor-pointer disabled:opacity-60"
           >
             {isLoading ? (
               <>
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-white" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-[#141415]" strokeWidth={1.75} />
                 <span>Verifying & Signing In...</span>
               </>
             ) : (
               <>
-                <Mail className="h-3.5 w-3.5" />
+                <Mail className="h-3.5 w-3.5" strokeWidth={1.5} />
                 <span>Verify Email & Sign In</span>
               </>
             )}

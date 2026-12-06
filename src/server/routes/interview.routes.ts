@@ -1,10 +1,11 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { 
   analyzeJdHandler, 
   evaluateInterviewHandler, 
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
   generateFollowUpHandler,
+  issueLiveVoiceTokenHandler,
   listInterviewsHandler, 
   getInterviewByIdHandler, 
   deleteInterviewHandler,
@@ -17,6 +18,7 @@ import {
   generateDraftAnswerSchema,
   evaluateStarSchema,
   followUpSchema,
+  liveVoiceTokenSchema,
   saveStarSchema
 } from "../controllers/interview.controller";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
@@ -25,30 +27,40 @@ import { createRateLimiter, resolveClientIp } from "../middleware/security";
 import { enforceAiQuota } from "../middleware/aiQuota";
 import { ENV } from "../config/env";
 
-const aiLimiter = createRateLimiter({
-  windowMs: ENV.RATE_LIMIT_WINDOW_MS,
-  max: ENV.RATE_LIMIT_MAX_AI,
-  message: "AI rate limit reached. Please wait a moment before sending additional requests.",
-  keyGenerator: (req) => (req as AuthenticatedRequest).user?.userId || resolveClientIp(req)
-});
+function createDefaultAiLimiter(): RequestHandler {
+  return createRateLimiter({
+    windowMs: ENV.RATE_LIMIT_WINDOW_MS,
+    max: ENV.RATE_LIMIT_MAX_AI,
+    message: "AI rate limit reached. Please wait a moment before sending additional requests.",
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.userId || resolveClientIp(req)
+  });
+}
 
-export const interviewRouter = Router();
+export function createInterviewRouter(sharedAiLimiter?: RequestHandler): Router {
+  const router = Router();
+  const aiLimiter = sharedAiLimiter || createDefaultAiLimiter();
 
-interviewRouter.use(requireAuth);
+  router.use(requireAuth);
 
-interviewRouter.post("/analyze-jd", aiLimiter, enforceAiQuota("analyze_jd"), validateBody(analyzeJdSchema), analyzeJdHandler);
-interviewRouter.post("/evaluate", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
-interviewRouter.post("/evaluate-interview", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
-interviewRouter.post("/generate-draft-answer", aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
-interviewRouter.post("/evaluate-star", aiLimiter, enforceAiQuota("evaluate_star"), validateBody(evaluateStarSchema), evaluateStarHandler);
-interviewRouter.post("/follow-up", aiLimiter, enforceAiQuota("follow_up_probe"), validateBody(followUpSchema), generateFollowUpHandler);
+  router.post("/analyze-jd", aiLimiter, enforceAiQuota("analyze_jd"), validateBody(analyzeJdSchema), analyzeJdHandler);
+  router.post("/evaluate", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
+  router.post("/evaluate-interview", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
+  router.post("/generate-draft-answer", aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
+  router.post("/evaluate-star", aiLimiter, enforceAiQuota("evaluate_star"), validateBody(evaluateStarSchema), evaluateStarHandler);
+  router.post("/follow-up", aiLimiter, enforceAiQuota("follow_up_probe"), validateBody(followUpSchema), generateFollowUpHandler);
+  router.post("/live-token", aiLimiter, enforceAiQuota("live_voice_session"), validateBody(liveVoiceTokenSchema), issueLiveVoiceTokenHandler);
 
-interviewRouter.get("/", listInterviewsHandler);
-interviewRouter.delete("/", clearInterviewsHandler);
-interviewRouter.get("/history", listInterviewsHandler);
-interviewRouter.get("/history/:id", getInterviewByIdHandler);
-interviewRouter.get("/star-stories", listStarStoriesHandler);
-interviewRouter.post("/star-stories", validateBody(saveStarSchema), saveStarStoryHandler);
-interviewRouter.delete("/star-stories/:id", deleteStarStoryHandler);
-interviewRouter.get("/:id", getInterviewByIdHandler);
-interviewRouter.delete("/:id", deleteInterviewHandler);
+  router.get("/", listInterviewsHandler);
+  router.delete("/", clearInterviewsHandler);
+  router.get("/history", listInterviewsHandler);
+  router.get("/history/:id", getInterviewByIdHandler);
+  router.get("/star-stories", listStarStoriesHandler);
+  router.post("/star-stories", validateBody(saveStarSchema), saveStarStoryHandler);
+  router.delete("/star-stories/:id", deleteStarStoryHandler);
+  router.get("/:id", getInterviewByIdHandler);
+  router.delete("/:id", deleteInterviewHandler);
+
+  return router;
+}
+
+export const interviewRouter = createInterviewRouter();

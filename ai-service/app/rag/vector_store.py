@@ -36,6 +36,8 @@ class VectorStore:
         self.documents_registry: Dict[str, Dict[str, Any]] = {}
         self.vectors: np.ndarray = np.empty((0, self.dimension), dtype=np.float32)
         self.faiss_index = None
+        self.store_meta_path = os.path.join(default_vec_dir, f"{os.path.basename(self.index_path)}.meta.json")
+        self.vector_space_mode: Optional[str] = None
 
         self._init_store()
 
@@ -69,7 +71,17 @@ class VectorStore:
                 print(f"[VECTOR STORE] Error reading vector array: {e}")
                 self.vectors = np.empty((0, self.dimension), dtype=np.float32)
 
-        # 4. Load or rebuild FAISS index
+        # 4. Load persisted vector-space mode metadata when present
+        if os.path.exists(self.store_meta_path):
+            try:
+                with open(self.store_meta_path, "r", encoding="utf-8") as f:
+                    meta_obj = json.load(f)
+                    if isinstance(meta_obj, dict):
+                        self.vector_space_mode = meta_obj.get("vector_space_mode")
+            except Exception:
+                self.vector_space_mode = None
+
+        # 5. Load or rebuild FAISS index
         if FAISS_AVAILABLE:
             if os.path.exists(self.index_path) and len(self.chunks_metadata) > 0:
                 try:
@@ -124,6 +136,14 @@ class VectorStore:
                 faiss.write_index(self.faiss_index, self.index_path)
             except Exception as e:
                 print(f"[VECTOR STORE] Error saving FAISS index: {e}")
+
+        # Save vector space metadata
+        if self.vector_space_mode:
+            try:
+                with open(self.store_meta_path, "w", encoding="utf-8") as f:
+                    json.dump({"vector_space_mode": self.vector_space_mode}, f)
+            except Exception as e:
+                print(f"[VECTOR STORE] Error saving vector space metadata: {e}")
 
     def add_chunks(
         self,
@@ -185,11 +205,10 @@ class VectorStore:
         tech_filter: Optional[str],
         owner_id: Optional[str] = None
     ) -> bool:
-        if owner_id:
-            doc_scope = meta.get("scope", "global")
-            doc_owner = meta.get("owner_id")
-            if doc_scope == "private" and doc_owner != owner_id:
-                return False
+        doc_scope = meta.get("scope", "global")
+        doc_owner = meta.get("owner_id")
+        if doc_scope == "private" and (not owner_id or doc_owner != owner_id):
+            return False
         if role_filter:
             role_val = str(meta.get("role") or "").lower()
             if role_filter.lower() not in role_val:
@@ -297,9 +316,12 @@ class VectorStore:
         if not doc_entry:
             return False
 
+        meta = doc_entry.get("metadata", {})
+        doc_scope = meta.get("scope", "global")
+        if doc_scope == "private" and (not owner_id or meta.get("owner_id") != owner_id):
+            raise PermissionError("Cannot delete another user's private document without matching owner credentials.")
         if owner_id:
-            meta = doc_entry.get("metadata", {})
-            if meta.get("scope", "global") == "global" or meta.get("owner_id") != owner_id:
+            if doc_scope == "global" or meta.get("owner_id") != owner_id:
                 raise PermissionError("Cannot delete a shared curriculum guide or another user's private document.")
 
         del self.documents_registry[document_id]
@@ -336,13 +358,27 @@ class VectorStore:
     def list_documents(self, owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """Returns indexed documents filtered for visibility (global curriculum + caller private docs)."""
         docs = list(self.documents_registry.values())
-        if not owner_id:
-            return docs
         return [
             d for d in docs
             if d.get("metadata", {}).get("scope", "global") != "private"
-            or d.get("metadata", {}).get("owner_id") == owner_id
+            or (owner_id is not None and d.get("metadata", {}).get("owner_id") == owner_id)
         ]
+
+    def rebuild_vectors(self, embeddings: np.ndarray, vector_space_mode: Optional[str] = None) -> None:
+        """Replaces stored vectors and rebuilds FAISS index after re-embedding."""
+        if embeddings.shape[0] != len(self.chunks_metadata):
+            raise ValueError("Embeddings count must match chunks_metadata count.")
+        norms = np.linalg.norm(embeddings, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+        self.vectors = (embeddings / norms).astype(np.float32)
+        if vector_space_mode:
+            self.vector_space_mode = vector_space_mode
+        if FAISS_AVAILABLE:
+            import faiss
+            self.faiss_index = faiss.IndexFlatIP(self.dimension)
+            if self.vectors.shape[0] > 0:
+                self.faiss_index.add(self.vectors)
+        self.save()
 
     def get_stats(self) -> Dict[str, Any]:
         """Returns vector database status and statistics."""

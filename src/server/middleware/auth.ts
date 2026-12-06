@@ -60,15 +60,31 @@ export function signAccessToken(payload: {
 }
 
 export function signRefreshToken(payload: { userId: string }): string {
-  return jwt.sign(payload, ENV.JWT_REFRESH_SECRET, { expiresIn: "7d" });
+  return jwt.sign(payload, ENV.JWT_REFRESH_SECRET, {
+    expiresIn: "7d",
+    jwtid: crypto.randomUUID()
+  });
+}
+
+export type VerifyTokenResult =
+  | { ok: true; payload: AccessTokenPayload }
+  | { ok: false; reason: "expired" | "invalid" };
+
+export function verifyAccessTokenDetailed(token: string): VerifyTokenResult {
+  try {
+    const payload = jwt.verify(token, ENV.JWT_SECRET) as AccessTokenPayload;
+    return { ok: true, payload };
+  } catch (err: any) {
+    if (err?.name === "TokenExpiredError") {
+      return { ok: false, reason: "expired" };
+    }
+    return { ok: false, reason: "invalid" };
+  }
 }
 
 export function verifyAccessToken(token: string): AccessTokenPayload | null {
-  try {
-    return jwt.verify(token, ENV.JWT_SECRET) as AccessTokenPayload;
-  } catch {
-    return null;
-  }
+  const result = verifyAccessTokenDetailed(token);
+  return result.ok ? result.payload : null;
 }
 
 export function verifyRefreshToken(token: string): { userId: string } | null {
@@ -135,16 +151,20 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
     });
   }
 
-  const payload = verifyAccessToken(token);
-  if (!payload) {
+  const tokenCheck = verifyAccessTokenDetailed(token);
+  if (!tokenCheck.ok) {
+    const isExpired = tokenCheck.reason === "expired";
     return res.status(401).json({
       success: false,
       error: {
-        code: "TOKEN_EXPIRED",
-        message: "Your session token has expired. Please refresh or log in again."
+        code: isExpired ? "TOKEN_EXPIRED" : "INVALID_TOKEN",
+        message: isExpired
+          ? "Your session token has expired. Please refresh or log in again."
+          : "Authentication token is invalid."
       }
     });
   }
+  const payload = tokenCheck.payload;
 
   try {
     const user = await findUserById(payload.userId);

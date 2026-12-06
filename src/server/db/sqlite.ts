@@ -297,6 +297,30 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_user_ts ON ai_usage_logs(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS rag_documents (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  character_count INTEGER NOT NULL DEFAULT 0,
+  chunk_count INTEGER NOT NULL DEFAULT 0,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rag_docs_owner ON rag_documents(owner_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS rag_chunks (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL REFERENCES rag_documents(id) ON DELETE CASCADE,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  chunk_index INTEGER NOT NULL,
+  text_content TEXT NOT NULL,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_rag_chunks_owner_doc ON rag_chunks(owner_id, document_id);
 `;
 
 function ensureColumnExists(
@@ -333,7 +357,6 @@ function importLegacyJsonIfEmpty(db: DatabaseSync): void {
 
   const candidates = [
     process.env.LEGACY_JSON_PATH,
-    LEGACY_PROD_JSON,
     LEGACY_ROOT_JSON
   ].filter((p): p is string => Boolean(p && fs.existsSync(p)));
 

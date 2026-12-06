@@ -1,6 +1,15 @@
 import { Request, Response, NextFunction } from "express";
 import { z, ZodSchema, ZodError } from "zod";
 
+export const strongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters long.")
+  .max(128, "Password must not exceed 128 characters.")
+  .regex(/[A-Z]/, "Password must include at least one uppercase letter (A-Z).")
+  .regex(/[a-z]/, "Password must include at least one lowercase letter (a-z).")
+  .regex(/[0-9]/, "Password must include at least one digit (0-9).")
+  .regex(/[^A-Za-z0-9]/, "Password must include at least one special character (@, $, !, %, etc.).");
+
 export const safeProfilePhotoSchema = z
   .string()
   .max(700_000, "Profile photo payload must not exceed ~500KB.")

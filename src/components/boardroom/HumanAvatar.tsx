@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { MicOff, Activity, Sparkles } from "lucide-react";
+import { MicOff, Activity, Loader2 } from "lucide-react";
 import { FacialExpression } from "./types";
 
 interface HumanAvatarProps {
@@ -248,38 +248,24 @@ export function HumanAvatar({
   return (
     <div 
       id={`avatar-container-${id}`}
-      className={`relative h-full w-full rounded-2xl overflow-hidden transition-all duration-700 ease-out ${
+      className={`relative h-full w-full rounded-xl overflow-hidden transition-colors duration-300 ${
         isActive 
-          ? "border border-indigo-500/40 shadow-2xl shadow-indigo-500/20 scale-[1.01] z-10" 
-          : "border border-white/5 opacity-85 hover:opacity-100 hover:border-white/15"
+          ? "border border-[var(--accent)]/60 z-10" 
+          : "border border-[var(--border-hairline)] opacity-90 hover:opacity-100 hover:border-[var(--border-strong)]"
       }`}
     >
-      {/* Immersive Executive Boardroom Studio Backdrop */}
-      <div className="absolute inset-0 z-0 overflow-hidden select-none pointer-events-none bg-[#090b13]">
-        {/* Soft glass architectural dividers */}
+      {/* Executive Studio Backdrop */}
+      <div className="absolute inset-0 z-0 overflow-hidden select-none pointer-events-none bg-[var(--bg-sidebar)]">
+        {/* Soft architectural dividers */}
         <div className="absolute inset-y-0 left-1/3 w-px bg-white/[0.04]" />
         <div className="absolute inset-y-0 right-1/3 w-px bg-white/[0.04]" />
         <div className="absolute h-px inset-x-0 bottom-1/4 bg-white/[0.04]" />
         
-        {/* Subtle Watermark Branding */}
-        <div className="absolute top-3.5 right-4 opacity-10 flex items-center gap-1.5">
-          <Activity className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="text-[7.5px] font-mono tracking-widest text-white uppercase font-bold">EXECUTIVE BOARDROOM V3</span>
+        {/* Subtle Watermark */}
+        <div className="absolute top-3.5 right-4 opacity-15 flex items-center gap-1.5">
+          <Activity className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
+          <span className="text-[9px] font-mono tracking-wider text-[var(--text-muted)]">STUDIO</span>
         </div>
-
-        {/* Ambient Studio Lighting Glow */}
-        <div 
-          className={`absolute inset-0 bg-cover bg-center filter blur-3xl opacity-20 scale-110 transition-all duration-1000 ${
-            isActive ? "opacity-35 blur-3xl scale-125" : "opacity-10"
-          }`} 
-          style={{ backgroundImage: `url(${avatarUrl})` }} 
-        />
-        
-        {id === 0 && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,_var(--tw-gradient-stops))] from-indigo-500/20 via-transparent to-transparent opacity-60" />}
-        {id === 1 && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,_var(--tw-gradient-stops))] from-blue-500/20 via-transparent to-transparent opacity-60" />}
-        {id === 2 && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_35%,_var(--tw-gradient-stops))] from-emerald-500/20 via-transparent to-transparent opacity-60" />}
-        
-        <div className="absolute inset-0 bg-gradient-to-t from-[#05070d] via-slate-950/30 to-black/60" />
       </div>
 
       {/* Main Avatar Stage */}
@@ -287,19 +273,19 @@ export function HumanAvatar({
         
         {/* Halo Frame around the recruiter portrait */}
         <div 
-          className={`relative rounded-2xl p-1 transition-all duration-700 ease-out ${
+          className={`relative rounded-xl p-1 transition-all duration-300 ${
             isActive && isSpeaking 
-              ? "avatar-speaking-glow ring-2 ring-indigo-400 scale-[1.03]" 
+              ? "avatar-speaking-glow scale-[1.02]" 
               : isActive && isThinking
-                ? "avatar-thinking-glow ring-2 ring-amber-400 scale-[1.01]"
+                ? "avatar-thinking-glow scale-[1.01]"
                 : candidateIsSpeaking
-                  ? "avatar-listening-glow ring-1 ring-emerald-400/80 scale-[1.005]"
+                  ? "avatar-listening-glow"
                   : "ring-1 ring-white/10"
           }`}
-          style={isActive && isSpeaking ? { transform: `scale(${1.03 + (mouthMumble * 0.003)})` } : undefined}
+          style={isActive && isSpeaking ? { transform: `scale(${1.02 + (mouthMumble * 0.002)})` } : undefined}
         >
           {/* Portrait composite frame */}
-          <div className="w-48 h-56 md:w-56 md:h-64 lg:w-64 lg:h-72 rounded-2xl overflow-hidden border border-white/15 bg-[#070b13] shadow-2xl relative select-none">
+          <div className="w-48 h-56 md:w-56 md:h-64 lg:w-64 lg:h-72 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-app)] relative select-none">
             
             {/* Rigged Facial Layer */}
             <div 
@@ -501,74 +487,74 @@ export function HumanAvatar({
             <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/10 pointer-events-none mix-blend-overlay" />
           </div>
 
-          {/* Micro-waveform speaking ripple */}
+          {/* Micro-waveform speaking indicator */}
           {isActive && isSpeaking && (
-            <div className="absolute bottom-1 right-1 bg-indigo-600 rounded-full p-1.5 border border-white/20 flex items-center justify-center gap-0.5 shadow-lg">
-              <span className="w-1 h-2.5 bg-white rounded-full animate-bounce [animation-delay:0.1s]" />
-              <span className="w-1 h-4 bg-white rounded-full animate-bounce [animation-delay:0.3s]" />
-              <span className="w-1 h-2.5 bg-white rounded-full animate-bounce [animation-delay:0.2s]" />
+            <div className="absolute bottom-1 right-1 bg-[var(--accent)] rounded-full p-1.5 border border-white/20 flex items-center justify-center gap-0.5">
+              <span className="w-0.5 h-2 bg-white rounded-full animate-live-pulse" />
+              <span className="w-0.5 h-3.5 bg-white rounded-full animate-live-pulse" />
+              <span className="w-0.5 h-2 bg-white rounded-full animate-live-pulse" />
             </div>
           )}
 
           {/* Thinking status */}
           {isActive && isThinking && (
-            <div className="absolute bottom-1 right-1 bg-amber-500 rounded-full p-1.5 border border-white/20 animate-pulse flex items-center justify-center shadow-lg">
-              <Sparkles className="w-3 h-3 text-white animate-spin" />
+            <div className="absolute bottom-1 right-1 bg-[var(--warning)] rounded-full p-1.5 border border-white/20 flex items-center justify-center">
+              <Loader2 className="w-3 h-3 text-[#141415] animate-spin" strokeWidth={2} />
             </div>
           )}
         </div>
 
-        {/* Top Floating Meet Quality Status */}
+        {/* Top Floating Status */}
         <div className="absolute top-3.5 inset-x-4 flex justify-between items-start z-20 pointer-events-none">
-          <span className={`px-2.5 py-1 rounded-full text-[8.5px] font-bold uppercase tracking-wider font-mono shadow border flex items-center gap-1.5 backdrop-blur-xl transition-all duration-300 ${
+          <span className={`px-2.5 py-1 rounded-md text-[10px] font-medium font-mono border flex items-center gap-1.5 transition-colors ${
             isActive && isSpeaking
-              ? "bg-indigo-600/90 text-white border-indigo-400 shadow-indigo-600/30" 
+              ? "bg-[var(--accent)] text-white border-transparent" 
               : isActive && isThinking
-                ? "bg-amber-500/90 text-white border-amber-300 shadow-amber-500/30"
+                ? "bg-[var(--warning)] text-[#141415] border-transparent"
                 : candidateIsSpeaking
-                  ? "bg-emerald-600/90 text-white border-emerald-400 shadow-emerald-600/30"
-                  : "liquid-glass-subtle text-slate-400 border-white/10"
+                  ? "bg-[var(--positive)] text-[#141415] border-transparent"
+                  : "bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-hairline)]"
           }`}>
             <span className={`w-1.5 h-1.5 rounded-full ${
-              isActive && isSpeaking ? "bg-white animate-ping" : isActive && isThinking ? "bg-white animate-pulse" : candidateIsSpeaking ? "bg-white animate-pulse" : "bg-slate-500"
+              isActive && isSpeaking ? "bg-white animate-live-pulse" : isActive && isThinking ? "bg-[#141415] animate-live-pulse" : candidateIsSpeaking ? "bg-[#141415] animate-live-pulse" : "bg-[var(--text-muted)]"
             }`} />
-            <span>{isActive && isSpeaking ? "LIVE SPEAKER" : isActive && isThinking ? "EVALUATING" : candidateIsSpeaking ? "LISTENING" : "STANDBY"}</span>
+            <span>{isActive && isSpeaking ? "Speaking" : isActive && isThinking ? "Evaluating" : candidateIsSpeaking ? "Listening" : "Standby"}</span>
           </span>
 
-          <span className="text-[8px] font-mono font-bold text-slate-300 liquid-glass-subtle px-2.5 py-1 rounded-full flex items-center gap-1.5 border border-white/10 shadow-sm">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
-            <span>1080P HD</span>
+          <span className="text-[10px] font-mono text-[var(--text-secondary)] bg-[var(--bg-card)] px-2.5 py-1 rounded-md flex items-center gap-1.5 border border-[var(--border-hairline)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
+            <span>1080p</span>
           </span>
         </div>
 
-        {/* Bottom Floating Google Meet / Liquid Glass Nameplate */}
+        {/* Bottom Nameplate */}
         <div className="absolute bottom-3.5 inset-x-4 z-20 flex justify-between items-end pointer-events-none">
-          <div className="liquid-glass-strong px-3.5 py-2 rounded-xl flex items-center gap-2.5 max-w-[85%] border border-white/15 shadow-xl">
-            <div className="flex items-center justify-center w-6 h-6 rounded-lg bg-black/40 border border-white/10 shrink-0">
+          <div className="bg-[var(--bg-card)] px-3 py-2 rounded-lg flex items-center gap-2.5 max-w-[85%] border border-[var(--border-strong)]">
+            <div className="flex items-center justify-center w-6 h-6 rounded-md bg-[var(--bg-app)] border border-[var(--border-hairline)] shrink-0">
               {isActive && isSpeaking ? (
                 <div className="flex items-end gap-0.5 h-3">
-                  <span className="w-0.5 bg-indigo-400 rounded-full animate-bounce h-2 [animation-duration:0.6s]" />
-                  <span className="w-0.5 bg-indigo-400 rounded-full animate-bounce h-3 [animation-duration:0.4s]" />
-                  <span className="w-0.5 bg-indigo-400 rounded-full animate-bounce h-1.5 [animation-duration:0.5s]" />
+                  <span className="w-0.5 bg-[var(--accent-ink)] rounded-full animate-live-pulse h-2" />
+                  <span className="w-0.5 bg-[var(--accent-ink)] rounded-full animate-live-pulse h-3" />
+                  <span className="w-0.5 bg-[var(--accent-ink)] rounded-full animate-live-pulse h-1.5" />
                 </div>
               ) : (
-                <MicOff className="w-3 h-3 text-slate-400" />
+                <MicOff className="w-3 h-3 text-[var(--text-muted)]" strokeWidth={1.5} />
               )}
             </div>
             
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-white leading-none truncate">{name}</span>
-                <span className="text-[7.5px] font-mono font-bold bg-indigo-500/25 border border-indigo-500/35 text-indigo-200 px-1.5 py-0.5 rounded-full uppercase tracking-wider shrink-0">
+                <span className="text-xs font-medium text-[var(--text-primary)] leading-none truncate">{name}</span>
+                <span className="text-[10px] font-mono bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--accent-ink)] px-1.5 py-0.5 rounded shrink-0">
                   {focus}
                 </span>
               </div>
-              <span className="text-[9px] text-slate-400 font-mono mt-0.5 leading-none truncate">{role}</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono mt-1 leading-none truncate">{role}</span>
             </div>
           </div>
 
-          <div className="hidden sm:block max-w-[45%] text-right liquid-glass-subtle border border-white/10 px-3 py-1.5 rounded-xl shadow-lg">
-            <span className="text-[8.5px] font-mono font-semibold text-slate-200 leading-tight block">
+          <div className="hidden sm:block max-w-[45%] text-right bg-[var(--bg-card)] border border-[var(--border-hairline)] px-2.5 py-1.5 rounded-lg">
+            <span className="text-[10px] font-mono text-[var(--text-secondary)] leading-tight block">
               {getExpressionText()}
             </span>
           </div>

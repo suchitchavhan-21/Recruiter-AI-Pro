@@ -19,11 +19,74 @@ const CSRF_EXEMPT_PATHS = new Set([
 
 export function isHttpsRequest(req?: Request): boolean {
   if (!req) {
-    return ENV.NODE_ENV === "production";
+    return ENV.APP_URL.startsWith("https://");
   }
   const forwardedProto = req.headers["x-forwarded-proto"];
-  const proxyHttps = Boolean(ENV.TRUST_PROXY) && forwardedProto === "https";
-  return req.secure || proxyHttps || ENV.NODE_ENV === "production";
+  const protoVal = Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto;
+  const proxyHttps =
+    Boolean(ENV.TRUST_PROXY) &&
+    typeof protoVal === "string" &&
+    protoVal.split(",")[0].trim().toLowerCase() === "https";
+  return req.secure || proxyHttps || ENV.APP_URL.startsWith("https://");
+}
+
+function isLoopbackHost(host: string): boolean {
+  const normalized = host.split(":")[0].trim().toLowerCase();
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "[::1]";
+}
+
+function isTrustedRequestOrigin(req: Request): boolean {
+  const rawOrigin = req.get("origin");
+  const rawReferer = req.get("referer");
+  const candidate = rawOrigin || rawReferer;
+  if (!candidate) {
+    return true;
+  }
+  if (candidate.trim().toLowerCase() === "null") {
+    return false;
+  }
+
+  let parsedCandidate: URL;
+  try {
+    parsedCandidate = new URL(candidate);
+  } catch {
+    return false;
+  }
+
+  const configuredOrigins = new Set<string>([ENV.APP_URL]);
+  for (const extra of (process.env.ALLOWED_ORIGINS || "").split(",")) {
+    const trimmed = extra.trim();
+    if (!trimmed) continue;
+    try {
+      configuredOrigins.add(new URL(trimmed).origin);
+    } catch {
+      // Ignore malformed entry
+    }
+  }
+
+  if (configuredOrigins.has(parsedCandidate.origin)) {
+    return true;
+  }
+
+  // Allow local loopback ports when running local/ephemeral tests without a remote APP_URL
+  const reqHost = (req.get("host") || "").trim();
+  const appUrlIsLoopback = (() => {
+    try {
+      return isLoopbackHost(new URL(ENV.APP_URL).host);
+    } catch {
+      return true;
+    }
+  })();
+
+  if (
+    parsedCandidate.host === reqHost &&
+    (isLoopbackHost(reqHost) || (!ENV.APP_URL_CONFIGURED && ENV.NODE_ENV !== "production")) &&
+    appUrlIsLoopback
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export function resolveClientIp(req: Request): string {
@@ -69,6 +132,17 @@ export function csrfProtectionMiddleware(req: Request, res: Response, next: Next
   if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
     ensureCsrfTokenCookie(req, res);
     return next();
+  }
+
+  // Enforce Origin/Referer allowlist whenever browser origin metadata is present
+  if (!isTrustedRequestOrigin(req)) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "CSRF_ORIGIN_INVALID",
+        message: "Cross-origin state-changing request rejected."
+      }
+    });
   }
 
   // Normalize path relative to /api mount or full path
@@ -206,7 +280,7 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
     `script-src ${scriptSrc}`,
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     "font-src 'self' https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob:",
+    "img-src 'self' data: blob: https:",
     `connect-src ${connectSrc}`,
     "media-src 'self' blob:",
     "object-src 'none'",
@@ -222,8 +296,8 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
   // Permissions policy for camera & microphone access
   res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self)");
 
-  // HSTS in production
-  if (ENV.NODE_ENV === "production") {
+  // HSTS only when served over HTTPS
+  if (ENV.NODE_ENV === "production" && isHttpsRequest(req)) {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
   }
 

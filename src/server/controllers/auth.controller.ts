@@ -12,6 +12,7 @@ import {
   updateUserById, 
   incrementUserTokenVersion,
   insertSession, 
+  rotateUserSession,
   findSessionByTokenHash, 
   revokeSessionById, 
   revokeAllUserSessions,
@@ -29,17 +30,17 @@ import {
   verifyAdminPasscodeSafe,
   AuthenticatedRequest 
 } from "../middleware/auth";
-import { sendVerificationEmail, sendPasswordResetEmail } from "../services/email.service";
+import { sendVerificationEmail, sendPasswordResetEmail, isSmtpConfigured } from "../services/email.service";
 import { insertAuditLog } from "../db/repository";
 import { ensureCsrfTokenCookie, resolveClientIp } from "../middleware/security";
-import { safeProfilePhotoSchema } from "../middleware/validate";
+import { safeProfilePhotoSchema, strongPasswordSchema } from "../middleware/validate";
 import { ENV } from "../config/env";
 
 export const registerSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters."),
   email: z.string().email("Please provide a valid email address."),
   phoneNumber: z.string().min(6, "Please provide a valid phone number."),
-  password: z.string().min(8, "Password must be at least 8 characters."),
+  password: strongPasswordSchema,
   confirmPassword: z.string().min(8, "Confirm password is required."),
   profilePhoto: safeProfilePhotoSchema.optional(),
   agreeTerms: z.boolean().refine(val => val === true, { message: "You must accept the terms of service." }),
@@ -58,7 +59,7 @@ export const forgotPasswordSchema = z.object({
 
 export const resetPasswordSchema = z.object({
   token: z.string().min(1, "Reset token is required."),
-  password: z.string().min(8, "Password must be at least 8 characters."),
+  password: strongPasswordSchema,
   confirmPassword: z.string().min(8, "Confirm password is required.")
 });
 
@@ -389,9 +390,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
   });
   const newRefreshToken = signRefreshToken({ userId: user.id });
 
-  // Revoke old session and issue new session record
-  await revokeSessionById(session.id);
-
+  // Atomically revoke old session and issue new session record inside one transaction
   const clientInfo = parseClientAgent(req);
   const rotatedSession: UserSession = {
     id: rotatedSessionId,
@@ -407,7 +406,13 @@ export async function refreshTokenHandler(req: Request, res: Response) {
     expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   };
 
-  await insertSession(rotatedSession);
+  const rotated = await rotateUserSession(session.id, rotatedSession);
+  if (!rotated) {
+    return res.status(401).json({
+      success: false,
+      error: { code: "SESSION_REVOKED", message: "Session is inactive or already rotated." }
+    });
+  }
   setAuthCookies(res, newAccessToken, newRefreshToken, req);
   const csrfToken = ensureCsrfTokenCookie(req, res);
 
@@ -455,6 +460,16 @@ export async function verifyEmailHandler(req: Request, res: Response) {
 
 // 6. FORGOT PASSWORD
 export async function forgotPasswordHandler(req: Request, res: Response) {
+  if (ENV.NODE_ENV === "production" && !isSmtpConfigured()) {
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "SMTP_NOT_CONFIGURED",
+        message: "Password reset email delivery is unavailable because SMTP is not configured on this server."
+      }
+    });
+  }
+
   const { email } = req.body;
   const user = await findUserByEmail(email);
 

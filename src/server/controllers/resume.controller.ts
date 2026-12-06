@@ -29,7 +29,13 @@ const upload = multer({
     ) {
       cb(null, true);
     } else {
-      cb(new Error("Invalid file format. Only PDF, DOCX, and TXT files are accepted."));
+      const uploadErr = new Error("Invalid file format. Only PDF, DOCX, and TXT files are accepted.") as Error & {
+        statusCode?: number;
+        code?: string;
+      };
+      uploadErr.statusCode = 400;
+      uploadErr.code = "INVALID_FILE_FORMAT";
+      cb(uploadErr);
     }
   }
 });
@@ -59,6 +65,13 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   let fileSize = 0;
   let mimeType = "application/pdf";
   const targetRole = req.body?.targetRole || "Senior Software Engineer";
+  const rawJobDescription =
+    typeof req.body?.jobDescription === "string"
+      ? req.body.jobDescription
+      : typeof req.body?.jd === "string"
+      ? req.body.jd
+      : "";
+  const jobDescription = rawJobDescription.trim().slice(0, 15000);
 
   if (req.file) {
     fileName = req.file.originalname;
@@ -74,7 +87,16 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
         error: { code: "PARSING_FAILED", message: parseErr.message || "Failed to extract text from document." }
       });
     }
-  } else if (typeof req.body?.base64Data === "string" && req.body.base64Data.trim().length > 0) {
+  } else if (
+    typeof req.body?.base64Data === "string" &&
+    (req.body.base64Data.trim().length > 0 || !(typeof req.body?.resumeText === "string" && req.body.resumeText.trim().length > 0))
+  ) {
+    if (req.body.base64Data.trim().length === 0) {
+      return res.status(400).json({
+        success: false,
+        error: { code: "EMPTY_FILE", message: "Uploaded file payload is empty." }
+      });
+    }
     fileName = req.body.fileName || "Uploaded_Resume.pdf";
     mimeType = req.body.fileType || "application/pdf";
 
@@ -133,13 +155,14 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   }
 
   try {
-    const deterministic = extractDeterministicATSMetrics(resumeText, targetRole);
+    const deterministic = extractDeterministicATSMetrics(resumeText, targetRole, jobDescription);
     const analysis = await scanResumeContent({
       resumeText,
       targetRole,
+      jobDescription,
       deterministicSummary: deterministic
     });
-    await recordAIServiceUsage(req.user.userId, "resume_scan", "gemini-3.8-flash", Math.round(resumeText.length / 4));
+    await recordAIServiceUsage(req.user.userId, "resume_scan", analysis.modelUsed || "gemini-2.5-flash", Math.round(resumeText.length / 4));
 
     const enrichedAnalysis = {
       ...analysis,
@@ -269,7 +292,13 @@ export async function deleteResumeHandler(req: AuthenticatedRequest, res: Respon
   }
 
   const id = req.params.id;
-  await deleteResumeById(id, req.user.userId);
+  const deleted = await deleteResumeById(id, req.user.userId);
+  if (!deleted) {
+    return res.status(404).json({
+      success: false,
+      error: { code: "RESUME_NOT_FOUND", message: "Resume not found or unauthorized." }
+    });
+  }
 
   return res.status(200).json({
     success: true,

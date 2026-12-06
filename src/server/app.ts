@@ -6,14 +6,15 @@ import { enforceAiQuota } from "./middleware/aiQuota";
 import { centralErrorHandler } from "./middleware/errorHandler";
 import { ENV } from "./config/env";
 import { getDatabase } from "./db/sqlite";
-import { authRouter } from "./routes/auth.routes";
+import { isSmtpConfigured } from "./services/email.service";
+import { createAuthRouter } from "./routes/auth.routes";
 import { profileRouter } from "./routes/profile.routes";
-import { interviewRouter } from "./routes/interview.routes";
-import { resumeRouter } from "./routes/resume.routes";
+import { createInterviewRouter } from "./routes/interview.routes";
+import { createResumeRouter } from "./routes/resume.routes";
 import { jobsRouter } from "./routes/jobs.routes";
 import { analyticsRouter } from "./routes/analytics.routes";
 import { adminRouter } from "./routes/admin.routes";
-import { ragRouter } from "./routes/rag.routes";
+import { createRagRouter } from "./routes/rag.routes";
 
 // Import legacy handler bridges for 100% backward compatibility with all client components
 import { 
@@ -36,6 +37,7 @@ import {
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
   generateFollowUpHandler,
+  issueLiveVoiceTokenHandler,
   listInterviewsHandler,
   getInterviewByIdHandler,
   deleteInterviewHandler,
@@ -48,6 +50,7 @@ import {
   generateDraftAnswerSchema,
   evaluateStarSchema,
   followUpSchema,
+  liveVoiceTokenSchema,
   saveStarSchema
 } from "./controllers/interview.controller";
 import { 
@@ -62,6 +65,7 @@ import {
   submitApplicationHandler, 
   listApplicationsHandler, 
   updateStatusHandler,
+  deleteApplicationHandler,
   applyJobSchema,
   updateStatusSchema
 } from "./controllers/jobs.controller";
@@ -136,6 +140,7 @@ export function createExpressApp(): express.Application {
       ENV.GEMINI_API_KEY.trim().length > 10 &&
       !ENV.GEMINI_API_KEY.startsWith("mock_")
     );
+    const smtpConfigured = isSmtpConfigured();
 
     const status = dbOk ? "ok" : "degraded";
     res.status(dbOk ? 200 : 503).json({
@@ -145,7 +150,8 @@ export function createExpressApp(): express.Application {
       version: "2.0.0",
       checks: {
         database: dbOk ? "ok" : "error",
-        geminiConfigured
+        geminiConfigured,
+        smtpConfigured
       }
     });
   });
@@ -153,14 +159,14 @@ export function createExpressApp(): express.Application {
   // ----------------------------------------------------
   // PRIMARY MODULAR ROUTERS
   // ----------------------------------------------------
-  app.use("/api/auth", authRouter);
+  app.use("/api/auth", createAuthRouter(authLimiter));
   app.use("/api/profile", profileRouter);
-  app.use("/api/interviews", interviewRouter);
-  app.use("/api/resumes", resumeRouter);
+  app.use("/api/interviews", createInterviewRouter(aiLimiter));
+  app.use("/api/resumes", createResumeRouter(aiLimiter));
   app.use("/api/applications", jobsRouter);
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/admin", adminRouter);
-  app.use("/api/rag", ragRouter);
+  app.use("/api/rag", createRagRouter(aiLimiter));
 
   // ----------------------------------------------------
   // DIRECT BACKWARD-COMPATIBLE API BRIDGES
@@ -195,6 +201,7 @@ export function createExpressApp(): express.Application {
   app.post("/api/generate-draft-answer", requireAuth, aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
   app.post("/api/evaluate-star", requireAuth, aiLimiter, enforceAiQuota("evaluate_star"), validateBody(evaluateStarSchema), evaluateStarHandler);
   app.post("/api/follow-up-question", requireAuth, aiLimiter, enforceAiQuota("follow_up_probe"), validateBody(followUpSchema), generateFollowUpHandler);
+  app.post("/api/live-token", requireAuth, aiLimiter, enforceAiQuota("live_voice_session"), validateBody(liveVoiceTokenSchema), issueLiveVoiceTokenHandler);
   app.get("/api/star-stories", requireAuth, listStarStoriesHandler);
   app.post("/api/star-stories", requireAuth, validateBody(saveStarSchema), saveStarStoryHandler);
   app.delete("/api/star-stories/:id", requireAuth, deleteStarStoryHandler);
@@ -210,9 +217,21 @@ export function createExpressApp(): express.Application {
   app.post("/api/applications", requireAuth, validateBody(applyJobSchema), submitApplicationHandler);
   app.get("/api/applications", requireAuth, listApplicationsHandler);
   app.patch("/api/applications/:id/status", requireAuth, validateBody(updateStatusSchema), updateStatusHandler);
+  app.delete("/api/applications/:id", requireAuth, deleteApplicationHandler);
 
   // Analytics Bridges
   app.get("/api/dashboard", requireAuth, getDashboardAnalyticsHandler);
+
+  // Return clean JSON 404 for unknown API endpoints instead of falling through to SPA HTML
+  app.use("/api", (req, res) => {
+    res.status(404).json({
+      success: false,
+      error: {
+        code: "NOT_FOUND",
+        message: `API endpoint not found: ${req.method} ${req.originalUrl}`
+      }
+    });
+  });
 
   // Centralized Error Handling Middleware
   app.use(centralErrorHandler);

@@ -20,7 +20,7 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
             {label && (
               <label 
                 htmlFor={id} 
-                className="block text-xs font-medium text-slate-300 tracking-wide uppercase"
+                className="block text-xs font-medium text-[#a1a1a6]"
               >
                 {label}
               </label>
@@ -31,8 +31,8 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
 
         <div className="relative">
           {Icon && (
-            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none flex items-center justify-center">
-              <Icon className="h-4 w-4" />
+            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85858b] pointer-events-none flex items-center justify-center">
+              <Icon className="h-4 w-4" strokeWidth={1.5} />
             </div>
           )}
 
@@ -40,11 +40,11 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
             ref={ref}
             id={id}
             className={`
-              w-full h-[52px] bg-[#0c0f1a]/70 backdrop-blur-md border rounded-[10px] text-sm text-slate-100 placeholder-slate-500
-              transition-all duration-150 focus:outline-none focus:border-indigo-500/80 focus:ring-2 focus:ring-indigo-500/25
+              w-full h-[44px] bg-[#141415] border rounded-[8px] text-sm text-[#ededed] placeholder-[#85858b]
+              transition-colors duration-150 focus:outline-none focus:border-[#3b82f6]
               ${Icon ? "pl-10" : "pl-3.5"}
               ${rightAction ? "pr-11" : "pr-3.5"}
-              ${error ? "border-red-500/60 focus:border-red-400 focus:ring-red-500/20" : "border-white/12 border-t-white/20"}
+              ${error ? "border-[#e5484d] focus:border-[#e5484d]" : "border-white/12"}
               ${className}
             `}
             {...props}
@@ -58,11 +58,11 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
         </div>
 
         {error ? (
-          <p className="text-xs text-red-400 font-medium flex items-center gap-1" role="alert">
+          <p className="text-xs text-[#e5484d] font-medium flex items-center gap-1" role="alert">
             {error}
           </p>
         ) : helperText ? (
-          <p className="text-xs text-slate-400">
+          <p className="text-xs text-[#85858b]">
             {helperText}
           </p>
         ) : null}

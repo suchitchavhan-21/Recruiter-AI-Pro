@@ -29,18 +29,18 @@ export function ForgotPasswordForm({
       
       {/* Header */}
       <div className="space-y-1.5">
-        <h2 className="text-[30px] sm:text-[32px] font-bold text-white tracking-tight leading-tight">
+        <h2 className="text-[28px] font-medium text-[#ededed] tracking-tight leading-tight">
           Reset password
         </h2>
-        <p className="text-[14px] sm:text-[15px] text-slate-400">
+        <p className="text-[14px] text-[#a1a1a6]">
           Enter your email address and we'll send you instructions to reset your password.
         </p>
       </div>
 
       {/* Error Announcement */}
       {errorMessage && (
-        <div className="p-3.5 bg-red-950/40 backdrop-blur-md border border-red-500/30 rounded-xl flex items-start gap-2.5 text-xs text-red-300">
-          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0 text-red-400" />
+        <div className="p-3.5 bg-[#141415] border border-[#e5484d]/35 rounded-xl flex items-start gap-2.5 text-xs text-[#e5484d]">
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={1.5} />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -67,7 +67,7 @@ export function ForgotPasswordForm({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-white" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#141415]" strokeWidth={1.75} />
               <span>Sending instructions...</span>
             </>
           ) : (
@@ -82,9 +82,9 @@ export function ForgotPasswordForm({
         <button
           type="button"
           onClick={onNavigateLogin}
-          className="inline-flex items-center gap-1.5 text-sm text-slate-300 hover:text-white font-medium cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm text-[#a1a1a6] hover:text-[#ededed] font-medium cursor-pointer transition-colors"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           <span>Back to sign in</span>
         </button>
       </div>

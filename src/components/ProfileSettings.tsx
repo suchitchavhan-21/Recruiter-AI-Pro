@@ -27,6 +27,17 @@ import {
 } from "lucide-react";
 import VoiceCalibrator from "./VoiceCalibrator";
 import { COUNTRY_CODES } from "./AuthPage";
+import { formatDisplayDate, formatDisplayDateTime } from "../lib/dateUtils";
+
+interface ActiveSessionItem {
+  id: string;
+  device?: string;
+  browser?: string;
+  operatingSystem?: string;
+  ipAddress?: string;
+  loginTime?: string;
+  isActive?: boolean;
+}
 
 function parsePhoneNumber(phone: string) {
   if (!phone) return { countryCode: "+1", nationalNumber: "" };
@@ -50,6 +61,7 @@ interface ProfileSettingsProps {
   applications?: any[];
   onLogout?: () => void;
   onUpdateUser?: (updated: any) => void;
+  onAccountDeleted?: () => void;
 }
 
 export default function ProfileSettings({
@@ -58,7 +70,8 @@ export default function ProfileSettings({
   savedStarStories = [],
   applications = [],
   onLogout,
-  onUpdateUser
+  onUpdateUser,
+  onAccountDeleted
 }: ProfileSettingsProps) {
   // Input states for current user profile edits
   const [fullName, setFullName] = useState(currentUser?.name || currentUser?.fullName || "");
@@ -77,6 +90,36 @@ export default function ProfileSettings({
   const [editStatus, setEditStatus] = useState<{ message: string; type: "success" | "error" | "" }>({ message: "", type: "" });
   const [isUpdating, setIsUpdating] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+
+  // Active Sessions & Account Deletion
+  const [activeSessions, setActiveSessions] = useState<ActiveSessionItem[]>([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [accountActionMessage, setAccountActionMessage] = useState("");
+
+  const loadActiveSessions = async () => {
+    setSessionsLoading(true);
+    try {
+      const res = await apiFetch("/api/sessions");
+      if (res.ok) {
+        const data = await res.json();
+        setActiveSessions(Array.isArray(data.sessions) ? data.sessions : []);
+      }
+    } catch {
+      // Fail quietly when offline or unauthenticated in isolated render
+    } finally {
+      setSessionsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.id) {
+      void loadActiveSessions();
+    }
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (currentUser) {
@@ -187,6 +230,53 @@ export default function ProfileSettings({
     }
   };
 
+  const handleRevokeSession = async (sessionId: string) => {
+    setRevokingSessionId(sessionId);
+    setAccountActionMessage("");
+    try {
+      const res = await apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+        method: "DELETE"
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error?.message || "Failed to revoke session.");
+      }
+      setActiveSessions((prev) => prev.filter((s) => s.id !== sessionId));
+      setAccountActionMessage("Session revoked successfully.");
+    } catch (err: any) {
+      setAccountActionMessage(err?.message || "Failed to revoke session.");
+    } finally {
+      setRevokingSessionId(null);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (deleteConfirmText.trim().toUpperCase() !== "DELETE") {
+      setAccountActionMessage("Please type DELETE to confirm permanent account removal.");
+      return;
+    }
+    setIsDeletingAccount(true);
+    setAccountActionMessage("");
+    try {
+      const res = await apiFetch("/api/account", {
+        method: "DELETE"
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data?.error?.message || "Failed to delete account.");
+      }
+      if (onAccountDeleted) {
+        onAccountDeleted();
+      } else {
+        onLogout?.();
+      }
+    } catch (err: any) {
+      setAccountActionMessage(err?.message || "Account deletion failed.");
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
   const presetPhotos = [
     "/assets/avatar-candidate.svg",
     "/assets/avatar-admin.svg",
@@ -195,21 +285,23 @@ export default function ProfileSettings({
   ];
 
   return (
-    <div className="space-y-8 animate-fade-in font-sans select-none">
+    <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-200/60 dark:border-white/10 pb-5">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight">Candidate Profile</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xl">
-            Update personal information, calibrate speech parameters, and manage candidate details.
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
+            Candidate Profile
+          </h2>
+          <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-xl">
+            Update personal details, manage active device sessions, and calibrate voice settings.
           </p>
         </div>
         {onLogout && (
           <button
             onClick={onLogout}
-            className="w-full sm:w-auto py-2 px-3.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 border border-rose-500/20 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-rose-500/5"
+            className="w-full sm:w-auto h-9 px-3.5 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--negative)] border border-[var(--negative)]/40 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
             <span>Log Out Session</span>
           </button>
         )}
@@ -217,100 +309,116 @@ export default function ProfileSettings({
 
       {/* ACTIVE CANDIDATE PROFILE CARD */}
       {currentUser && (
-        <div className="glass-panel rounded-2xl p-6 relative overflow-hidden flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6 shadow-xl">
-          <div className="absolute top-0 right-0 w-80 h-80 bg-indigo-500/5 rounded-full blur-[90px] pointer-events-none" />
-          
+        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
-            <div 
+            <div
               onClick={() => setIsPreviewOpen(true)}
-              className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-[#6D5EF8] relative shrink-0 select-none shadow-lg hover:scale-105 hover:border-violet-400 active:scale-95 cursor-pointer transition-all duration-200 group/avatar bg-slate-900"
+              className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border border-[var(--border-strong)] hover:border-[var(--accent)] relative shrink-0 select-none cursor-pointer transition-colors group/avatar bg-[var(--bg-app)]"
               title="Click to view full size"
             >
-              <img src={profilePhoto} alt="Candidate Avatar" className="w-full h-full object-cover transition-all duration-300 group-hover/avatar:scale-110" referrerPolicy="no-referrer" />
-              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/avatar:opacity-100 flex flex-col items-center justify-center text-white text-[10px] font-bold tracking-wider uppercase transition-opacity duration-200">
-                <Camera className="h-4 w-4 mb-1 text-violet-400" />
-                View Large
+              <img
+                src={profilePhoto}
+                alt="Candidate Avatar"
+                className="w-full h-full object-cover"
+                referrerPolicy="no-referrer"
+              />
+              <div className="absolute inset-0 bg-black/55 opacity-0 group-hover/avatar:opacity-100 flex flex-col items-center justify-center text-white text-xs transition-opacity duration-150">
+                <Camera className="h-4 w-4 mb-1" strokeWidth={1.5} />
+                <span>View</span>
               </div>
-              <span className="absolute bottom-1 right-1 w-3.5 h-3.5 bg-emerald-500 border-2 border-white dark:border-[#111827] rounded-full shadow-md z-10" />
+              <span className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 bg-[var(--positive)] border-2 border-[var(--bg-card)] rounded-full z-10" />
             </div>
-            
+
             <div className="text-center sm:text-left space-y-1.5">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h3 className="text-lg font-bold text-slate-900 dark:text-white tracking-tight font-sans">{currentUser.name || currentUser.fullName}</h3>
-                <span className="text-[9px] font-bold text-emerald-600 dark:text-emerald-400 uppercase font-mono bg-emerald-500/10 px-2.5 py-0.5 border border-emerald-500/20 rounded-full">
+                <h3 className="text-lg font-medium text-[var(--text-primary)] tracking-tight">
+                  {currentUser.name || currentUser.fullName}
+                </h3>
+                <span className="text-xs font-mono text-[var(--positive)] bg-[var(--bg-app)] px-2 py-0.5 border border-[var(--positive)]/35 rounded">
                   Verified
                 </span>
               </div>
-              
-              <div className="space-y-1 text-slate-600 dark:text-slate-300">
-                <p className="text-xs font-semibold flex items-center justify-center sm:justify-start gap-1.5 text-slate-700 dark:text-slate-300">
-                  <Award className="h-3.5 w-3.5 text-[#6D5EF8]" />
-                  <span>Track: <strong className="text-[#6D5EF8]">{currentUser.role === "admin" ? "System Administrator" : "Candidate Engineer"}</strong></span>
+
+              <div className="space-y-1 text-[var(--text-secondary)]">
+                <p className="text-xs font-medium flex items-center justify-center sm:justify-start gap-1.5">
+                  <Award className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                  <span>
+                    Track:{" "}
+                    <strong className="font-medium text-[var(--accent-ink)]">
+                      {currentUser.role === "admin" ? "System Administrator" : "Candidate Engineer"}
+                    </strong>
+                  </span>
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center sm:justify-start gap-1.5">
-                  <Mail className="h-3.5 w-3.5 text-slate-400" />
+                <p className="text-xs text-[var(--text-secondary)] flex items-center justify-center sm:justify-start gap-1.5">
+                  <Mail className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
                   <span>{currentUser.email}</span>
                 </p>
               </div>
 
-              <div className="pt-2 text-[10px] text-slate-500 flex items-center justify-center sm:justify-start gap-1.5 font-mono">
-                <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                <span>Joined Workspace: {currentUser.joinedAt ? new Date(currentUser.joinedAt).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : "Recently"}</span>
+              <div className="pt-1.5 text-xs text-[var(--text-muted)] flex items-center justify-center sm:justify-start gap-1.5 font-mono">
+                <Calendar className="h-3.5 w-3.5" strokeWidth={1.5} />
+                <span>
+                  Joined: {formatDisplayDate(currentUser.joinedAt, "Recently")}
+                </span>
               </div>
             </div>
           </div>
 
-          {/* Quick Metrics stats */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 w-full md:w-auto md:border-l md:border-slate-200/60 dark:md:border-white/10 md:pl-8 pt-4 md:pt-0">
-            <div className="glass-card p-3 rounded-xl text-center md:text-left min-w-[90px]">
-              <span className="text-[8.5px] font-bold font-mono text-slate-500 uppercase block tracking-wider">Simulations</span>
-              <span className="text-base font-extrabold text-slate-900 dark:text-white font-mono mt-0.5 block">{sessionsHistory?.length || 0}</span>
-            </div>
-            
-            <div className="glass-card p-3 rounded-xl text-center md:text-left min-w-[90px]">
-              <span className="text-[8.5px] font-bold font-mono text-slate-500 uppercase block tracking-wider">Avg Score</span>
-              <span className="text-base font-extrabold text-emerald-600 dark:text-emerald-400 font-mono mt-0.5 block">
-                {sessionsHistory && sessionsHistory.length > 0 
-                  ? `${Math.round(sessionsHistory.reduce((acc, curr) => acc + (curr.score || 0), 0) / sessionsHistory.length)}%`
-                  : "N/A"
-                }
+          {/* Quick Metrics */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full md:w-auto md:border-l md:border-[var(--border-hairline)] md:pl-6 pt-4 md:pt-0">
+            <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg text-center md:text-left min-w-[92px]">
+              <span className="text-xs font-mono text-[var(--text-muted)] block">Simulations</span>
+              <span className="text-lg font-medium text-[var(--text-primary)] font-mono tabular-nums mt-0.5 block">
+                {sessionsHistory?.length || 0}
               </span>
             </div>
 
-            <div className="glass-card p-3 rounded-xl text-center md:text-left min-w-[90px]">
-              <span className="text-[8.5px] font-bold font-mono text-slate-500 uppercase block tracking-wider">STAR Stories</span>
-              <span className="text-base font-extrabold text-[#6D5EF8] font-mono mt-0.5 block">{savedStarStories?.length || 0}</span>
+            <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg text-center md:text-left min-w-[92px]">
+              <span className="text-xs font-mono text-[var(--text-muted)] block">Avg score</span>
+              <span className="text-lg font-medium text-[var(--positive)] font-mono tabular-nums mt-0.5 block">
+                {sessionsHistory && sessionsHistory.length > 0
+                  ? `${Math.round(
+                      sessionsHistory.reduce((acc, curr) => acc + (curr.score || 0), 0) / sessionsHistory.length
+                    )}%`
+                  : "—"}
+              </span>
             </div>
 
-            <div className="glass-card p-3 rounded-xl text-center md:text-left min-w-[90px]">
-              <span className="text-[8.5px] font-bold font-mono text-slate-500 uppercase block tracking-wider">Applications</span>
-              <span className="text-base font-extrabold text-amber-600 dark:text-amber-500 font-mono mt-0.5 block">{applications?.length || 0}</span>
+            <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg text-center md:text-left min-w-[92px]">
+              <span className="text-xs font-mono text-[var(--text-muted)] block">STAR stories</span>
+              <span className="text-lg font-medium text-[var(--accent-ink)] font-mono tabular-nums mt-0.5 block">
+                {savedStarStories?.length || 0}
+              </span>
+            </div>
+
+            <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-3 rounded-lg text-center md:text-left min-w-[92px]">
+              <span className="text-xs font-mono text-[var(--text-muted)] block">Applications</span>
+              <span className="text-lg font-medium text-[var(--text-primary)] font-mono tabular-nums mt-0.5 block">
+                {applications?.length || 0}
+              </span>
             </div>
           </div>
         </div>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
         {/* Left Column: Edit Profile Forms */}
         <div className="lg:col-span-7 space-y-6">
-          
-          {/* Edit Profile Form */}
-          <div className="glass-panel p-6 rounded-2xl space-y-5 shadow-xl">
-            <h3 className="text-xs font-bold tracking-wider uppercase font-mono text-slate-500 dark:text-slate-400 flex items-center gap-2">
-              <Settings className="h-4 w-4 text-[#6D5EF8]" />
-              Manage Candidate Profile Settings
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
+            <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
+              <Settings className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              <span>Candidate Profile Settings</span>
             </h3>
 
             <form onSubmit={handleUpdateProfile} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">Full Name *</label>
+                  <label className="block text-xs text-[var(--text-secondary)] font-mono">Full name *</label>
                   <div className="relative">
-                    <User className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                    <User className="absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
                     <input
                       type="text"
-                      className="w-full glass-input rounded-xl py-2.5 pl-9 pr-4 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                      className="w-full surface-input rounded-lg h-9 pl-9 pr-3 text-xs"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                     />
@@ -318,32 +426,32 @@ export default function ProfileSettings({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">Phone Number</label>
+                  <label className="block text-xs text-[var(--text-secondary)] font-mono">Phone number</label>
                   <div className="flex gap-2">
                     <div className="relative w-24 shrink-0">
                       <select
-                        className="w-full h-full glass-input rounded-xl py-2 px-2 text-xs text-slate-800 dark:text-slate-200 appearance-none font-sans cursor-pointer"
+                        className="w-full h-9 surface-input rounded-lg px-2 text-xs appearance-none cursor-pointer"
                         value={countryCode}
                         onChange={(e) => setCountryCode(e.target.value)}
                       >
                         {COUNTRY_CODES.map((item) => (
-                          <option key={item.code} value={item.code} className="bg-slate-900 text-white">
+                          <option key={item.code} value={item.code}>
                             {item.flag} {item.code}
                           </option>
                         ))}
                       </select>
-                      <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-slate-500">
+                      <div className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-[var(--text-muted)]">
                         <svg className="fill-current h-3 w-3" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
-                          <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z"/>
+                          <path d="M9.293 12.95l.707.707L15.657 8l-1.414-1.414L10 10.828 5.757 6.586 4.343 8z" />
                         </svg>
                       </div>
                     </div>
                     <div className="relative flex-1">
-                      <Phone className="absolute left-3 top-3 h-4 w-4 text-slate-400" />
+                      <Phone className="absolute left-3 top-2.5 h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
                       <input
                         type="text"
                         placeholder="(555) 019-2834"
-                        className="w-full glass-input rounded-xl py-2.5 pl-9 pr-4 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                        className="w-full surface-input rounded-lg h-9 pl-9 pr-3 text-xs"
                         value={nationalNumber}
                         onChange={(e) => setNationalNumber(e.target.value)}
                       />
@@ -354,16 +462,21 @@ export default function ProfileSettings({
 
               {/* Avatar Selector */}
               <div className="space-y-2">
-                <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">Profile Avatar Selection</label>
-                <div className="flex items-center gap-4 glass-card rounded-2xl p-3 w-fit">
-                  <div 
+                <label className="block text-xs text-[var(--text-secondary)] font-mono">Profile avatar</label>
+                <div className="flex items-center gap-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 w-fit">
+                  <div
                     onClick={() => setIsPreviewOpen(true)}
-                    className="w-14 h-14 rounded-xl overflow-hidden border border-slate-300 dark:border-white/10 hover:border-violet-400 cursor-pointer active:scale-95 transition-all relative group/preview shrink-0 bg-slate-900 shadow-inner"
+                    className="w-14 h-14 rounded-lg overflow-hidden border border-[var(--border-strong)] hover:border-[var(--accent)] cursor-pointer transition-colors relative group/preview shrink-0 bg-[var(--bg-card)]"
                     title="Click to view full size"
                   >
-                    <img src={profilePhoto} alt="Selection Preview" className="w-full h-full object-cover transition-transform duration-250 group-hover/preview:scale-110" referrerPolicy="no-referrer" />
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/preview:opacity-100 flex items-center justify-center transition-opacity duration-200">
-                      <Camera className="h-4 w-4 text-white" />
+                    <img
+                      src={profilePhoto}
+                      alt="Selection Preview"
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover/preview:opacity-100 flex items-center justify-center transition-opacity duration-150">
+                      <Camera className="h-4 w-4 text-white" strokeWidth={1.5} />
                     </div>
                   </div>
                   <div className="flex gap-2 items-center flex-wrap">
@@ -372,52 +485,51 @@ export default function ProfileSettings({
                         key={idx}
                         type="button"
                         onClick={() => setProfilePhoto(photo)}
-                        className={`w-9 h-9 rounded-lg overflow-hidden border transition-all cursor-pointer ${profilePhoto === photo ? "border-violet-500 scale-105" : "border-[#27272A] hover:border-slate-500"}`}
+                        className={`w-9 h-9 rounded-lg overflow-hidden border transition-colors cursor-pointer ${
+                          profilePhoto === photo
+                            ? "border-[var(--accent)]"
+                            : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                        }`}
                       >
                         <img src={photo} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                       </button>
                     ))}
-                    <label className="w-9 h-9 rounded-lg border border-dashed border-violet-500 hover:border-violet-400 bg-violet-600/10 hover:bg-violet-600/20 flex items-center justify-center cursor-pointer transition-all shrink-0">
-                      <Upload className="h-4.5 w-4.5 text-violet-400" />
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handlePhotoUpload}
-                      />
+                    <label className="w-9 h-9 rounded-lg border border-dashed border-[var(--border-strong)] hover:border-[var(--accent)] bg-[var(--bg-card)] flex items-center justify-center cursor-pointer transition-colors shrink-0">
+                      <Upload className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                      <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
                     </label>
                   </div>
                 </div>
               </div>
 
-              {/* Password & Security Section (Optional) */}
-              <div className="pt-2 border-t border-slate-200/60 dark:border-white/10">
+              {/* Password & Security Section */}
+              <div className="pt-3 border-t border-[var(--border-hairline)]">
                 <button
                   type="button"
                   onClick={() => setShowPasswordSection(!showPasswordSection)}
-                  className="text-xs font-semibold text-[#6D5EF8] hover:text-violet-400 flex items-center gap-1.5 transition-colors cursor-pointer"
+                  className="text-xs font-medium text-[var(--accent-ink)] hover:underline flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Lock className="h-3.5 w-3.5" />
+                  <Lock className="h-3.5 w-3.5" strokeWidth={1.5} />
                   <span>{showPasswordSection ? "Hide Password Settings" : "Change Password"}</span>
                 </button>
 
                 {showPasswordSection && (
-                  <div className="mt-3 p-3.5 rounded-xl bg-slate-100/60 dark:bg-slate-900/60 border border-slate-200 dark:border-white/10 space-y-3 animate-fade-in">
+                  <div className="mt-3 p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-3 animate-fade-in">
                     <div className="space-y-1">
-                      <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">Current Password</label>
+                      <label className="block text-xs text-[var(--text-secondary)] font-mono">Current password</label>
                       <div className="relative">
-                        <KeyRound className="absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
+                        <KeyRound className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
                         <input
                           type={showCurrentPass ? "text" : "password"}
                           placeholder="Enter your current password"
-                          className="w-full glass-input rounded-xl py-2 pl-9 pr-9 text-xs text-slate-900 dark:text-white placeholder-slate-400"
+                          className="w-full surface-input rounded-lg h-9 pl-9 pr-9 text-xs"
                           value={currentPassword}
                           onChange={(e) => setCurrentPassword(e.target.value)}
                         />
                         <button
                           type="button"
                           onClick={() => setShowCurrentPass(!showCurrentPass)}
-                          className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+                          className="absolute right-3 top-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
                           {showCurrentPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                         </button>
@@ -426,20 +538,20 @@ export default function ProfileSettings({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">New Password</label>
+                        <label className="block text-xs text-[var(--text-secondary)] font-mono">New password</label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
+                          <Lock className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
                           <input
                             type={showNewPass ? "text" : "password"}
                             placeholder="At least 8 characters"
-                            className="w-full glass-input rounded-xl py-2 pl-9 pr-9 text-xs text-slate-900 dark:text-white placeholder-slate-400"
+                            className="w-full surface-input rounded-lg h-9 pl-9 pr-9 text-xs"
                             value={newPassword}
                             onChange={(e) => setNewPassword(e.target.value)}
                           />
                           <button
                             type="button"
                             onClick={() => setShowNewPass(!showNewPass)}
-                            className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-200 cursor-pointer"
+                            className="absolute right-3 top-2.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                           >
                             {showNewPass ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           </button>
@@ -447,13 +559,13 @@ export default function ProfileSettings({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider font-mono">Confirm New Password</label>
+                        <label className="block text-xs text-[var(--text-secondary)] font-mono">Confirm new password</label>
                         <div className="relative">
-                          <Lock className="absolute left-3 top-3 h-3.5 w-3.5 text-slate-400" />
+                          <Lock className="absolute left-3 top-2.5 h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
                           <input
                             type={showNewPass ? "text" : "password"}
                             placeholder="Re-enter new password"
-                            className="w-full glass-input rounded-xl py-2 pl-9 pr-4 text-xs text-slate-900 dark:text-white placeholder-slate-400"
+                            className="w-full surface-input rounded-lg h-9 pl-9 pr-3 text-xs"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                           />
@@ -465,12 +577,18 @@ export default function ProfileSettings({
               </div>
 
               {editStatus.message && (
-                <div className={`p-3 rounded-lg border text-[10px] font-mono leading-relaxed flex gap-2 items-start ${
-                  editStatus.type === "success" 
-                    ? "bg-emerald-500/5 border-emerald-500/20 text-emerald-400" 
-                    : "bg-rose-500/5 border-rose-500/20 text-rose-400"
-                }`}>
-                  {editStatus.type === "success" ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" /> : <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" />}
+                <div
+                  className={`p-3 rounded-lg border text-xs font-mono leading-relaxed flex gap-2 items-start bg-[var(--bg-app)] ${
+                    editStatus.type === "success"
+                      ? "border-[var(--positive)]/40 text-[var(--positive)]"
+                      : "border-[var(--negative)]/40 text-[var(--negative)]"
+                  }`}
+                >
+                  {editStatus.type === "success" ? (
+                    <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                  ) : (
+                    <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.5} />
+                  )}
                   <span>{editStatus.message}</span>
                 </div>
               )}
@@ -478,47 +596,164 @@ export default function ProfileSettings({
               <button
                 type="submit"
                 disabled={isUpdating}
-                className="w-full py-2.5 bg-[#6D5EF8] hover:bg-[#6D5EF8]/90 text-white rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2"
+                className="w-full h-9 btn-primary rounded-lg text-xs font-medium cursor-pointer flex items-center justify-center gap-2"
               >
-                {isUpdating ? "Saving workspace changes..." : "Save Profile Settings"}
+                {isUpdating ? "Saving changes..." : "Save Profile Settings"}
               </button>
             </form>
           </div>
 
+          {/* Active Sessions Management */}
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
+                <Users className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                <span className="tabular-nums">Active device sessions ({activeSessions.length})</span>
+              </h3>
+              <button
+                type="button"
+                onClick={loadActiveSessions}
+                disabled={sessionsLoading}
+                className="h-8 px-3 btn-secondary rounded-lg text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${sessionsLoading ? "animate-spin" : ""}`} strokeWidth={1.5} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {activeSessions.length > 0 ? (
+              <div className="space-y-2.5">
+                {activeSessions.map((sess) => (
+                  <div
+                    key={sess.id}
+                    className="p-3.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-xs font-medium text-[var(--text-primary)] truncate">
+                        {sess.browser || "Browser"} · {sess.operatingSystem || sess.device || "Workspace Device"}
+                      </p>
+                      <p className="text-xs text-[var(--text-muted)] font-mono truncate tabular-nums">
+                        IP {sess.ipAddress || "local"} · Started {formatDisplayDateTime(sess.loginTime)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={revokingSessionId === sess.id}
+                      onClick={() => handleRevokeSession(sess.id)}
+                      className="h-7 px-2.5 rounded-md bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs font-mono cursor-pointer shrink-0 transition-colors"
+                    >
+                      {revokingSessionId === sess.id ? "Revoking..." : "Revoke"}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[var(--text-secondary)] font-mono">
+                {sessionsLoading
+                  ? "Checking active sessions..."
+                  : "Only your current verified workspace session is registered."}
+              </p>
+            )}
+
+            {accountActionMessage && (
+              <p className="text-xs text-[var(--warning)] font-mono">{accountActionMessage}</p>
+            )}
+          </div>
+
+          {/* Danger Zone: Account Deletion */}
+          <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--negative)]/30 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-medium text-[var(--negative)] flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4" strokeWidth={1.5} />
+                  <span>Delete Account</span>
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-1">
+                  Permanently remove your profile, interview evaluations, resumes, and application history.
+                </p>
+              </div>
+              {!showDeleteConfirm && (
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="h-9 px-3.5 bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--negative)]/40 text-[var(--negative)] rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
+                  <span>Delete Account</span>
+                </button>
+              )}
+            </div>
+
+            {showDeleteConfirm && (
+              <div className="p-4 rounded-lg bg-[var(--bg-app)] border border-[var(--negative)]/40 space-y-3">
+                <p className="text-xs text-[var(--text-primary)] font-mono">
+                  Type <strong>DELETE</strong> to permanently delete <strong>{currentUser?.email}</strong>:
+                </p>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={deleteConfirmText}
+                    onChange={(e) => setDeleteConfirmText(e.target.value)}
+                    placeholder="Type DELETE"
+                    className="flex-1 surface-input rounded-lg px-3 h-9 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={isDeletingAccount}
+                    onClick={handleDeleteAccount}
+                    className="h-9 px-4 bg-[var(--negative)] text-white rounded-lg text-xs font-medium cursor-pointer"
+                  >
+                    {isDeletingAccount ? "Deleting..." : "Confirm Permanent Delete"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowDeleteConfirm(false);
+                      setDeleteConfirmText("");
+                    }}
+                    className="h-9 px-3 btn-secondary rounded-lg text-xs font-medium cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Right Column: Voice Settings */}
         <div className="lg:col-span-5 space-y-6">
-          {/* Voice Calibration suite */}
           <VoiceCalibrator />
         </div>
-
       </div>
 
       {/* PHOTO PREVIEW LIGHTBOX MODAL */}
       {isPreviewOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 backdrop-blur-md transition-all p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
           <div className="absolute inset-0 cursor-zoom-out" onClick={() => setIsPreviewOpen(false)} />
-          <div className="relative bg-[#111827] border border-[#27272A] rounded-2xl max-w-lg w-full overflow-hidden shadow-2xl flex flex-col z-10">
-            <div className="flex items-center justify-between px-5 py-3 border-b border-[#27272A] bg-[#09090B]/80">
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-slate-400">Profile Photo Inspection</span>
-              <button 
+          <div
+            className="relative bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl max-w-lg w-full overflow-hidden flex flex-col z-10"
+            style={{ boxShadow: "var(--shadow-float)" }}
+          >
+            <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)]">
+              <span className="text-xs font-mono text-[var(--text-secondary)]">Profile photo preview</span>
+              <button
                 type="button"
                 onClick={() => setIsPreviewOpen(false)}
-                className="p-1.5 hover:bg-slate-800 rounded-lg text-slate-400 hover:text-white transition-all cursor-pointer"
+                className="p-1.5 hover:bg-[var(--bg-raised)] rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
-            <div className="p-6 flex justify-center items-center bg-[#09090B]/30">
-              <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-2xl overflow-hidden border border-[#27272A] shadow-inner bg-slate-950">
-                <img src={profilePhoto} alt="Large Profile Pic" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+            <div className="p-6 flex justify-center items-center bg-[var(--bg-app)]">
+              <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-xl overflow-hidden border border-[var(--border-hairline)] bg-[var(--bg-card)]">
+                <img
+                  src={profilePhoto}
+                  alt="Large Profile Pic"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
               </div>
-            </div>
-            <div className="px-5 py-3 border-t border-[#27272A] bg-[#09090B]/60 text-center">
-              <p className="text-[10px] text-slate-500 font-sans leading-normal">
-                High-definition avatar rendering synced to your active executive profile.
-              </p>
             </div>
           </div>
         </div>

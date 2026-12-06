@@ -22,11 +22,11 @@ class DocumentMetadata(BaseModel):
     tags: Optional[List[str]] = []
 
 class DocumentIngestRequest(BaseModel):
-    title: str = Field(..., min_length=2, description="Name or title of the knowledge document")
-    content: str = Field(..., min_length=10, description="Raw text content of the document")
+    title: str = Field(..., min_length=2, max_length=200, description="Name or title of the knowledge document")
+    content: str = Field(..., min_length=10, max_length=100000, description="Raw text content of the document")
     metadata: Optional[DocumentMetadata] = Field(default_factory=DocumentMetadata)
-    chunk_size: Optional[int] = None
-    chunk_overlap: Optional[int] = None
+    chunk_size: Optional[int] = Field(default=None, ge=100, le=4000)
+    chunk_overlap: Optional[int] = Field(default=None, ge=0, le=1000)
 
 class DocumentChunk(BaseModel):
     chunk_id: str
@@ -54,12 +54,12 @@ class IngestResponse(BaseModel):
 
 # Retrieval & Search
 class SearchQueryRequest(BaseModel):
-    query: str = Field(..., min_length=2, description="Query string or job description fragment")
-    top_k: Optional[int] = 4
+    query: str = Field(..., min_length=2, max_length=1000, description="Query string or job description fragment")
+    top_k: Optional[int] = Field(default=4, ge=1, le=20)
     role_filter: Optional[str] = None
     tech_filter: Optional[str] = None
     owner_id: Optional[str] = None
-    similarity_threshold: Optional[float] = None
+    similarity_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 class SearchResultItem(BaseModel):
     chunk_id: str

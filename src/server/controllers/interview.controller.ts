@@ -5,7 +5,8 @@ import {
   evaluateInterviewSession, 
   evaluateSTARStory, 
   generateDraftAnswer,
-  generateFollowUpQuestion
+  generateFollowUpQuestion,
+  createLiveInterviewToken
 } from "../services/gemini.service";
 import { recordAIServiceUsage } from "../middleware/aiQuota";
 import { 
@@ -33,7 +34,17 @@ export const analyzeJdSchema = z.object({
   style: z.enum(["technical", "behavioral", "hybrid"]).optional(),
   difficulty: z.enum(["Entry", "Mid", "Senior", "Expert"]).optional(),
   persona: z.enum(["mentor", "architect", "product_leader"]).optional(),
-  interviewerCount: z.union([z.number(), z.string()]).optional()
+  interviewerCount: z.union([z.number(), z.string()]).optional(),
+  useRagContext: z.boolean().optional(),
+  resumeContext: z.string().max(4000).optional()
+});
+
+export const liveVoiceTokenSchema = z.object({
+  role: z.string().max(200).optional(),
+  companyName: z.string().max(200).optional(),
+  questionText: z.string().max(2000).optional(),
+  expectedFocus: z.string().max(500).optional(),
+  persona: z.string().max(50).optional()
 });
 
 export const generateDraftAnswerSchema = z.object({
@@ -89,7 +100,7 @@ export const saveStarSchema = z.object({
 
 // 1. ANALYZE JD
 export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response) {
-  const { jd, role, companyName, style, difficulty, persona, interviewerCount } = req.body;
+  const { jd, role, companyName, style, difficulty, persona, interviewerCount, useRagContext, resumeContext } = req.body;
   const count = parseInt(String(interviewerCount || "1"), 10);
 
   try {
@@ -101,11 +112,13 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
       difficulty,
       persona: persona || "mentor",
       interviewerCount: count,
-      ownerId: req.user?.userId
+      ownerId: req.user?.userId,
+      useRagContext,
+      resumeContext
     });
 
     if (req.user?.userId) {
-      await recordAIServiceUsage(req.user.userId, "analyze_jd", "gemini-3.8-flash", Math.round(jd.length / 4));
+      await recordAIServiceUsage(req.user.userId, "analyze_jd", analysis.modelUsed || "rag-pipeline", Math.round(jd.length / 4));
       await insertActivity({
         userId: req.user.userId,
         activityType: "JD_ANALYZED",
@@ -178,7 +191,7 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     // Authoritative Interview Record Persistence
     let interviewRecord: InterviewSessionRecord | undefined;
     if (req.user?.userId) {
-      await recordAIServiceUsage(req.user.userId, "evaluate_interview", "gemini-3.8-flash", 1500);
+      await recordAIServiceUsage(req.user.userId, "evaluate_interview", evaluation.modelUsed || "gemini-2.5-flash", 1500);
       const recordToSave: InterviewSessionRecord = {
         id: generateUUID(),
         userId: req.user.userId,
@@ -277,7 +290,7 @@ export async function evaluateStarHandler(req: AuthenticatedRequest, res: Respon
       action,
       result
     });
-    await recordAIServiceUsage(req.user?.userId, "evaluate_star", "gemini-3.8-flash", 600);
+    await recordAIServiceUsage(req.user?.userId, "evaluate_star", evaluation.modelUsed || "gemini-2.5-flash", 600);
 
     return res.status(200).json(evaluation);
   } catch (err: any) {
@@ -302,7 +315,7 @@ export async function generateFollowUpHandler(req: AuthenticatedRequest, res: Re
       expectedFocus,
       persona
     });
-    await recordAIServiceUsage(req.user?.userId, "follow_up_probe", "gemini-3.5-flash-lite", 350);
+    await recordAIServiceUsage(req.user?.userId, "follow_up_probe", probe.modelUsed || "gemini-3.5-flash-lite", 350);
 
     return res.status(200).json({
       success: true,
@@ -452,10 +465,47 @@ export async function deleteStarStoryHandler(req: AuthenticatedRequest, res: Res
   }
 
   const id = req.params.id;
-  await deleteSTARStoryById(id, req.user.userId);
+  const deleted = await deleteSTARStoryById(id, req.user.userId);
+  if (!deleted) {
+    return res.status(404).json({
+      success: false,
+      error: { code: "STAR_STORY_NOT_FOUND", message: "STAR story not found or unauthorized." }
+    });
+  }
 
   return res.status(200).json({
     success: true,
     message: "STAR story deleted."
   });
+}
+
+export async function issueLiveVoiceTokenHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.userId) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
+
+  try {
+    const { role, companyName, questionText, expectedFocus, persona } = req.body || {};
+    const tokenPayload = await createLiveInterviewToken({
+      role,
+      companyName,
+      questionText,
+      expectedFocus,
+      persona
+    });
+    await recordAIServiceUsage(req.user.userId, "live_voice_session", tokenPayload.model, 250);
+    return res.status(200).json({
+      success: true,
+      ...tokenPayload
+    });
+  } catch (err: any) {
+    const statusCode = err?.statusCode || 503;
+    return res.status(statusCode).json({
+      success: false,
+      error: {
+        code: err?.code || "AI_SERVICE_UNAVAILABLE",
+        message: err?.message || "Gemini Live voice session could not be created."
+      }
+    });
+  }
 }

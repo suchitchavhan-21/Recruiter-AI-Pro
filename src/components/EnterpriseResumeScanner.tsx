@@ -9,7 +9,6 @@ import {
   Layers,
   ListChecks,
   Sliders,
-  Sparkles,
   UploadCloud,
   X
 } from "lucide-react";
@@ -27,10 +26,18 @@ import ScannerComparisonAndExportTabs from "./resume-scanner/ScannerComparisonAn
 interface EnterpriseResumeScannerProps {
   currentUser: any;
   onActivityLog?: (desc: string) => void;
+  initialTargetRole?: string;
+  initialJobDescription?: string;
 }
 
-export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: EnterpriseResumeScannerProps) {
-  const [targetRole, setTargetRole] = useState<string>("Backend Engineer");
+export default function EnterpriseResumeScanner({
+  currentUser,
+  onActivityLog,
+  initialTargetRole,
+  initialJobDescription
+}: EnterpriseResumeScannerProps) {
+  const [targetRole, setTargetRole] = useState<string>(initialTargetRole || "Backend Engineer");
+  const [targetJobDescription, setTargetJobDescription] = useState<string>(initialJobDescription || "");
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [currentStageIndex, setCurrentStageIndex] = useState<number>(-1);
   const [hasScanned, setHasScanned] = useState<boolean>(false);
@@ -61,6 +68,34 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
   const originalScrollRef = useRef<HTMLDivElement>(null);
   const optimizedScrollRef = useRef<HTMLDivElement>(null);
   const [syncScroll, setSyncScroll] = useState<boolean>(true);
+  const scanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scanIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const clearScanTimers = () => {
+    if (scanTimeoutRef.current) {
+      clearTimeout(scanTimeoutRef.current);
+      scanTimeoutRef.current = null;
+    }
+    if (scanIntervalRef.current) {
+      clearInterval(scanIntervalRef.current);
+      scanIntervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    if (initialTargetRole) {
+      setTargetRole(initialTargetRole);
+    }
+    if (initialJobDescription) {
+      setTargetJobDescription(initialJobDescription);
+    }
+  }, [initialTargetRole, initialJobDescription]);
+
+  useEffect(() => {
+    return () => {
+      clearScanTimers();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -116,6 +151,20 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
   };
 
   const handleFileSelected = (file: File) => {
+    const allowedExt = /\.(pdf|docx|doc|txt)$/i.test(file.name);
+    if (!allowedExt) {
+      triggerToast("Unsupported file format. Please upload a PDF, DOCX, DOC, or TXT resume.", "error");
+      return;
+    }
+    if (file.size === 0) {
+      triggerToast("Selected resume file is empty.", "error");
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      triggerToast("Resume file exceeds maximum 10MB limit.", "error");
+      return;
+    }
+
     setUploadedFile({ name: file.name, size: file.size });
     isApiLoadingRef.current = true;
     apiErrorRef.current = null;
@@ -134,7 +183,8 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
             fileName: file.name,
             fileType: file.type,
             base64Data,
-            targetRole
+            targetRole,
+            ...(targetJobDescription.trim().length >= 20 ? { jobDescription: targetJobDescription.trim() } : {})
           })
         });
 
@@ -175,20 +225,20 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
   };
 
   const startPipelineProgress = (name: string) => {
+    clearScanTimers();
     setIsScanning(true);
     setCurrentStageIndex(0);
     setAppliedGrammar([]);
     setAppliedRoadmap([]);
     setIsOptimized(false);
 
-    const advanceToAudit = setTimeout(() => {
+    scanTimeoutRef.current = setTimeout(() => {
       setCurrentStageIndex((prev) => (prev < 1 ? 1 : prev));
     }, 250);
 
-    const checkCompletion = setInterval(() => {
+    scanIntervalRef.current = setInterval(() => {
       if (!isApiLoadingRef.current) {
-        clearTimeout(advanceToAudit);
-        clearInterval(checkCompletion);
+        clearScanTimers();
 
         if (apiErrorRef.current) {
           setIsScanning(false);
@@ -340,11 +390,13 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
   const triggerBlobDownload = (fileName: string, content: string, mimeType: string) => {
     const element = document.createElement("a");
     const file = new Blob([content], { type: mimeType });
-    element.href = URL.createObjectURL(file);
+    const objectUrl = URL.createObjectURL(file);
+    element.href = objectUrl;
     element.download = fileName;
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
   };
 
   const handleDownloadReport = (title: string, format: string) => {
@@ -375,7 +427,8 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
                 "",
                 "GRAMMAR & IMPACT FIXES:",
                 ...grammarIssues.map(
-                  (g: any, i: number) => `${i + 1}. ${g.original} -> ${g.fixed} (${g.reason})`
+                  (g: any, i: number) =>
+                    `${i + 1}. ${g.current || g.original || ""} -> ${g.suggested || g.corrected || g.fixed || ""} (${g.reason || ""})`
                 )
               ]
             : [])
@@ -431,57 +484,67 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 animate-fade-in">
       <AnimatePresence>
         {toastMessage && (
           <motion.div
-            initial={{ opacity: 0, y: 50 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className={`fixed bottom-6 right-6 z-50 p-4 rounded-xl shadow-2xl border text-xs font-mono flex items-center gap-3 ${
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl border text-xs font-mono flex items-center gap-3 ${
               toastMessage.type === "success"
-                ? "bg-emerald-950/90 border-emerald-500/30 text-emerald-300"
+                ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
                 : toastMessage.type === "error"
-                ? "bg-rose-950/90 border-rose-500/30 text-rose-300"
-                : "bg-indigo-950/90 border-indigo-500/30 text-indigo-300"
+                ? "bg-[var(--bg-card)] border-[var(--negative)]/40 text-[var(--negative)]"
+                : "bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]"
             }`}
+            style={{ boxShadow: "var(--shadow-float)" }}
           >
-            <Sparkles
-              className={`h-4 w-4 shrink-0 animate-pulse ${toastMessage.type === "error" ? "text-rose-400" : "text-indigo-400"}`}
-            />
+            <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
             <span>{toastMessage.text}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Header Selector & Upload Meta Banner */}
-      <div className="glass-panel p-6 rounded-3xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-[#818cf8] animate-ping" />
-            <span className="text-[9px] font-mono text-[#818cf8] uppercase tracking-widest block font-bold">Enterprise Mode</span>
+          <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+            <span>ATS resume audit</span>
           </div>
-          <h2 className="text-white text-lg font-bold tracking-tight font-sans">Recruiter AI Pro™ ATS Scanner Suite</h2>
-          <p className="text-[10.5px] text-slate-300 max-w-xl">
-            Parse PDF, DOCX, or TXT resumes through Gemini structured auditing and inspect ATS section scores, skill gaps, and rewrites.
+          <h2 className="text-xl font-medium text-[var(--text-primary)] tracking-tight">
+            ATS Resume Scanner
+          </h2>
+          <p className="text-[13px] text-[var(--text-secondary)] max-w-xl">
+            Parse PDF, DOCX, or TXT resumes to inspect ATS section scores, skill gaps, and structured rewrites.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-slate-300">Target Role Domain:</span>
+            <span className="text-xs font-mono text-[var(--text-muted)]">Target role:</span>
             <select
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
               disabled={isScanning}
-              className="glass-input rounded-xl px-3 py-1.5 text-xs font-mono text-slate-200 focus:outline-none cursor-pointer"
+              className="surface-input rounded-lg px-3 h-9 text-xs font-mono cursor-pointer"
             >
-              <option value="Backend Engineer" className="bg-slate-900 text-white">Backend Engineer</option>
-              <option value="Frontend Engineer" className="bg-slate-900 text-white">Frontend Engineer</option>
-              <option value="Full Stack Engineer" className="bg-slate-900 text-white">Full Stack Engineer</option>
-              <option value="System Architect" className="bg-slate-900 text-white">System Architect</option>
-              <option value="DevOps Engineer" className="bg-slate-900 text-white">DevOps Engineer</option>
-              <option value="Data Engineer" className="bg-slate-900 text-white">Data Engineer</option>
+              <option value="Backend Engineer">Backend Engineer</option>
+              <option value="Frontend Engineer">Frontend Engineer</option>
+              <option value="Full Stack Engineer">Full Stack Engineer</option>
+              <option value="System Architect">System Architect</option>
+              <option value="DevOps Engineer">DevOps Engineer</option>
+              <option value="Data Engineer">Data Engineer</option>
+              {![
+                "Backend Engineer",
+                "Frontend Engineer",
+                "Full Stack Engineer",
+                "System Architect",
+                "DevOps Engineer",
+                "Data Engineer"
+              ].includes(targetRole) && <option value={targetRole}>{targetRole}</option>}
             </select>
           </div>
 
@@ -497,9 +560,9 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
                 setAppliedRoadmap([]);
                 setIsOptimized(false);
               }}
-              className="px-3.5 py-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 rounded-xl text-[10px] font-mono transition-all cursor-pointer"
+              className="h-9 px-3.5 bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] text-[var(--negative)] border border-[var(--border-hairline)] rounded-lg text-xs font-mono transition-colors cursor-pointer"
             >
-              Reset Scan Panel
+              Reset Scan
             </button>
           )}
         </div>
@@ -508,13 +571,34 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
       {/* DRAG AND DROP ZONE + SAVED SCANS */}
       {!hasScanned && !isScanning && (
         <div className="space-y-4">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-4 space-y-2 text-left">
+            <div className="flex items-center justify-between">
+              <label htmlFor="scanner-jd-input" className="text-xs font-medium text-[var(--text-primary)]">
+                Target Job Description (optional)
+              </label>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                Enables synonym-aware JD gap audit
+              </span>
+            </div>
+            <textarea
+              id="scanner-jd-input"
+              rows={3}
+              value={targetJobDescription}
+              onChange={(e) => setTargetJobDescription(e.target.value)}
+              placeholder="Paste the target job posting here to match resume skills & abbreviations (e.g., Kubernetes/k8s, Postgres/PostgreSQL, TypeScript/TS) directly against role requirements..."
+              className="w-full surface-input rounded-lg p-2.5 text-xs leading-relaxed resize-y"
+            />
+          </div>
+
           <div
             onDragEnter={handleDrag}
             onDragOver={handleDrag}
             onDragLeave={handleDrag}
             onDrop={handleDrop}
-            className={`glass-panel border-2 border-dashed rounded-3xl p-12 text-center transition-all duration-300 cursor-pointer ${
-              isDragging ? "border-[#818cf8] bg-indigo-500/10 shadow-inner" : "border-white/15 hover:border-white/30"
+            className={`bg-[var(--bg-card)] border border-dashed rounded-xl p-10 text-center transition-colors cursor-pointer ${
+              isDragging
+                ? "border-[var(--accent)] bg-[var(--bg-raised)]"
+                : "border-[var(--border-strong)] hover:border-[var(--accent)]"
             }`}
           >
             <input
@@ -524,48 +608,49 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
               accept=".pdf,.docx,.txt"
               onChange={handleFileChange}
             />
-            <label htmlFor="enterprise-resume-input" className="cursor-pointer block space-y-5">
-              <div className="w-16 h-16 glass-pill rounded-full flex items-center justify-center mx-auto text-[#818cf8] shadow-md">
-                <UploadCloud className="h-8 w-8" />
+            <label htmlFor="enterprise-resume-input" className="cursor-pointer block space-y-4">
+              <div className="w-12 h-12 bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-xl flex items-center justify-center mx-auto text-[var(--accent-ink)]">
+                <UploadCloud className="h-6 w-6" strokeWidth={1.5} />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-bold text-slate-100">
-                  Drag & drop your resume file here, or <span className="text-[#818cf8] underline hover:text-indigo-300">browse computer</span>
+                <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                  Drop your resume file here, or{" "}
+                  <span className="text-[var(--accent-ink)] underline">browse files</span>
                 </h3>
-                <p className="text-[10.5px] text-slate-400 font-mono">Accepts standard PDF, DOCX, or text file formatting (Max 10MB)</p>
-              </div>
-              <div className="pt-4 border-t border-white/10 max-w-md mx-auto text-[10px] text-slate-400 leading-normal space-y-1">
-                <p>
-                  <strong>Parser Tips:</strong> Single-column linear PDF/DOCX files preserve text order cleanly.
+                <p className="text-xs text-[var(--text-secondary)] font-mono">
+                  PDF, DOCX, or TXT up to 10 MB
                 </p>
-                <p className="text-amber-300/90">
-                  <strong>Privacy Notice:</strong> Extracted resume text is sent to Google Gemini API for ATS analysis. Remove sensitive SSNs or confidential employer data before uploading.
+              </div>
+              <div className="pt-4 border-t border-[var(--border-hairline)] max-w-md mx-auto text-xs text-[var(--text-muted)] leading-relaxed space-y-1">
+                <p>Single-column linear PDF or DOCX files preserve section order cleanly.</p>
+                <p className="text-[var(--warning)]">
+                  Remove sensitive government IDs or confidential employer data before uploading.
                 </p>
               </div>
             </label>
           </div>
 
           {(isLoadingSaved || savedResumes.length > 0) && (
-            <div className="glass-panel rounded-2xl p-4 space-y-3">
+            <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-                  Saved Scans ({savedResumes.length})
+                <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+                  Saved scans ({savedResumes.length})
                 </span>
-                {isLoadingSaved && <span className="text-[10px] font-mono text-indigo-400">Syncing...</span>}
+                {isLoadingSaved && <span className="text-xs font-mono text-[var(--accent-ink)]">Syncing</span>}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {savedResumes.map((rec) => (
                   <div
                     key={rec.id}
                     onClick={() => handleLoadSavedResume(rec)}
-                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-colors cursor-pointer"
+                    className="flex items-center justify-between gap-2 p-3 rounded-lg bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] transition-colors cursor-pointer"
                   >
                     <div className="min-w-0 flex items-center gap-2.5">
-                      <FileText className="h-4 w-4 text-[#818cf8] shrink-0" />
+                      <FileText className="h-4 w-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
                       <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-100 truncate">{rec.resumeName}</p>
-                        <p className="text-[10px] font-mono text-slate-400 truncate">
-                          {rec.targetRole || "General"} • {rec.atsScore}% ATS
+                        <p className="text-[13px] font-medium text-[var(--text-primary)] truncate">{rec.resumeName}</p>
+                        <p className="text-xs font-mono text-[var(--text-muted)] truncate tabular-nums">
+                          {rec.targetRole || "General"} · {rec.atsScore}% ATS
                         </p>
                       </div>
                     </div>
@@ -573,9 +658,9 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
                       type="button"
                       onClick={(e) => handleDeleteSavedResume(rec.id, e)}
                       aria-label={`Delete ${rec.resumeName}`}
-                      className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0"
+                      className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors cursor-pointer shrink-0"
                     >
-                      <X className="h-3.5 w-3.5" />
+                      <X className="h-3.5 w-3.5" strokeWidth={1.5} />
                     </button>
                   </div>
                 ))}
@@ -587,14 +672,16 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
 
       {/* PIPELINE PROGRESS */}
       {isScanning && (
-        <div className="p-6 md:p-8 glass-panel rounded-3xl space-y-6">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-white/10 pb-4">
+        <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-6">
+          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-hairline)] pb-4">
             <div>
-              <span className="text-[9px] font-mono text-[#818cf8] uppercase tracking-widest block font-bold">Analysis Thread Running</span>
-              <h3 className="text-white text-sm font-bold tracking-tight">Recruiter AI Pro Processing Pipeline</h3>
+              <span className="text-xs font-mono text-[var(--text-muted)] block">Analysis in progress</span>
+              <h3 className="text-base font-medium text-[var(--text-primary)] mt-0.5">
+                Resume Processing Pipeline
+              </h3>
             </div>
-            <div className="text-[10px] font-mono text-indigo-300 bg-indigo-500/20 px-3 py-1 rounded-full border border-indigo-500/30 animate-pulse">
-              Stage {currentStageIndex + 1} of {PIPELINE_STAGES.length}: {PIPELINE_STAGES[currentStageIndex]?.key.toUpperCase()}
+            <div className="text-xs font-mono text-[var(--accent-ink)] bg-[var(--bg-app)] px-3 py-1 rounded-lg border border-[var(--border-hairline)] tabular-nums">
+              Stage {currentStageIndex + 1} of {PIPELINE_STAGES.length}
             </div>
           </div>
 
@@ -605,21 +692,21 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
               return (
                 <div
                   key={stage.key}
-                  className={`p-3 rounded-xl border text-[11px] font-mono flex items-center justify-between transition-all duration-200 ${
+                  className={`p-3 rounded-lg border text-xs font-mono flex items-center justify-between transition-colors ${
                     isDone
-                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+                      ? "bg-[var(--bg-app)] border-[var(--positive)]/40 text-[var(--positive)]"
                       : isActive
-                      ? "bg-indigo-500/25 border-indigo-500/50 text-white shadow-md shadow-indigo-500/10 animate-pulse"
-                      : "glass-card text-slate-400 opacity-60"
+                      ? "bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--text-primary)]"
+                      : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)] opacity-60"
                   }`}
                 >
                   <span className="truncate">{stage.label}</span>
                   {isDone ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--positive)]" strokeWidth={1.5} />
                   ) : isActive ? (
-                    <div className="w-3.5 h-3.5 border border-[#818cf8] border-t-transparent rounded-full animate-spin shrink-0" />
+                    <div className="w-3.5 h-3.5 border border-[var(--accent)] border-t-transparent rounded-full animate-spin shrink-0" />
                   ) : (
-                    <div className="w-1.5 h-1.5 rounded-full bg-slate-600 shrink-0" />
+                    <div className="w-1.5 h-1.5 rounded-full bg-[var(--border-strong)] shrink-0" />
                   )}
                 </div>
               );
@@ -649,17 +736,17 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
             uploadedFileName={uploadedFile?.name}
           />
 
-          <div className="glass-panel rounded-3xl overflow-hidden">
-            <div className="flex flex-wrap border-b border-white/10 bg-white/[0.02] p-2.5 gap-1 shrink-0">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
+            <div className="flex flex-wrap border-b border-[var(--border-hairline)] bg-[var(--bg-app)] p-2 gap-1 shrink-0">
               {[
-                { id: "roadmap", label: "AI Optimization Roadmap", icon: Sparkles },
-                { id: "parameters", label: "ATS Parameter Analysis", icon: Sliders },
-                { id: "grammar", label: "Grammar Analysis", icon: ListChecks },
-                { id: "keywords", label: "Skills & Keyword Matching", icon: Layers },
-                { id: "experience", label: "Experience & Projects rewrite", icon: Briefcase },
-                { id: "after", label: "Before vs After Resume", icon: Eye },
-                { id: "recruiter", label: "Recruiter Report Simulation", icon: Award },
-                { id: "downloads", label: "Download Center", icon: Download }
+                { id: "roadmap", label: "Optimization Roadmap", icon: ListChecks },
+                { id: "parameters", label: "ATS Parameters", icon: Sliders },
+                { id: "grammar", label: "Grammar Check", icon: FileText },
+                { id: "keywords", label: "Skills & Keywords", icon: Layers },
+                { id: "experience", label: "Experience Rewrites", icon: Briefcase },
+                { id: "after", label: "Before vs After", icon: Eye },
+                { id: "recruiter", label: "Recruiter Review", icon: Award },
+                { id: "downloads", label: "Exports", icon: Download }
               ].map((tab) => {
                 const IconComp = tab.icon;
                 const isActive = activeTab === tab.id;
@@ -667,11 +754,13 @@ export default function EnterpriseResumeScanner({ currentUser, onActivityLog }: 
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 cursor-pointer ${
-                      isActive ? "glass-btn-primary text-white" : "text-slate-400 hover:text-white hover:bg-white/5"
+                    className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                      isActive
+                        ? "bg-[var(--bg-raised)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
                     }`}
                   >
-                    <IconComp className="h-3.5 w-3.5" />
+                    <IconComp className="h-3.5 w-3.5" strokeWidth={1.5} />
                     <span>{tab.label}</span>
                   </button>
                 );

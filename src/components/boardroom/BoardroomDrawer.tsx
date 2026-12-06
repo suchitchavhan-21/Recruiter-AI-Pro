@@ -8,17 +8,12 @@ import {
   Users, 
   Mic, 
   MicOff, 
-  Sparkles, 
   Trash2, 
   Copy, 
-  Sliders, 
-  Volume2, 
-  VolumeX, 
-  ArrowRight,
-  CheckCircle2
+  ArrowRight
 } from "lucide-react";
 import { SidebarTab, Panelist, DynamicCoachFeedback } from "./types";
-import { Question } from "../../types";
+import { Question, SavedSTARStory } from "../../types";
 
 interface BoardroomDrawerProps {
   sidebarType: SidebarTab;
@@ -41,6 +36,7 @@ interface BoardroomDrawerProps {
   scratchNotes: string;
   onScratchNotesChange: (val: string) => void;
   currentPanel: Panelist[];
+  savedStarStories?: SavedSTARStory[];
   getDynamicCoachFeedback: (q: string, role: string) => DynamicCoachFeedback;
   formatTime: (sec: number) => string;
   onSubmitAnswer: (skip?: boolean) => void;
@@ -68,6 +64,7 @@ export function BoardroomDrawer({
   scratchNotes,
   onScratchNotesChange,
   currentPanel,
+  savedStarStories = [],
   getDynamicCoachFeedback,
   formatTime,
   onSubmitAnswer,
@@ -78,21 +75,21 @@ export function BoardroomDrawer({
   return (
     <aside 
       id="boardroom-multitab-drawer"
-      className="w-full lg:w-96 liquid-glass-strong rounded-2xl p-4 sm:p-5 flex flex-col h-full border border-white/15 shadow-2xl animate-fade-in relative z-20"
+      className="w-full lg:w-96 bg-[var(--bg-card)] rounded-xl p-4 sm:p-5 flex flex-col h-full border border-[var(--border-hairline)] animate-fade-in relative z-20"
     >
       {/* Header Tabs switcher */}
-      <div className="flex items-center border-b border-white/10 pb-3 gap-1 overflow-x-auto">
+      <div className="flex items-center border-b border-[var(--border-hairline)] pb-3 gap-1 overflow-x-auto">
         <button
           id="drawer-tab-answer"
           type="button"
           onClick={() => onSelectTab("answer")}
-          className={`px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono flex items-center gap-1 transition-all cursor-pointer border shrink-0 ${
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             sidebarType === "answer"
-              ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/50 shadow-sm"
-              : "bg-transparent text-slate-400 border-transparent hover:text-white"
+              ? "bg-[var(--bg-raised)] text-[var(--text-primary)] font-medium"
+              : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Send className="h-3 w-3" />
+          <Send className="h-3 w-3" strokeWidth={1.5} />
           <span>Worksheet</span>
         </button>
 
@@ -100,13 +97,13 @@ export function BoardroomDrawer({
           id="drawer-tab-coach"
           type="button"
           onClick={() => onSelectTab("coach")}
-          className={`px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono flex items-center gap-1 transition-all cursor-pointer border shrink-0 ${
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             sidebarType === "coach"
-              ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/50 shadow-sm"
-              : "bg-transparent text-slate-400 border-transparent hover:text-white"
+              ? "bg-[var(--bg-raised)] text-[var(--text-primary)] font-medium"
+              : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Cpu className="h-3 w-3" />
+          <Cpu className="h-3 w-3" strokeWidth={1.5} />
           <span>Checklist</span>
         </button>
 
@@ -114,13 +111,13 @@ export function BoardroomDrawer({
           id="drawer-tab-scorecard"
           type="button"
           onClick={() => onSelectTab("scorecard")}
-          className={`px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono flex items-center gap-1 transition-all cursor-pointer border shrink-0 ${
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             sidebarType === "scorecard"
-              ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/50 shadow-sm"
-              : "bg-transparent text-slate-400 border-transparent hover:text-white"
+              ? "bg-[var(--bg-raised)] text-[var(--text-primary)] font-medium"
+              : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Award className="h-3 w-3" />
+          <Award className="h-3 w-3" strokeWidth={1.5} />
           <span>Scorecard</span>
         </button>
 
@@ -128,13 +125,13 @@ export function BoardroomDrawer({
           id="drawer-tab-notepad"
           type="button"
           onClick={() => onSelectTab("notepad")}
-          className={`px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono flex items-center gap-1 transition-all cursor-pointer border shrink-0 ${
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             sidebarType === "notepad"
-              ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/50 shadow-sm"
-              : "bg-transparent text-slate-400 border-transparent hover:text-white"
+              ? "bg-[var(--bg-raised)] text-[var(--text-primary)] font-medium"
+              : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <FileText className="h-3 w-3" />
+          <FileText className="h-3 w-3" strokeWidth={1.5} />
           <span>Notes</span>
         </button>
 
@@ -142,13 +139,13 @@ export function BoardroomDrawer({
           id="drawer-tab-participants"
           type="button"
           onClick={() => onSelectTab("participants")}
-          className={`px-2.5 py-1.5 rounded-lg text-[9px] font-bold uppercase tracking-wider font-mono flex items-center gap-1 transition-all cursor-pointer border shrink-0 ${
+          className={`px-2.5 py-1.5 rounded-lg text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
             sidebarType === "participants"
-              ? "bg-indigo-600/30 text-indigo-300 border-indigo-500/50 shadow-sm"
-              : "bg-transparent text-slate-400 border-transparent hover:text-white"
+              ? "bg-[var(--bg-raised)] text-[var(--text-primary)] font-medium"
+              : "bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Users className="h-3 w-3" />
+          <Users className="h-3 w-3" strokeWidth={1.5} />
           <span>Board</span>
         </button>
 
@@ -156,10 +153,10 @@ export function BoardroomDrawer({
           id="btn-close-drawer"
           type="button"
           onClick={onClose}
-          className="ml-auto p-1.5 hover:bg-white/10 text-slate-400 hover:text-white rounded-lg transition-colors cursor-pointer"
+          className="ml-auto p-1.5 hover:bg-[var(--bg-raised)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg transition-colors cursor-pointer"
           title="Close Sidebar Drawer"
         >
-          <X className="h-3.5 w-3.5" />
+          <X className="h-3.5 w-3.5" strokeWidth={1.5} />
         </button>
       </div>
 
@@ -167,31 +164,31 @@ export function BoardroomDrawer({
       {sidebarType === "answer" && (
         <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3">
           <div className="space-y-3.5 text-left">
-            <div className="flex justify-between items-center text-[10px] font-mono text-slate-400">
-              <span className="font-bold">VERBAL CAPTURE INTERACTOR</span>
-              <span className="text-indigo-400 font-bold">100% SPEECH TO TEXT</span>
+            <div className="flex justify-between items-center text-xs font-mono text-[var(--text-muted)]">
+              <span>Verbal capture</span>
+              <span className="text-[var(--accent-ink)]">Speech to text</span>
             </div>
 
             {/* Mic capture action */}
-            <div className="liquid-glass-medium border border-white/10 rounded-xl p-3.5 flex items-center justify-between gap-3">
+            <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3.5 flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={onToggleListening}
-                className={`p-3 rounded-xl transition-all flex items-center justify-center cursor-pointer shrink-0 border ${
+                className={`p-3 rounded-lg transition-colors flex items-center justify-center cursor-pointer shrink-0 border ${
                   isListening
-                    ? "bg-rose-500 text-white border-rose-400 animate-pulse scale-105"
-                    : "bg-indigo-600 text-white border-indigo-400/40 hover:bg-indigo-500"
+                    ? "bg-[var(--negative)] text-white border-transparent animate-live-pulse"
+                    : "btn-primary"
                 }`}
                 title={isListening ? "Stop voice recognition" : "Record Voice Answer"}
               >
-                {isListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                {isListening ? <MicOff className="h-4 w-4" strokeWidth={1.5} /> : <Mic className="h-4 w-4" strokeWidth={1.5} />}
               </button>
               <div className="flex-1 min-w-0">
-                <h4 className="text-xs font-bold text-white truncate">
-                  {isListening ? "🎙️ Recording Vocal Stream" : "Mic Standby"}
+                <h4 className="text-xs font-medium text-[var(--text-primary)] truncate">
+                  {isListening ? "Recording vocal stream" : "Mic Standby"}
                 </h4>
-                <p className="text-[9px] text-slate-400 mt-0.5 leading-snug">
-                  {isListening ? "Processing live speech input..." : "Click mic to speak answer. Text outputs below."}
+                <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">
+                  {isListening ? "Processing live speech input..." : "Click mic to speak answer."}
                 </p>
               </div>
 
@@ -200,7 +197,7 @@ export function BoardroomDrawer({
                 {soundBars.map((val, idx) => (
                   <span 
                     key={idx}
-                    className={`w-0.5 rounded-full transition-all duration-75 ${isListening ? 'bg-indigo-400' : 'bg-slate-700'}`}
+                    className={`w-0.5 rounded-full transition-all duration-75 ${isListening ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"}`}
                     style={{ height: `${val}%` }}
                   />
                 ))}
@@ -208,53 +205,87 @@ export function BoardroomDrawer({
             </div>
 
             {/* Live STAR checklist */}
-            <div className="p-3 liquid-glass-medium border border-white/10 rounded-xl space-y-2">
+            <div className="p-3 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[10px] font-sans font-bold text-slate-200">Live Answer Diagnostics</span>
-                <span className="text-[8px] font-mono text-slate-400 uppercase">Auto-scans draft</span>
+                <span className="text-xs font-medium text-[var(--text-primary)]">Live Answer Diagnostics</span>
+                <span className="text-[10px] font-mono text-[var(--text-muted)]">Auto-scans draft</span>
               </div>
 
               <div className="grid grid-cols-4 gap-1.5">
-                <div className={`p-1.5 rounded-lg border text-center transition-all ${
-                  checkSituation ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "bg-black/30 border-white/5 text-slate-500"
+                <div className={`p-1.5 rounded-lg border text-center transition-colors ${
+                  checkSituation ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]" : "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-muted)]"
                 }`}>
-                  <span className="text-[10px] font-mono font-bold block">{checkSituation ? "✓" : "S"}</span>
-                  <span className="text-[7px] font-sans block mt-0.5 truncate">Situation</span>
+                  <span className="text-xs font-mono font-medium block">{checkSituation ? "✓" : "S"}</span>
+                  <span className="text-[10px] block mt-0.5 truncate">Situation</span>
                 </div>
-                <div className={`p-1.5 rounded-lg border text-center transition-all ${
-                  checkTask ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "bg-black/30 border-white/5 text-slate-500"
+                <div className={`p-1.5 rounded-lg border text-center transition-colors ${
+                  checkTask ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]" : "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-muted)]"
                 }`}>
-                  <span className="text-[10px] font-mono font-bold block">{checkTask ? "✓" : "T"}</span>
-                  <span className="text-[7px] font-sans block mt-0.5 truncate">Task</span>
+                  <span className="text-xs font-mono font-medium block">{checkTask ? "✓" : "T"}</span>
+                  <span className="text-[10px] block mt-0.5 truncate">Task</span>
                 </div>
-                <div className={`p-1.5 rounded-lg border text-center transition-all ${
-                  checkAction ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "bg-black/30 border-white/5 text-slate-500"
+                <div className={`p-1.5 rounded-lg border text-center transition-colors ${
+                  checkAction ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]" : "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-muted)]"
                 }`}>
-                  <span className="text-[10px] font-mono font-bold block">{checkAction ? "✓" : "A"}</span>
-                  <span className="text-[7px] font-sans block mt-0.5 truncate">Action</span>
+                  <span className="text-xs font-mono font-medium block">{checkAction ? "✓" : "A"}</span>
+                  <span className="text-[10px] block mt-0.5 truncate">Action</span>
                 </div>
-                <div className={`p-1.5 rounded-lg border text-center transition-all ${
-                  checkResult ? "bg-emerald-500/20 border-emerald-500/40 text-emerald-300" : "bg-black/30 border-white/5 text-slate-500"
+                <div className={`p-1.5 rounded-lg border text-center transition-colors ${
+                  checkResult ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]" : "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-muted)]"
                 }`}>
-                  <span className="text-[10px] font-mono font-bold block">{checkResult ? "✓" : "R"}</span>
-                  <span className="text-[7px] font-sans block mt-0.5 truncate">Result</span>
+                  <span className="text-xs font-mono font-medium block">{checkResult ? "✓" : "R"}</span>
+                  <span className="text-[10px] block mt-0.5 truncate">Result</span>
                 </div>
               </div>
             </div>
 
             {/* Evaluation Goal Tip */}
-            <div className="p-3 bg-indigo-500/10 rounded-xl border border-indigo-500/20 text-[10px] leading-relaxed text-slate-300 font-mono">
-              <span className="text-indigo-400 font-bold">CRITICAL EVALUATION GOAL:</span> {currentQuestion.expectedFocus}
+            <div className="p-3 bg-[var(--bg-app)] rounded-xl border border-[var(--border-hairline)] text-xs leading-relaxed text-[var(--text-secondary)]">
+              <span className="text-[var(--accent-ink)] font-mono font-medium">Focus: </span>
+              {currentQuestion.expectedFocus}
             </div>
+
+            {savedStarStories.length > 0 && (
+              <div className="p-3 bg-[var(--bg-app)] rounded-xl border border-[var(--border-hairline)] space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-[var(--text-primary)]">Saved STAR Stories</span>
+                  <span className="text-[11px] font-mono text-[var(--text-muted)]">{savedStarStories.length}</span>
+                </div>
+                <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                  {savedStarStories.slice(0, 4).map((story) => (
+                    <div
+                      key={story.id}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-xs font-medium text-[var(--text-primary)] truncate">
+                          {story.title || `${story.role} · ${story.company}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const snippet = `Situation: ${story.situation}\nTask: ${story.task}\nAction: ${story.action}\nResult: ${story.result}`;
+                          onAnswerChange(answerText.trim() ? `${answerText.trimEnd()}\n\n${snippet}` : snippet);
+                        }}
+                        className="px-2 py-1 rounded text-[11px] font-mono btn-secondary cursor-pointer shrink-0"
+                      >
+                        Insert STAR
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="pt-3 border-t border-white/10">
+          <div className="pt-3 border-t border-[var(--border-hairline)]">
             <button
               onClick={() => onSubmitAnswer(false)}
-              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer shadow-lg shadow-indigo-600/30 border border-white/20"
+              className="w-full h-9 btn-primary rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <span>{isLastQuestion ? "Finish Interview & Evaluate" : "Submit Answer"}</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.5} />
             </button>
           </div>
         </div>
@@ -280,97 +311,116 @@ export function BoardroomDrawer({
         return (
           <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
             <div className="space-y-3.5">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse shadow-[0_0_8px_#818cf8]" />
-                <span className="text-[10px] font-mono text-indigo-300 font-bold uppercase tracking-wider">
-                  Answer Structure & Pace Helper
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+                  Answer structure & pace
                 </span>
               </div>
 
-              {/* Measured Local Metrics Panel */}
-              <div className="grid grid-cols-2 gap-2 liquid-glass-medium border border-white/10 rounded-xl p-3">
+              <div className="grid grid-cols-2 gap-2.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3">
                 <div>
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Word Count</span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-base font-bold text-white">{wordCount}</span>
-                    <span className="text-[8px] text-slate-400">words typed/spoken</span>
+                  <span className="text-xs font-mono text-[var(--text-muted)] block mb-0.5">Word count</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-base font-medium text-[var(--text-primary)] tabular-nums">{wordCount}</span>
+                    <span className="text-xs text-[var(--text-muted)]">words</span>
                   </div>
                 </div>
                 <div>
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Session Pace</span>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-base font-bold text-white">{measuredWpm === 0 ? "Standby" : `${measuredWpm} WPM`}</span>
-                    <span className={`text-[8px] ${measuredWpm === 0 ? "text-slate-500" : measuredWpm < 100 ? "text-yellow-400" : measuredWpm <= 160 ? "text-emerald-400" : "text-amber-400"}`}>
-                      {measuredWpm === 0 ? "need >=5s" : measuredWpm < 100 ? "slow" : measuredWpm <= 160 ? "steady" : "fast"}
+                  <span className="text-xs font-mono text-[var(--text-muted)] block mb-0.5">Session pace</span>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-base font-medium text-[var(--text-primary)] tabular-nums">
+                      {measuredWpm === 0 ? "Standby" : `${measuredWpm} WPM`}
+                    </span>
+                    <span
+                      className={`text-xs font-mono ${
+                        measuredWpm === 0
+                          ? "text-[var(--text-muted)]"
+                          : measuredWpm < 100
+                          ? "text-[var(--warning)]"
+                          : measuredWpm <= 160
+                          ? "text-[var(--positive)]"
+                          : "text-[var(--warning)]"
+                      }`}
+                    >
+                      {measuredWpm === 0 ? ">=5s" : measuredWpm < 100 ? "slow" : measuredWpm <= 160 ? "steady" : "fast"}
                     </span>
                   </div>
                 </div>
-                <div className="col-span-2 border-t border-white/10 pt-2 mt-1">
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block mb-0.5">Lexical Filler Count</span>
+                <div className="col-span-2 border-t border-[var(--border-hairline)] pt-2 mt-1">
+                  <span className="text-xs font-mono text-[var(--text-muted)] block mb-0.5">Lexical filler count</span>
                   <div className="flex items-center justify-between">
-                    <span className={`text-xs font-bold ${fillerCount > 3 ? "text-rose-400 animate-pulse" : fillerCount > 0 ? "text-amber-400" : "text-emerald-400"}`}>
+                    <span
+                      className={`text-xs font-medium tabular-nums ${
+                        fillerCount > 3
+                          ? "text-[var(--negative)]"
+                          : fillerCount > 0
+                          ? "text-[var(--warning)]"
+                          : "text-[var(--positive)]"
+                      }`}
+                    >
                       {fillerCount} filler {fillerCount === 1 ? "word" : "words"} detected
                     </span>
-                    {fillerCount > 3 && <span className="text-[7.5px] font-mono text-rose-400 uppercase font-semibold">Take a pause</span>}
+                    {fillerCount > 3 && <span className="text-xs font-mono text-[var(--negative)]">Pause briefly</span>}
                   </div>
                 </div>
               </div>
 
               {/* Calibration Hint */}
-              <div className="p-3 liquid-glass-medium border border-white/10 rounded-xl">
-                <span className="text-[8px] font-bold font-mono text-indigo-400 uppercase tracking-wider block mb-1">
-                  Boardroom Calibration Hint
+              <div className="p-3 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl">
+                <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
+                  Boardroom calibration hint
                 </span>
-                <p className="text-[10.5px] text-slate-300 leading-relaxed font-sans">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   "{coachFeedback.focusHint}"
                 </p>
               </div>
 
               {/* Recommended STAR Response Structure */}
               <div className="space-y-2">
-                <span className="text-[8.5px] font-bold font-mono text-slate-300 uppercase tracking-wider block">
-                  Recommended STAR Response Architecture
+                <span className="text-xs font-mono text-[var(--text-muted)] block">
+                  Recommended STAR structure
                 </span>
 
                 <div className="space-y-2">
-                  <div className="p-2.5 liquid-glass-medium border border-white/10 rounded-xl space-y-1">
+                  <div className="p-2.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[8.5px] font-mono font-bold text-indigo-400">SITUATION / COMPLEXITY</span>
-                      <span className={`text-[8px] font-mono font-bold ${checkSituation ? "text-emerald-400" : "text-slate-500"}`}>
-                        {checkSituation ? "✓ DETECTED" : "MISSING"}
+                      <span className="text-xs font-mono text-[var(--accent-ink)]">Situation / Complexity</span>
+                      <span className={`text-xs font-mono ${checkSituation ? "text-[var(--positive)]" : "text-[var(--text-muted)]"}`}>
+                        {checkSituation ? "✓ Detected" : "Missing"}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-300 leading-relaxed">{coachFeedback.starSituation}</p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{coachFeedback.starSituation}</p>
                   </div>
 
-                  <div className="p-2.5 liquid-glass-medium border border-white/10 rounded-xl space-y-1">
+                  <div className="p-2.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-1">
                     <div className="flex items-center justify-between">
-                      <span className="text-[8.5px] font-mono font-bold text-indigo-400">ACTION / RESOLUTION</span>
-                      <span className={`text-[8px] font-mono font-bold ${checkAction ? "text-emerald-400" : "text-slate-500"}`}>
-                        {checkAction ? "✓ DETECTED" : "MISSING"}
+                      <span className="text-xs font-mono text-[var(--accent-ink)]">Action / Resolution</span>
+                      <span className={`text-xs font-mono ${checkAction ? "text-[var(--positive)]" : "text-[var(--text-muted)]"}`}>
+                        {checkAction ? "✓ Detected" : "Missing"}
                       </span>
                     </div>
-                    <p className="text-[10px] text-slate-300 leading-relaxed">{coachFeedback.starAction}</p>
+                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{coachFeedback.starAction}</p>
                   </div>
                 </div>
               </div>
 
               {/* Target Vocabulary Checklist */}
               <div className="space-y-2">
-                <span className="text-[8.5px] font-bold font-mono text-slate-300 uppercase tracking-wider block">
-                  Target Concept Vocabulary to Include
+                <span className="text-xs font-mono text-[var(--text-muted)] block">
+                  Target concept vocabulary
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   {keywordsToInclude.map((kw, idx) => (
                     <div 
                       key={idx} 
-                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[9px] font-mono transition-all ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-mono transition-colors ${
                         kw.matched 
-                          ? "bg-emerald-500/20 border-emerald-500/30 text-emerald-300" 
-                          : "liquid-glass-subtle border-white/10 text-slate-400"
+                          ? "bg-[var(--bg-app)] border-[var(--positive)]/40 text-[var(--positive)]" 
+                          : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-secondary)]"
                       }`}
                     >
-                      <span className="font-bold">{kw.matched ? "✓" : "•"}</span>
+                      <span>{kw.matched ? "✓" : "•"}</span>
                       <span className="truncate">{kw.word}</span>
                     </div>
                   ))}
@@ -378,8 +428,8 @@ export function BoardroomDrawer({
               </div>
             </div>
 
-            <div className="pt-2 border-t border-white/10">
-              <span className="text-[8.5px] text-slate-400 font-mono leading-tight block text-center">
+            <div className="pt-2 border-t border-[var(--border-hairline)]">
+              <span className="text-xs text-[var(--text-muted)] font-mono leading-tight block text-center">
                 Local transcript word count and STAR keyword coverage cues.
               </span>
             </div>
@@ -399,7 +449,7 @@ export function BoardroomDrawer({
           const circumference = 2 * Math.PI * radius;
           const strokeDashoffset = circumference - (percent / 100) * circumference;
           return (
-            <div className="flex flex-col items-center justify-center liquid-glass-medium border border-white/10 p-2.5 rounded-xl">
+            <div className="flex flex-col items-center justify-center bg-[var(--bg-app)] border border-[var(--border-hairline)] p-2.5 rounded-xl">
               <div className="relative flex items-center justify-center w-11 h-11">
                 <svg className="w-11 h-11 transform -rotate-90">
                   <circle cx="22" cy="22" r={radius} className="stroke-white/10" strokeWidth="2.5" fill="transparent" />
@@ -407,18 +457,18 @@ export function BoardroomDrawer({
                     cx="22" 
                     cy="22" 
                     r={radius} 
-                    className={color} 
-                    strokeWidth="3" 
+                    stroke={color}
+                    strokeWidth="2.5" 
                     fill="transparent" 
                     strokeDasharray={circumference}
                     strokeDashoffset={strokeDashoffset}
                     strokeLinecap="round"
-                    style={{ transition: "stroke-dashoffset 0.8s ease" }}
+                    style={{ transition: "stroke-dashoffset 0.6s ease" }}
                   />
                 </svg>
-                <span className="absolute text-[8.5px] font-bold font-mono text-white">{percent}%</span>
+                <span className="absolute text-[10px] font-medium font-mono text-[var(--text-primary)] tabular-nums">{percent}%</span>
               </div>
-              <span className="text-[7.5px] font-sans text-slate-300 font-medium text-center mt-1.5 uppercase tracking-wide leading-none">{label}</span>
+              <span className="text-[10px] text-[var(--text-secondary)] text-center mt-1.5 leading-tight">{label}</span>
             </div>
           );
         };
@@ -426,21 +476,22 @@ export function BoardroomDrawer({
         return (
           <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
             <div className="space-y-3.5">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-                <span className="text-[10px] font-mono text-emerald-300 font-bold uppercase tracking-wider">
-                  Live Simulation Evaluation Criteria
+              <div className="flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
+                <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+                  Simulation evaluation criteria
                 </span>
               </div>
 
-              {/* Progress Overview Card */}
-              <div className="liquid-glass-medium border border-white/10 rounded-xl p-3.5 flex items-center justify-between">
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3.5 flex items-center justify-between">
                 <div className="space-y-1">
-                  <span className="text-[8px] font-bold font-mono text-slate-400 uppercase block tracking-wider">Simulation Progress</span>
-                  <h4 className="text-xl font-extrabold text-white">{progressPct}% <span className="text-[10px] text-indigo-400 font-mono font-medium">In Progress</span></h4>
-                  <p className="text-[8.5px] text-slate-300 leading-normal">
-                    {hasTypedAnswer 
-                      ? `Active response: ~${currentWords} words recorded` 
+                  <span className="text-xs font-mono text-[var(--text-muted)] block">Simulation progress</span>
+                  <h4 className="text-xl font-medium text-[var(--text-primary)] tabular-nums">
+                    {progressPct}% <span className="text-xs text-[var(--accent-ink)] font-mono">In progress</span>
+                  </h4>
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    {hasTypedAnswer
+                      ? `Active response: ~${currentWords} words recorded`
                       : "Awaiting your written or spoken response"}
                   </p>
                 </div>
@@ -448,33 +499,33 @@ export function BoardroomDrawer({
 
               {/* Evaluation Grid */}
               <div className="grid grid-cols-3 gap-2">
-                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.5)) : 0} label="Response Depth" color="stroke-indigo-400" />
-                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.2)) : 0} label="Technical Depth" color="stroke-blue-400" />
-                <ProgressRing percent={Math.round(((currentQuestionIndex + 1) / totalQuestions) * 100)} label="Pacing" color="stroke-purple-400" />
-                <ProgressRing percent={hasTypedAnswer ? 85 : 0} label="STAR Method" color="stroke-emerald-400" />
-                <ProgressRing percent={90} label="Delivery Mode" color="stroke-amber-400" />
-                <ProgressRing percent={100} label="Context Match" color="stroke-rose-400" />
+                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.5)) : 0} label="Response Depth" color="var(--accent)" />
+                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.2)) : 0} label="Technical Depth" color="var(--accent-ink)" />
+                <ProgressRing percent={Math.round(((currentQuestionIndex + 1) / totalQuestions) * 100)} label="Pacing" color="var(--text-secondary)" />
+                <ProgressRing percent={hasTypedAnswer ? 85 : 0} label="STAR Method" color="var(--positive)" />
+                <ProgressRing percent={90} label="Delivery Mode" color="var(--warning)" />
+                <ProgressRing percent={100} label="Context Match" color="var(--positive)" />
               </div>
 
               {/* Parameters review */}
-              <div className="liquid-glass-medium border border-white/10 rounded-xl p-3 space-y-2">
-                <span className="text-[8px] font-bold font-mono text-slate-400 uppercase tracking-wider block">Executive Parameters Review</span>
-                <div className="space-y-1.5 text-[9.5px]">
-                  <div className="flex justify-between border-b border-white/10 pb-1.5">
-                    <span className="text-slate-400">Questions Completed</span>
-                    <span className="font-mono font-bold text-white">{currentQuestionIndex + 1} of {totalQuestions}</span>
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 space-y-2">
+                <span className="text-xs font-mono text-[var(--text-muted)] block">Session parameters</span>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                    <span className="text-[var(--text-secondary)]">Questions Completed</span>
+                    <span className="font-mono text-[var(--text-primary)] tabular-nums">{currentQuestionIndex + 1} of {totalQuestions}</span>
                   </div>
-                  <div className="flex justify-between border-b border-white/10 pb-1.5">
-                    <span className="text-slate-400">Elapsed Time</span>
-                    <span className="font-mono font-bold text-slate-300">{formatTime(duration)}</span>
+                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                    <span className="text-[var(--text-secondary)]">Elapsed Time</span>
+                    <span className="font-mono text-[var(--text-primary)] tabular-nums">{formatTime(duration)}</span>
                   </div>
-                  <div className="flex justify-between border-b border-white/10 pb-1.5">
-                    <span className="text-slate-400">Current Question Stage</span>
-                    <span className="font-bold text-indigo-400">Architecture Scale</span>
+                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                    <span className="text-[var(--text-secondary)]">Question Stage</span>
+                    <span className="text-[var(--accent-ink)] font-mono">Architecture Scale</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Evaluation Difficulty</span>
-                    <span className="font-mono font-bold text-indigo-300 uppercase text-[8px]">Executive Tier</span>
+                    <span className="text-[var(--text-secondary)]">Evaluation Difficulty</span>
+                    <span className="font-mono text-[var(--text-primary)]">Senior / Staff</span>
                   </div>
                 </div>
               </div>
@@ -488,28 +539,28 @@ export function BoardroomDrawer({
         <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in mt-3 text-left">
           <div className="space-y-3 flex-1 flex flex-col">
             <div className="flex items-center justify-between">
-              <span className="text-[10px] font-mono text-slate-300 font-bold uppercase tracking-wider">
-                Private Blueprint Scratchpad
+              <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+                Private Scratchpad
               </span>
-              <span className="text-[8px] text-slate-400 font-mono">Auto Persists</span>
+              <span className="text-xs text-[var(--text-muted)] font-mono">Auto-saved</span>
             </div>
 
-            <p className="text-[10px] text-slate-400 leading-relaxed">
-              Use this private text pad to outline STAR metrics, write time complexity ($O(N \log N)$), or jot database schema ideas. It will not be graded.
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              Use this private text pad to outline STAR metrics, complexity notes, or schema ideas. It will not be graded.
             </p>
 
             <textarea
               rows={10}
-              placeholder="✍️ private blueprint scratchpad...
-- STAR: Saturation peaked under massive traffic load.
-- Resolution: Integrated Redis caching clusters."
-              className="w-full flex-1 liquid-glass-input rounded-xl p-3 text-xs text-slate-200 placeholder-slate-500 font-mono leading-relaxed focus:outline-none border border-white/15 focus:border-indigo-400 resize-none min-h-[220px]"
+              placeholder="Private scratchpad notes:
+- STAR: Saturation peaked under load
+- Resolution: Integrated Redis caching clusters"
+              className="w-full flex-1 surface-input rounded-xl p-3 text-xs font-mono leading-relaxed resize-none min-h-[220px]"
               value={scratchNotes}
               onChange={(e) => onScratchNotesChange(e.target.value)}
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/10">
+          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-hairline)]">
             <button
               type="button"
               onClick={() => {
@@ -517,10 +568,10 @@ export function BoardroomDrawer({
                   onAnswerChange((answerText.trim() + "\n\n" + scratchNotes).trim());
                 }
               }}
-              className="py-2 px-3 bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-sm"
+              className="h-9 px-3 btn-secondary rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 cursor-pointer"
               title="Append scratchpad contents to answer field"
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
               <span>Add to Answer</span>
             </button>
 
@@ -529,10 +580,10 @@ export function BoardroomDrawer({
               onClick={() => {
                 onScratchNotesChange("");
               }}
-              className="py-2 px-3 liquid-glass-subtle hover:bg-white/10 text-slate-400 hover:text-rose-400 border border-white/10 rounded-xl text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+              className="h-9 px-3 bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] text-[var(--text-secondary)] hover:text-[var(--negative)] border border-[var(--border-hairline)] rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               title="Clear scratchpad notes"
             >
-              <Trash2 className="h-3.5 w-3.5" />
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Clear</span>
             </button>
           </div>
@@ -542,22 +593,22 @@ export function BoardroomDrawer({
       {/* TAB 5: BOARD MEMBERS */}
       {sidebarType === "participants" && (
         <div className="space-y-4 flex-1 flex flex-col animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
-          <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-            <span className="text-[10px] font-mono text-emerald-300 font-bold uppercase tracking-wider">
-              Board Recruiter Profiles ({currentPanel.length} Members)
+          <div className="flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
+            <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+              Panel interviewers ({currentPanel.length})
             </span>
           </div>
 
-          <p className="text-[10px] text-slate-400 leading-relaxed">
-            These recruiters are assessing your responses. Calibrate your answers to address their key priorities:
+          <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+            These interviewers are assessing your responses. Calibrate your answers to address their key priorities:
           </p>
 
           <div className="space-y-3">
             {currentPanel.map((recruiter) => (
-              <div key={recruiter.id} className="p-3.5 liquid-glass-medium border border-white/10 rounded-xl space-y-2">
+              <div key={recruiter.id} className="p-3.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl space-y-2.5">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-full overflow-hidden border border-white/20 bg-slate-900 shrink-0">
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-card)] shrink-0">
                     <img 
                       src={recruiter.avatarUrl} 
                       alt={recruiter.name} 
@@ -566,25 +617,25 @@ export function BoardroomDrawer({
                     />
                   </div>
                   <div>
-                    <h5 className="text-xs font-bold text-white leading-none">{recruiter.name}</h5>
-                    <span className="text-[9px] text-slate-400 font-mono mt-0.5 block">{recruiter.role}</span>
+                    <h5 className="text-xs font-medium text-[var(--text-primary)] leading-none">{recruiter.name}</h5>
+                    <span className="text-xs text-[var(--text-muted)] font-mono mt-1 block">{recruiter.role}</span>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 text-[9px] pt-1">
-                  <div className="p-1.5 liquid-glass-subtle rounded-lg">
-                    <span className="text-[7.5px] text-slate-400 font-mono uppercase block">FOCUS AREA</span>
-                    <span className="text-indigo-300 font-bold font-mono">{recruiter.focus}</span>
+                <div className="grid grid-cols-2 gap-1.5 text-xs pt-0.5">
+                  <div className="p-2 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-lg">
+                    <span className="text-[10px] text-[var(--text-muted)] font-mono block">Focus area</span>
+                    <span className="text-[var(--accent-ink)] font-mono">{recruiter.focus}</span>
                   </div>
-                  <div className="p-1.5 liquid-glass-subtle rounded-lg">
-                    <span className="text-[7.5px] text-slate-400 font-mono uppercase block">CRITICAL CHECK</span>
-                    <span className="text-amber-300 font-bold font-sans">
+                  <div className="p-2 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-lg">
+                    <span className="text-[10px] text-[var(--text-muted)] font-mono block">Key check</span>
+                    <span className="text-[var(--warning)] font-medium">
                       {recruiter.id === 0 ? "STAR clarity" : recruiter.id === 1 ? "Technical debt" : "Business impact"}
                     </span>
                   </div>
                 </div>
 
-                <p className="text-[10px] text-slate-300 leading-relaxed font-sans pt-1">
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                   {recruiter.id === 0 && "Sarah values constructive conflict-resolution, strong team empathy, clear communication structure, and professional growth."}
                   {recruiter.id === 1 && "David evaluates system scalability, clean database design, microservice decouplings, and SLA risk mitigation."}
                   {recruiter.id === 2 && "Marcus weighs your operational performance under pressure, project triage capabilities, and executive maturity."}

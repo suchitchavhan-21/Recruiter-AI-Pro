@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
 import { 
   uploadAndScanResumeHandler, 
   listResumesHandler, 
@@ -13,19 +13,28 @@ import { createRateLimiter, resolveClientIp } from "../middleware/security";
 import { enforceAiQuota } from "../middleware/aiQuota";
 import { ENV } from "../config/env";
 
-const aiLimiter = createRateLimiter({
-  windowMs: ENV.RATE_LIMIT_WINDOW_MS,
-  max: ENV.RATE_LIMIT_MAX_AI,
-  message: "Resume scan rate limit reached. Please wait a moment before trying again.",
-  keyGenerator: (req) => (req as AuthenticatedRequest).user?.userId || resolveClientIp(req)
-});
+function createDefaultResumeLimiter(): RequestHandler {
+  return createRateLimiter({
+    windowMs: ENV.RATE_LIMIT_WINDOW_MS,
+    max: ENV.RATE_LIMIT_MAX_AI,
+    message: "Resume scan rate limit reached. Please wait a moment before trying again.",
+    keyGenerator: (req) => (req as AuthenticatedRequest).user?.userId || resolveClientIp(req)
+  });
+}
 
-export const resumeRouter = Router();
+export function createResumeRouter(sharedAiLimiter?: RequestHandler): Router {
+  const router = Router();
+  const aiLimiter = sharedAiLimiter || createDefaultResumeLimiter();
 
-resumeRouter.use(requireAuth);
+  router.use(requireAuth);
 
-resumeRouter.post("/scan", aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
-resumeRouter.post("/upload", aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
-resumeRouter.get("/", listResumesHandler);
-resumeRouter.patch("/:id", validateBody(updateResumeSchema), updateResumeScoreHandler);
-resumeRouter.delete("/:id", deleteResumeHandler);
+  router.post("/scan", aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
+  router.post("/upload", aiLimiter, enforceAiQuota("resume_scan"), resumeUploadMiddleware, uploadAndScanResumeHandler);
+  router.get("/", listResumesHandler);
+  router.patch("/:id", validateBody(updateResumeSchema), updateResumeScoreHandler);
+  router.delete("/:id", deleteResumeHandler);
+
+  return router;
+}
+
+export const resumeRouter = createResumeRouter();

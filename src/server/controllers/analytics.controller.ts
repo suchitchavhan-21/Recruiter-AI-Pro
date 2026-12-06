@@ -99,15 +99,15 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
       fullMark: 100
     },
     {
-      subject: "Mentor & Coaching",
-      score: averageNumbers(mentorSessionScores),
-      sampleCount: mentorSessionScores.length,
-      fullMark: 100
-    },
-    {
       subject: "Product & Leadership",
       score: averageNumbers(leadershipSessionScores),
       sampleCount: leadershipSessionScores.length,
+      fullMark: 100
+    },
+    {
+      subject: "Resume ATS Readiness",
+      score: resumes.length > 0 ? atsScore : null,
+      sampleCount: resumes.length,
       fullMark: 100
     }
   ];

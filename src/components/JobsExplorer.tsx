@@ -9,19 +9,23 @@ import {
   Zap,
   FileCheck,
   Plus,
+  Trash2,
   X
 } from "lucide-react";
 import { JobApplication, SavedSTARStory, UserProfile } from "../types";
 import { COMPANY_PRESETS } from "../data/companyRoles";
 import { apiFetch } from "../lib/api";
 import { useEscapeClose } from "../hooks/useEscapeClose";
+import { formatDisplayDate } from "../lib/dateUtils";
 
 interface JobsExplorerProps {
   applications: JobApplication[];
   onPracticeJob: (company: string, role: string, jdText: string) => void;
+  onAuditResumeForJob?: (role: string, jdText: string) => void;
   onOpenApplyModal?: (job: JobApplication) => void;
   onApplicationSubmitted?: (newApp: JobApplication) => void;
   onApplicationStatusChange?: (id: string, status: JobApplication["status"]) => void;
+  onApplicationDeleted?: (id: string) => void;
   savedStarStories?: SavedSTARStory[];
   currentUser?: UserProfile | null;
 }
@@ -37,8 +41,10 @@ const APPLICATION_STATUS_OPTIONS: JobApplication["status"][] = [
 export default function JobsExplorer({
   applications,
   onPracticeJob,
+  onAuditResumeForJob,
   onApplicationSubmitted,
   onApplicationStatusChange,
+  onApplicationDeleted,
   currentUser = null
 }: JobsExplorerProps) {
   const [activeSubTab, setActiveSubTab] = useState<"templates" | "tracker">("templates");
@@ -195,52 +201,55 @@ export default function JobsExplorer({
     }
   };
 
+  const handleDeleteTrackedApplication = async (appId: string) => {
+    try {
+      const res = await apiFetch(`/api/applications/${encodeURIComponent(appId)}`, {
+        method: "DELETE"
+      });
+      if (res.ok) {
+        onApplicationDeleted?.(appId);
+      }
+    } catch {
+      // Retain existing list if offline
+    }
+  };
+
   const getCompanyLogo = (companyName: string) => {
-    const logos: Record<string, { char: string; bg: string }> = {
-      Google: { char: "G", bg: "from-blue-500 via-red-500 to-yellow-500 text-white" },
-      Stripe: { char: "S", bg: "from-indigo-500 to-purple-600 text-white" },
-      Netflix: { char: "N", bg: "from-red-600 to-red-800 text-white" },
-      Meta: { char: "M", bg: "from-blue-600 to-indigo-500 text-white" },
-      OpenAI: { char: "O", bg: "from-teal-600 to-emerald-500 text-white" },
-      Amazon: { char: "A", bg: "from-amber-500 to-orange-600 text-white" },
-      Apple: { char: "A", bg: "from-stone-700 to-stone-900 text-slate-100" },
-      Microsoft: { char: "M", bg: "from-sky-500 to-blue-600 text-white" }
+    return {
+      char: companyName.charAt(0).toUpperCase() || "J"
     };
-    return logos[companyName] || { char: companyName.charAt(0).toUpperCase() || "J", bg: "from-slate-700 to-slate-800 text-slate-300" };
   };
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-5xl mx-auto">
+    <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200/60 dark:border-white/10 pb-5">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="glass-pill px-2.5 py-0.5 text-[#6D5EF8] text-[9px] font-bold font-mono uppercase tracking-wider">
-              Role Prep & Personal CRM
-            </span>
-          </div>
-          <h2 className="text-xl md:text-2xl font-black text-slate-900 dark:text-white tracking-tight leading-tight font-sans">
+          <span className="text-xs font-mono text-[var(--text-muted)] block">
+            Role prep & application tracker
+          </span>
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
             Practice Role Templates & Application Tracker
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Select sample engineering role descriptions to launch targeted mock interviews, or log your real external applications in SQLite.
+          <p className="text-sm text-[var(--text-secondary)]">
+            Select engineering role descriptions to launch targeted mock interviews, or log external applications locally.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="glass-dock p-1.5 rounded-2xl flex items-center gap-1 shrink-0">
+          <div className="bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setActiveSubTab("templates")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === "templates"
-                  ? "bg-[#6D5EF8] text-white shadow-md"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
               }`}
             >
-              <Briefcase className="h-3.5 w-3.5" />
+              <Briefcase className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Prep Templates</span>
-              <span className="ml-1 text-[9px] font-mono font-extrabold bg-black/20 dark:bg-white/10 px-1.5 py-0.5 rounded-md text-inherit">
+              <span className="ml-1 text-xs font-mono text-[var(--text-muted)] tabular-nums">
                 {filteredTemplates.length}
               </span>
             </button>
@@ -248,20 +257,16 @@ export default function JobsExplorer({
             <button
               type="button"
               onClick={() => setActiveSubTab("tracker")}
-              className={`px-4 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === "tracker"
-                  ? "bg-[#6D5EF8] text-white shadow-md"
-                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
               }`}
             >
-              <CheckCircle2 className="h-3.5 w-3.5" />
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>My Tracker</span>
               {applications.length > 0 && (
-                <span
-                  className={`ml-1 text-[9px] font-mono font-extrabold px-1.5 py-0.5 rounded-md ${
-                    activeSubTab === "tracker" ? "bg-white text-[#6D5EF8]" : "bg-[#6D5EF8]/20 text-[#6D5EF8]"
-                  }`}
-                >
+                <span className="ml-1 text-xs font-mono text-[var(--accent-ink)] tabular-nums">
                   {applications.length}
                 </span>
               )}
@@ -271,9 +276,9 @@ export default function JobsExplorer({
           <button
             type="button"
             onClick={() => openLogModal()}
-            className="px-3.5 py-2 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3.5 btn-primary rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" strokeWidth={1.5} />
             <span>Log Application</span>
           </button>
         </div>
@@ -281,13 +286,13 @@ export default function JobsExplorer({
 
       {activeSubTab === "templates" ? (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 glass-panel p-4 rounded-2xl shadow-md">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-4 rounded-xl">
             <div className="md:col-span-8 relative">
-              <Search className="absolute inset-y-0 left-3 h-4 w-4 text-slate-400 my-auto pointer-events-none" />
+              <Search className="absolute inset-y-0 left-3 h-4 w-4 text-[var(--text-muted)] my-auto pointer-events-none" strokeWidth={1.5} />
               <input
                 type="text"
-                placeholder="Search sample role templates by company, role keyword, or track..."
-                className="w-full glass-input rounded-xl py-2.5 pl-9 pr-4 text-xs text-slate-800 dark:text-white placeholder-slate-400 dark:placeholder-slate-500"
+                placeholder="Search role templates by company or keyword"
+                className="w-full surface-input rounded-lg h-9 pl-9 pr-4 text-xs"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -297,10 +302,10 @@ export default function JobsExplorer({
               <select
                 value={selectedSector}
                 onChange={(e) => setSelectedSector(e.target.value)}
-                className="w-full glass-input text-slate-800 dark:text-slate-200 rounded-xl py-2.5 px-3 text-xs cursor-pointer"
+                className="w-full surface-input rounded-lg h-9 px-3 text-xs cursor-pointer"
               >
                 {sectors.map((s) => (
-                  <option key={s.id} value={s.id} className="bg-slate-900 text-white">
+                  <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
                 ))}
@@ -308,7 +313,7 @@ export default function JobsExplorer({
             </div>
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-3">
             {filteredTemplates.length > 0 ? (
               filteredTemplates.map((job) => {
                 const isBookmarked = bookmarkedIds.includes(job.id);
@@ -318,51 +323,60 @@ export default function JobsExplorer({
                 return (
                   <div
                     key={job.id}
-                    className={`glass-card-hover rounded-2xl transition-all overflow-hidden ${
-                      isExpanded ? "ring-2 ring-[#6D5EF8]/50 shadow-xl" : ""
+                    className={`bg-[var(--bg-card)] border rounded-xl transition-colors overflow-hidden ${
+                      isExpanded ? "border-[var(--accent)]" : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
                     }`}
                   >
-                    <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="flex gap-4 items-center min-w-0 flex-1">
-                        <span
-                          className={`w-11 h-11 rounded-2xl bg-gradient-to-tr ${logoInfo.bg} flex items-center justify-center text-sm font-black text-white shrink-0 select-none shadow-md`}
-                        >
+                        <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center text-sm font-mono font-medium text-[var(--text-primary)] shrink-0 select-none">
                           {logoInfo.char}
                         </span>
 
-                        <div className="min-w-0 space-y-1.5">
+                        <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                            <h4 className="text-xs font-bold text-slate-900 dark:text-white tracking-tight leading-none truncate max-w-[280px]">
+                            <h4 className="text-sm font-medium text-[var(--text-primary)] tracking-tight truncate max-w-[280px]">
                               {job.roleTitle}
                             </h4>
-                            <span className="text-[10px] text-[#6D5EF8] font-mono font-bold glass-pill px-2 py-0.5">
+                            <span className="text-xs text-[var(--accent-ink)] font-mono">
                               {job.companyName}
                             </span>
-                            <span className="px-2 py-0.5 rounded-full bg-white/5 border border-white/10 text-slate-400 text-[8px] font-mono font-bold uppercase tracking-wider">
-                              Sample Prep JD
+                            <span className="px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--text-muted)] text-xs font-mono">
+                              Sample JD
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-slate-400 font-mono">
-                            <span className="text-slate-500 font-medium">{job.department}</span>
-                            <span className="text-slate-700">•</span>
-                            <span className="flex items-center gap-1 text-slate-400">
-                              <MapPin className="h-3 w-3 text-slate-500" />
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-muted)] font-mono">
+                            <span>{job.department}</span>
+                            <span>·</span>
+                            <span className="flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5" strokeWidth={1.5} />
                               {job.location}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2.5 shrink-0 self-start md:self-center">
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 self-start md:self-center">
                         <button
                           type="button"
                           onClick={() => onPracticeJob(job.companyName, job.roleTitle, job.jdFullText || "")}
-                          className="px-3.5 py-2 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-xl text-[10.5px] font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                          className="h-8 px-3 btn-primary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
                         >
-                          <Zap className="h-3.5 w-3.5" />
+                          <Zap className="h-3.5 w-3.5" strokeWidth={1.5} />
                           <span>Practice Mock</span>
                         </button>
+
+                        {onAuditResumeForJob && (
+                          <button
+                            type="button"
+                            onClick={() => onAuditResumeForJob(job.roleTitle, job.jdFullText || "")}
+                            className="h-8 px-3 btn-secondary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
+                          >
+                            <FileCheck className="h-3.5 w-3.5" strokeWidth={1.5} />
+                            <span>Audit Resume</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -373,9 +387,9 @@ export default function JobsExplorer({
                               category: job.roleCategory
                             })
                           }
-                          className="px-3.5 py-2 bg-white/5 hover:bg-white/10 text-slate-200 border border-white/10 rounded-xl text-[10.5px] font-bold transition-all cursor-pointer flex items-center gap-1.5"
+                          className="h-8 px-3 btn-secondary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
                         >
-                          <Plus className="h-3.5 w-3.5" />
+                          <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
                           <span>Track Application</span>
                         </button>
 
@@ -383,32 +397,35 @@ export default function JobsExplorer({
                           type="button"
                           aria-label={isBookmarked ? "Remove bookmark" : "Bookmark template"}
                           onClick={(e) => handleToggleBookmark(job.id, e)}
-                          className={`p-2 rounded-xl border transition-colors cursor-pointer ${
+                          className={`p-2 rounded-lg border transition-colors cursor-pointer ${
                             isBookmarked
-                              ? "bg-[#6D5EF8]/10 border-[#6D5EF8] text-[#6D5EF8]"
-                              : "bg-[#09090B] border-[#27272A] text-slate-500 hover:text-slate-300"
+                              ? "bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--accent-ink)]"
+                              : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          <Bookmark className="h-3.5 w-3.5" fill={isBookmarked ? "currentColor" : "none"} />
+                          <Bookmark className="h-3.5 w-3.5" fill={isBookmarked ? "currentColor" : "none"} strokeWidth={1.5} />
                         </button>
 
                         <button
                           type="button"
                           aria-label={isExpanded ? "Collapse role description" : "Expand role description"}
                           onClick={() => setExpandedId(isExpanded ? null : job.id)}
-                          className="p-2 bg-[#09090B] border border-[#27272A] rounded-xl text-slate-500 hover:text-slate-300 transition-colors cursor-pointer"
+                          className="p-2 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                         >
-                          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${isExpanded ? "rotate-180" : ""}`} />
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform duration-150 ${isExpanded ? "rotate-180" : ""}`}
+                            strokeWidth={1.5}
+                          />
                         </button>
                       </div>
                     </div>
 
                     {isExpanded && (
-                      <div className="px-5 pb-5 pt-3 border-t border-[#27272A]/50 bg-[#09090B]/30 space-y-2 animate-slide-up">
-                        <h5 className="text-[10px] font-bold uppercase tracking-wider text-slate-500 font-mono">
-                          Sample Job Description Context
+                      <div className="px-5 pb-5 pt-3 border-t border-[var(--border-hairline)] bg-[var(--bg-app)] space-y-2 animate-slide-up">
+                        <h5 className="text-xs font-mono text-[var(--text-muted)]">
+                          Sample job description context
                         </h5>
-                        <p className="text-[11px] text-slate-300 leading-relaxed whitespace-pre-line font-sans">
+                        <p className="text-xs text-[var(--text-secondary)] leading-relaxed whitespace-pre-line">
                           {job.jdFullText}
                         </p>
                       </div>
@@ -417,9 +434,11 @@ export default function JobsExplorer({
                 );
               })
             ) : (
-              <div className="p-12 text-center bg-[#111827] border border-[#27272A] rounded-[24px] space-y-2">
-                <h4 className="text-xs font-bold text-white">No Matching Role Templates</h4>
-                <p className="text-[10.5px] text-slate-500">Adjust your search filter or log a custom application directly.</p>
+              <div className="p-12 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-2">
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">No matching role templates</h4>
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Adjust your search filter or log a custom application directly.
+                </p>
               </div>
             )}
           </div>
@@ -427,34 +446,34 @@ export default function JobsExplorer({
       ) : (
         /* Manual Application Tracker */
         <div className="space-y-5 animate-fade-in">
-          <div className="bg-[#111827] border border-[#27272A] p-4 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <span className="w-10 h-10 rounded-xl bg-indigo-500/10 text-[#6D5EF8] border border-indigo-500/20 flex items-center justify-center select-none shrink-0">
-                <FileCheck className="h-5 w-5" />
+              <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] text-[var(--accent-ink)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
+                <FileCheck className="h-5 w-5" strokeWidth={1.5} />
               </span>
               <div>
-                <h4 className="text-xs font-bold text-white font-sans">Personal Application Log</h4>
-                <p className="text-[10px] text-slate-400">
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">Personal Application Log</h4>
+                <p className="text-xs text-[var(--text-secondary)]">
                   Track external job applications manually and launch practice interviews per role.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-4 text-xs font-mono">
-              <div className="text-center bg-[#09090B] border border-[#27272A] px-3 py-1.5 rounded-lg">
-                <span className="text-slate-500 text-[9px] block">TRACKED</span>
-                <span className="text-sm font-extrabold text-white">{applications.length}</span>
+            <div className="flex items-center gap-3 text-xs font-mono">
+              <div className="text-center bg-[var(--bg-app)] border border-[var(--border-hairline)] px-3.5 py-2 rounded-lg">
+                <span className="text-[var(--text-muted)] text-xs block">Tracked</span>
+                <span className="text-base font-medium text-[var(--text-primary)] tabular-nums">{applications.length}</span>
               </div>
-              <div className="text-center bg-[#09090B] border border-[#27272A] px-3 py-1.5 rounded-lg">
-                <span className="text-slate-500 text-[9px] block">INTERVIEWS</span>
-                <span className="text-sm font-extrabold text-[#6D5EF8]">
+              <div className="text-center bg-[var(--bg-app)] border border-[var(--border-hairline)] px-3.5 py-2 rounded-lg">
+                <span className="text-[var(--text-muted)] text-xs block">Interviews</span>
+                <span className="text-base font-medium text-[var(--accent-ink)] tabular-nums">
                   {applications.filter((a) => a.status === "Interview Scheduled").length}
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="space-y-3.5">
+          <div className="space-y-3">
             {applications.length > 0 ? (
               applications.map((app) => {
                 const logoInfo = getCompanyLogo(app.companyName);
@@ -463,25 +482,23 @@ export default function JobsExplorer({
                 return (
                   <div
                     key={app.id}
-                    className={`bg-[#111827] border rounded-[18px] transition-all overflow-hidden ${
-                      isExpanded ? "border-[#6D5EF8]" : "border-[#27272A]"
+                    className={`bg-[var(--bg-card)] border rounded-xl transition-colors overflow-hidden ${
+                      isExpanded ? "border-[var(--accent)]" : "border-[var(--border-hairline)]"
                     }`}
                   >
                     <div className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div className="flex gap-4 items-center min-w-0">
-                        <span
-                          className={`w-10 h-10 rounded-xl bg-gradient-to-tr ${logoInfo.bg} flex items-center justify-center text-xs font-black shrink-0 select-none shadow-md`}
-                        >
+                      <div className="flex gap-3.5 items-center min-w-0">
+                        <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center text-sm font-mono font-medium text-[var(--text-primary)] shrink-0 select-none">
                           {logoInfo.char}
                         </span>
-                        <div className="min-w-0 space-y-1">
-                          <h4 className="text-xs font-bold text-white truncate max-w-[260px] font-sans">{app.roleTitle}</h4>
-                          <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
-                            <span className="font-semibold text-indigo-400">{app.companyName}</span>
-                            <span>•</span>
-                            <span className="text-slate-500">
-                              {app.timestamp ? new Date(app.timestamp).toLocaleDateString() : "Saved"}
-                            </span>
+                        <div className="min-w-0 space-y-0.5">
+                          <h4 className="text-sm font-medium text-[var(--text-primary)] truncate max-w-[260px]">
+                            {app.roleTitle}
+                          </h4>
+                          <div className="flex items-center gap-1.5 text-xs text-[var(--text-muted)] font-mono">
+                            <span className="text-[var(--accent-ink)]">{app.companyName}</span>
+                            <span>·</span>
+                            <span>{app.timestamp ? formatDisplayDate(app.timestamp, "Saved") : "Saved"}</span>
                           </div>
                         </div>
                       </div>
@@ -491,7 +508,7 @@ export default function JobsExplorer({
                           aria-label={`Update status for ${app.roleTitle}`}
                           value={app.status || "Submitted"}
                           onChange={(e) => handleUpdateTrackedStatus(app.id, e.target.value as JobApplication["status"])}
-                          className="bg-[#09090B] border border-[#27272A] text-slate-200 rounded-lg px-2.5 py-1 text-[10px] font-mono cursor-pointer"
+                          className="surface-input rounded-lg px-2.5 h-8 text-xs font-mono cursor-pointer"
                         >
                           {APPLICATION_STATUS_OPTIONS.map((opt) => (
                             <option key={opt} value={opt}>
@@ -502,27 +519,42 @@ export default function JobsExplorer({
 
                         <button
                           type="button"
-                          onClick={() => onPracticeJob(app.companyName, app.roleTitle, app.jdFullText || app.screeningFeedback || "")}
-                          className="px-3 py-1.5 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-lg text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1"
+                          onClick={() =>
+                            onPracticeJob(app.companyName, app.roleTitle, app.jdFullText || app.screeningFeedback || "")
+                          }
+                          className="h-8 px-3 btn-primary rounded-lg text-xs font-medium cursor-pointer flex items-center gap-1.5"
                         >
-                          <Zap className="h-3 w-3" />
+                          <Zap className="h-3.5 w-3.5" strokeWidth={1.5} />
                           <span>Practice</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          aria-label={`Delete application for ${app.roleTitle}`}
+                          onClick={() => handleDeleteTrackedApplication(app.id)}
+                          className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
+                          title="Delete Tracked Application"
+                        >
+                          <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                         </button>
 
                         <button
                           type="button"
                           aria-label="Toggle application notes"
                           onClick={() => setExpandedId(isExpanded ? null : app.id)}
-                          className="p-1.5 text-slate-400 hover:text-white cursor-pointer"
+                          className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                         >
-                          <ChevronDown className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`} />
+                          <ChevronDown
+                            className={`h-4 w-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
+                            strokeWidth={1.5}
+                          />
                         </button>
                       </div>
                     </div>
 
                     {isExpanded && (
-                      <div className="px-5 pb-4 pt-2 border-t border-[#27272A]/40 bg-[#09090B]/30">
-                        <p className="text-[11px] text-slate-300 font-sans">
+                      <div className="px-5 pb-4 pt-2.5 border-t border-[var(--border-hairline)] bg-[var(--bg-app)]">
+                        <p className="text-xs text-[var(--text-secondary)]">
                           {app.screeningFeedback || "No notes recorded yet for this application."}
                         </p>
                       </div>
@@ -531,15 +563,15 @@ export default function JobsExplorer({
                 );
               })
             ) : (
-              <div className="p-12 text-center bg-[#111827] border border-[#27272A] rounded-[24px] space-y-3">
-                <h4 className="text-xs font-bold text-white">No Applications Logged Yet</h4>
-                <p className="text-[10.5px] text-slate-500 max-w-sm mx-auto leading-relaxed">
+              <div className="p-12 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-3">
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">No Applications Logged Yet</h4>
+                <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
                   Track external applications you submit so you can launch targeted prep sessions per role.
                 </p>
                 <button
                   type="button"
                   onClick={() => openLogModal()}
-                  className="px-4 py-2 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
+                  className="h-9 px-4 btn-primary rounded-lg text-xs font-medium cursor-pointer"
                 >
                   Log First Application
                 </button>
@@ -552,63 +584,66 @@ export default function JobsExplorer({
       {/* Manual Application Log Modal */}
       {isLogModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in"
           onClick={() => setIsLogModalOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="log-application-modal-title"
-            className="bg-[#111827] border border-[#27272A] max-w-md w-full rounded-2xl p-6 space-y-4 shadow-2xl"
+            className="bg-[var(--bg-card)] border border-[var(--border-strong)] max-w-md w-full rounded-xl p-6 space-y-4"
+            style={{ boxShadow: "var(--shadow-float)" }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#27272A] pb-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <h3 id="log-application-modal-title" className="text-sm font-bold text-white">Log External Application</h3>
-                <p className="text-[10px] text-slate-400">Saved locally to your SQLite workspace tracker.</p>
+                <h3 id="log-application-modal-title" className="text-base font-medium text-[var(--text-primary)]">
+                  Log External Application
+                </h3>
+                <p className="text-xs text-[var(--text-muted)]">Saved locally to your SQLite workspace tracker.</p>
               </div>
               <button
                 type="button"
                 aria-label="Close modal"
                 onClick={() => setIsLogModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
 
             <form onSubmit={handleSaveApplicationLog} className="space-y-3">
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-400 uppercase font-mono">Company *</label>
+                <label className="text-xs text-[var(--text-secondary)] font-mono">Company *</label>
                 <input
                   type="text"
                   required
                   value={logCompany}
                   onChange={(e) => setLogCompany(e.target.value)}
                   placeholder="e.g. Stripe"
-                  className="w-full bg-[#09090B] border border-[#27272A] text-slate-200 rounded-xl px-3 py-2 text-xs"
+                  className="w-full surface-input rounded-lg px-3 h-9 text-xs"
                 />
               </div>
 
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-400 uppercase font-mono">Role Title *</label>
+                <label className="text-xs text-[var(--text-secondary)] font-mono">Role title *</label>
                 <input
                   type="text"
                   required
                   value={logRole}
                   onChange={(e) => setLogRole(e.target.value)}
                   placeholder="e.g. Senior Backend Engineer"
-                  className="w-full bg-[#09090B] border border-[#27272A] text-slate-200 rounded-xl px-3 py-2 text-xs"
+                  className="w-full surface-input rounded-lg px-3 h-9 text-xs"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-slate-400 uppercase font-mono">Category</label>
+                  <label className="text-xs text-[var(--text-secondary)] font-mono">Category</label>
                   <select
                     value={logCategory}
                     onChange={(e) => setLogCategory(e.target.value)}
-                    className="w-full bg-[#09090B] border border-[#27272A] text-slate-200 rounded-xl px-3 py-2 text-xs"
+                    className="w-full surface-input rounded-lg px-3 h-9 text-xs"
                   >
                     <option value="Engineering">Engineering</option>
                     <option value="Systems">Systems</option>
@@ -618,11 +653,11 @@ export default function JobsExplorer({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[9px] font-bold text-slate-400 uppercase font-mono">Status</label>
+                  <label className="text-xs text-[var(--text-secondary)] font-mono">Status</label>
                   <select
                     value={logStatus}
                     onChange={(e) => setLogStatus(e.target.value as JobApplication["status"])}
-                    className="w-full bg-[#09090B] border border-[#27272A] text-slate-200 rounded-xl px-3 py-2 text-xs"
+                    className="w-full surface-input rounded-lg px-3 h-9 text-xs"
                   >
                     {APPLICATION_STATUS_OPTIONS.map((opt) => (
                       <option key={opt} value={opt}>
@@ -634,18 +669,18 @@ export default function JobsExplorer({
               </div>
 
               <div className="space-y-1">
-                <label className="text-[9px] font-bold text-slate-400 uppercase font-mono">Notes / Referral / Link</label>
+                <label className="text-xs text-[var(--text-secondary)] font-mono">Notes / referral / link</label>
                 <textarea
                   rows={3}
                   value={logNotes}
                   onChange={(e) => setLogNotes(e.target.value)}
-                  placeholder="Optional recruiter contact, job posting link, or prep focus..."
-                  className="w-full bg-[#09090B] border border-[#27272A] text-slate-200 rounded-xl p-2.5 text-xs"
+                  placeholder="Optional recruiter contact, job posting link, or prep focus"
+                  className="w-full surface-input rounded-lg p-2.5 text-xs"
                 />
               </div>
 
               {logError && (
-                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px]">
+                <div className="p-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs">
                   {logError}
                 </div>
               )}
@@ -654,14 +689,14 @@ export default function JobsExplorer({
                 <button
                   type="button"
                   onClick={() => setIsLogModalOpen(false)}
-                  className="flex-1 py-2 bg-slate-900 border border-[#27272A] text-slate-300 rounded-xl text-xs font-bold cursor-pointer"
+                  className="flex-1 h-9 btn-secondary rounded-lg text-xs font-medium cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingLog}
-                  className="flex-1 py-2 bg-[#6D5EF8] hover:bg-[#5b4be0] text-white rounded-xl text-xs font-bold cursor-pointer"
+                  className="flex-1 h-9 btn-primary rounded-lg text-xs font-medium cursor-pointer"
                 >
                   {isSavingLog ? "Saving..." : "Save to Tracker"}
                 </button>

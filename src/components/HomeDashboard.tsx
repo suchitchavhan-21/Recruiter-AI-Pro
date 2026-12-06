@@ -1,16 +1,10 @@
 import React from "react";
-import { 
-  ArrowRight, 
-  Sparkles, 
-  Mic, 
-  Briefcase, 
-  Terminal,
-  Activity,
-  Cpu,
-  BookmarkCheck,
-  TrendingUp,
-  Sliders,
-  FileText
+import {
+  ArrowRight,
+  Mic,
+  Briefcase,
+  FileText,
+  BookOpen
 } from "lucide-react";
 import { UserProfile, InterviewSession } from "../types";
 
@@ -24,8 +18,7 @@ interface HomeDashboardProps {
   onNavigateToCalibrate?: () => void;
 }
 
-export default function HomeDashboard({ 
-  currentUser,
+export default function HomeDashboard({
   sessionsHistory = [],
   onStartInterview,
   onExploreCompanies,
@@ -33,7 +26,6 @@ export default function HomeDashboard({
   onNavigateToResume,
   onNavigateToCalibrate
 }: HomeDashboardProps) {
-
   const validScores = sessionsHistory
     .map((s) => Number(s.score))
     .filter((s) => Number.isFinite(s) && s >= 0);
@@ -42,164 +34,244 @@ export default function HomeDashboard({
       ? Math.round(validScores.reduce((sum, val) => sum + val, 0) / validScores.length)
       : null;
 
+  const latestSession = sessionsHistory[0] || null;
+
   const targetCompanies = [
-    { name: "Google", logo: "G" },
-    { name: "Amazon", logo: "A" },
-    { name: "Microsoft", logo: "M" },
-    { name: "OpenAI", logo: "O" },
-    { name: "Meta", logo: "∞" },
-    { name: "Netflix", logo: "N" },
-    { name: "Apple", logo: "" },
-    { name: "Stripe", logo: "S" }
+    { name: "Google", code: "G", focus: "L5/L6 Systems" },
+    { name: "Stripe", code: "S", focus: "API & Reliability" },
+    { name: "OpenAI", code: "O", focus: "Applied ML & Scale" },
+    { name: "Amazon", code: "A", focus: "Leadership & Distributed" },
+    { name: "Meta", code: "M", focus: "Product Architecture" },
+    { name: "Netflix", code: "N", focus: "Streaming & Edge" }
+  ];
+
+  // Calm audio-pace cadence bars representing target 130-160 WPM window
+  const cadenceSamples = [28, 42, 64, 58, 76, 84, 72, 90, 68, 54, 78, 86, 62, 48, 70, 52];
+
+  const workflows = [
+    {
+      title: "Mock interview boardroom",
+      description: "Voice-driven technical, system design, and behavioral rounds with live follow-ups.",
+      meta: "Speech + STAR",
+      icon: Mic,
+      action: onStartInterview
+    },
+    {
+      title: "ATS resume audit",
+      description: "Score your resume against a target job description and surface missing role signals.",
+      meta: "PDF / DOCX",
+      icon: FileText,
+      action: onNavigateToResume
+    },
+    {
+      title: "Roles & application tracker",
+      description: "Launch company-calibrated mock interviews and track application pipeline stages.",
+      meta: "CRM + Presets",
+      icon: Briefcase,
+      action: onExploreCompanies
+    },
+    {
+      title: "STAR story bank & study hub",
+      description: "Organize verified behavioral examples and domain rubrics before live rounds.",
+      meta: "Prep notes",
+      icon: BookOpen,
+      action: onNavigateToStudy
+    }
   ];
 
   return (
-    <div className="relative min-h-[85vh] flex flex-col justify-between items-center py-10 px-4 md:px-8 overflow-hidden rounded-[24px] border border-white/10 bg-[#09090B]/60 backdrop-blur-2xl shadow-[0_16px_40px_0_rgba(0,0,0,0.5)] animate-fade-in">
-      {/* Subtle Animated Background Gradients resembling Google/Meta/OpenAI ambient spheres */}
-      <div className="absolute inset-0 pointer-events-none z-0">
-        <div className="absolute top-4 left-1/4 w-[350px] h-[350px] bg-gradient-to-r from-blue-500/15 via-[#6D5EF8]/15 to-indigo-500/10 rounded-full blur-[130px] animate-pulse" style={{ animationDuration: "8s" }} />
-        <div className="absolute top-20 right-1/4 w-[300px] h-[300px] bg-gradient-to-r from-pink-500/10 via-violet-500/10 to-emerald-500/10 rounded-full blur-[110px] animate-pulse" style={{ animationDuration: "12s" }} />
-        <div className="absolute bottom-10 left-10 w-[200px] h-[200px] bg-emerald-500/10 rounded-full blur-[90px] animate-pulse" style={{ animationDuration: "14s" }} />
-      </div>
-
-      {/* Decorative Brand Top Badge */}
-      <div className="relative z-10 flex items-center gap-2 glass-pill px-4 py-1.5 rounded-full text-[10px] font-mono tracking-wider text-slate-200 shadow-md">
-        <Sparkles className="h-3.5 w-3.5 text-[#818cf8] animate-pulse" />
-        <span>RECRUITER AI • YOUR SMART INTERVIEW PRACTICE PARTNER</span>
-      </div>
-
-      {/* Hero & Modern Tech Typography */}
-      <div className="relative z-10 max-w-4xl text-center space-y-6 pt-12 animate-fade-in">
-        <h1 className="text-4xl md:text-6xl font-extrabold text-white tracking-tight leading-[1.15] font-sans">
-          Prepare Like It's Real. <br />
-          <span className="bg-gradient-to-r from-indigo-300 via-purple-300 to-emerald-300 bg-clip-text text-transparent drop-shadow-sm font-sans">
-            Interview Like You Belong.
-          </span>
-        </h1>
-        
-        <p className="text-[#a5b4fc] font-bold text-sm sm:text-base tracking-wide font-mono uppercase">
-          ✦ Powered by AI Human Recruiters ✦
-        </p>
-        
-        <p className="text-slate-300 text-xs sm:text-sm md:text-base leading-relaxed max-w-3xl mx-auto font-medium">
-          Step into our immersive virtual boardrooms where specialized HR, Technical, and Hiring Manager agents evaluate you naturally through speech, adaptive contextual lines of reasoning, and highly responsive simulated digital human avatars.
-        </p>
-
-        {/* Big Action Buttons */}
-        <div className="flex flex-wrap justify-center items-center gap-3.5 pt-4">
-          <button
-            onClick={onStartInterview}
-            className="px-6 py-3 bg-gradient-to-r from-[#6D5EF8] to-indigo-600 hover:from-[#5b4be0] hover:to-indigo-700 text-white rounded-xl text-xs font-bold transition-all shadow-[0_8px_25px_0_rgba(109,94,248,0.35)] flex items-center justify-center gap-2 cursor-pointer border border-white/20 backdrop-blur-md group active:scale-[0.98]"
-            id="btn-start-simulation"
-          >
-            <Mic className="h-4 w-4" />
-            <span>Practice Interview Simulator</span>
-            <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-1 transition-transform" />
-          </button>
-
-          <button
-            onClick={onNavigateToResume}
-            className="px-6 py-3 glass-card hover:bg-white/10 text-slate-200 hover:text-white rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
-          >
-            <FileText className="h-4 w-4 text-indigo-400" />
-            <span>ATS Resume Scanner</span>
-          </button>
-
-          <button
-            onClick={onNavigateToCalibrate}
-            className="px-6 py-3 glass-card hover:bg-white/10 text-slate-200 hover:text-white rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
-          >
-            <Sliders className="h-4 w-4 text-emerald-400" />
-            <span>Voice & Audio Tuner</span>
-          </button>
-          
-          <button
-            onClick={onExploreCompanies}
-            className="px-6 py-3 glass-card hover:bg-white/10 text-slate-300 hover:text-white rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-2 active:scale-[0.98]"
-            id="btn-explore-companies"
-          >
-            <Briefcase className="h-4 w-4 text-slate-400" />
-            <span>Explore Jobs</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Bento Spotlight Widgets with Glassmorphism */}
-      <div className="relative z-10 w-full grid grid-cols-1 md:grid-cols-3 gap-6 mt-16 max-w-5xl">
-        
-        {/* Bento Card 1: Live Voice Telemetry */}
-        <div className="glass-card glass-card-hover p-5 rounded-2xl flex flex-col justify-between group">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-[#818cf8] font-mono tracking-wider uppercase">Speech Analysis</span>
-              <Activity className="h-4 w-4 text-[#818cf8] animate-pulse" />
+    <div className="space-y-8 animate-fade-in">
+      {/* Primary Asymmetric Workspace Header + Studio Telemetry Moment */}
+      <section className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-2xl p-6 md:p-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 space-y-5">
+            <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+              <span>Interview studio</span>
             </div>
-            <h3 className="text-xs font-bold text-white">Speech & Flow Analysis</h3>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
-              Tracks your speaking speed and pauses during practice to give you friendly feedback on filler words and conversational flow.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span>Status: Ready</span>
-            <span className="text-emerald-400 font-semibold">● Voice Practice</span>
-          </div>
-        </div>
 
-        {/* Bento Card 2: Custom JDs & Tracks */}
-        <div className="glass-card glass-card-hover p-5 rounded-2xl flex flex-col justify-between group">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-emerald-400 font-mono tracking-wider uppercase">Targeted Prep</span>
-              <Cpu className="h-4 w-4 text-emerald-400" />
+            <div className="space-y-3">
+              <h1 className="text-3xl md:text-[36px] font-medium text-[var(--text-primary)] tracking-[-0.02em] leading-[1.12]">
+                Structured mock interviews and ATS resume audits
+              </h1>
+              <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed max-w-xl">
+                Practice technical, system design, and behavioral rounds with live speech pace tracking and rubric scoring tailored to your target role.
+              </p>
             </div>
-            <h3 className="text-xs font-bold text-white">Custom Job Focus</h3>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
-              Upload any job description or choose one of our preset paths to customize your practice questions.
-            </p>
-          </div>
-          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span>Curated Profiles</span>
-            <span className="text-slate-200">Google L5/L6 • OpenAI L4</span>
-          </div>
-        </div>
 
-        {/* Bento Card 3: Performance Insights */}
-        <div className="glass-card glass-card-hover p-5 rounded-2xl flex flex-col justify-between group">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-[10px] font-bold text-sky-400 font-mono tracking-wider uppercase">Scorecards</span>
-              <TrendingUp className="h-4 w-4 text-sky-400" />
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                onClick={onStartInterview}
+                className="h-10 px-5 btn-primary rounded-lg text-[14px] font-medium flex items-center gap-2 cursor-pointer"
+                id="btn-start-simulation"
+              >
+                <Mic className="h-4 w-4" strokeWidth={1.5} />
+                <span>Start mock interview</span>
+                <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
+              </button>
+
+              <button
+                onClick={onNavigateToResume}
+                className="h-10 px-5 btn-secondary rounded-lg text-[14px] font-medium flex items-center gap-2 cursor-pointer"
+              >
+                <FileText className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.5} />
+                <span>Audit resume</span>
+              </button>
+
+              <button
+                onClick={onExploreCompanies}
+                className="h-10 px-3 text-[14px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer flex items-center gap-1.5"
+                id="btn-explore-companies"
+              >
+                <span>Explore roles</span>
+              </button>
             </div>
-            <h3 className="text-xs font-bold text-white">Detailed Feedback</h3>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
-              Shows clear score breakdowns, helpful tips on your answers, and suggestions for highlighting key skills.
-            </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[10px] font-mono text-slate-400">
-            <span>Latest Avg. Score</span>
-            <span className="text-sky-400 font-semibold">
-              {averageScore !== null ? `${averageScore}% Avg (${validScores.length} runs)` : "No sessions yet"}
-            </span>
-          </div>
-        </div>
 
-      </div>
-
-      {/* Curated Company Logos Row with High-Tech styling */}
-      <div className="relative z-10 w-full border-t border-slate-800/50 pt-8 mt-12">
-        <p className="text-center text-[9px] font-mono tracking-wider text-slate-500 uppercase font-semibold mb-4">
-          curated interview patterns for top-tier companies
-        </p>
-        <div className="flex flex-wrap justify-center items-center gap-x-8 gap-y-4 opacity-50 grayscale hover:opacity-95 transition-opacity duration-300">
-          {targetCompanies.map((company, index) => (
-            <div key={index} className="flex items-center gap-1.5 text-slate-400 select-none">
-              <span className="w-5 h-5 rounded bg-slate-850 flex items-center justify-center text-[10px] font-bold font-mono border border-slate-800 text-slate-200">
-                {company.logo}
+          {/* Product Moment: Studio Readiness & Cadence Console */}
+          <div className="lg:col-span-5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
+              <span className="text-xs font-mono text-[var(--text-muted)]">Studio telemetry</span>
+              <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+                {averageScore !== null
+                  ? `${averageScore}% Avg (${validScores.length} runs)`
+                  : "No sessions yet"}
               </span>
-              <span className="text-xs font-medium font-sans tracking-tight text-slate-300">{company.name}</span>
             </div>
-          ))}
+
+            {/* Key Figure */}
+            <div className="flex items-baseline justify-between gap-4">
+              <div>
+                <div className="text-xs text-[var(--text-muted)]">Latest benchmark</div>
+                <div className="text-[28px] font-medium text-[var(--text-primary)] tabular-nums leading-none mt-1.5">
+                  {averageScore !== null ? `${averageScore}%` : "—"}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-xs text-[var(--text-muted)]">Active track</div>
+                <div className="text-sm font-medium text-[var(--text-primary)] mt-1 truncate max-w-[180px]">
+                  {latestSession ? `${latestSession.company} · ${latestSession.role}` : "General engineering"}
+                </div>
+              </div>
+            </div>
+
+            {/* Cadence Meter */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs font-mono text-[var(--text-muted)]">
+                <span>Target speaking pace</span>
+                <span className="tabular-nums text-[var(--accent-ink)]">130–160 WPM</span>
+              </div>
+              <div className="h-14 flex items-end gap-1 pt-2 px-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)]">
+                {cadenceSamples.map((height, idx) => {
+                  const isInTargetBand = idx >= 4 && idx <= 11;
+                  return (
+                    <div
+                      key={idx}
+                      className={`flex-1 rounded-t-sm ${
+                        isInTargetBand ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+                      }`}
+                      style={{ height: `${Math.round(height * 0.45)}px` }}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
+              <span>Live voice & whiteboard ready</span>
+              <button
+                type="button"
+                onClick={onStartInterview}
+                className="font-mono text-xs text-[var(--accent-ink)] hover:underline cursor-pointer"
+              >
+                Open boardroom
+              </button>
+            </div>
+          </div>
         </div>
+      </section>
+
+      {/* Secondary Grid: Asymmetric 8 / 4 Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Preparation Modules List (8 cols) */}
+        <section className="lg:col-span-8 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-medium text-[var(--text-primary)]">Preparation tools</h2>
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">4 modules</span>
+          </div>
+
+          <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
+            {workflows.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.title}
+                  type="button"
+                  onClick={item.action}
+                  className="w-full py-3.5 px-2 -mx-2 rounded-lg flex items-center gap-4 text-left hover:bg-[var(--bg-raised)] transition-colors cursor-pointer group"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
+                    <Icon className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.5} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[14px] font-medium text-[var(--text-primary)]">
+                      {item.title}
+                    </div>
+                    <p className="text-[13px] text-[var(--text-secondary)] truncate mt-0.5">
+                      {item.description}
+                    </p>
+                  </div>
+                  <span className="hidden sm:inline-block text-xs font-mono text-[var(--text-muted)] shrink-0">
+                    {item.meta}
+                  </span>
+                  <ArrowRight
+                    className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
+                    strokeWidth={1.5}
+                  />
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Curated Company Tracks (4 cols) */}
+        <section className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 flex flex-col justify-between space-y-4">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-medium text-[var(--text-primary)]">Role patterns</h2>
+              <Briefcase className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+            </div>
+
+            <div className="space-y-1.5">
+              {targetCompanies.map((company) => (
+                <div
+                  key={company.name}
+                  className="h-9 px-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-5 h-5 rounded bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center text-[11px] font-mono text-[var(--text-primary)] shrink-0">
+                      {company.code}
+                    </span>
+                    <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
+                      {company.name}
+                    </span>
+                  </div>
+                  <span className="text-xs font-mono text-[var(--text-muted)] truncate">
+                    {company.focus}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={onExploreCompanies}
+            className="w-full h-9 btn-secondary rounded-lg text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <span>Browse all role templates</span>
+          </button>
+        </section>
       </div>
     </div>
   );

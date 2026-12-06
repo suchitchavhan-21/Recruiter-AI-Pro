@@ -23,7 +23,7 @@ import {
   signAccessToken, 
   signRefreshToken 
 } from "../middleware/auth";
-import { parsePaginationQuery, safeProfilePhotoSchema } from "../middleware/validate";
+import { parsePaginationQuery, safeProfilePhotoSchema, strongPasswordSchema } from "../middleware/validate";
 import { parseClientAgent } from "./auth.controller";
 
 export const updateProfileSchema = z.object({
@@ -31,7 +31,7 @@ export const updateProfileSchema = z.object({
   phoneNumber: z.string().optional().nullable(),
   profilePhoto: safeProfilePhotoSchema.optional().nullable(),
   currentPassword: z.string().optional().nullable(),
-  newPassword: z.string().min(8, "New password must be at least 8 characters.").optional().nullable()
+  newPassword: strongPasswordSchema.optional().nullable()
 });
 
 export async function getProfileHandler(req: AuthenticatedRequest, res: Response) {

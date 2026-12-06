@@ -1,101 +1,97 @@
 import React from "react";
-import { Bot, FileText, TrendingUp, Sparkles, ShieldCheck } from "lucide-react";
+import { Mic, FileText, TrendingUp } from "lucide-react";
 
 export function AuthBrandPanel() {
   return (
-    <div className="w-full h-full glass-brand-panel p-6 sm:p-8 md:p-10 lg:p-12 flex flex-col justify-between relative overflow-hidden">
-      
-      {/* Top Section */}
+    <div className="w-full h-full glass-brand-panel p-6 sm:p-8 md:p-10 flex flex-col justify-between relative">
       <div className="space-y-8 relative z-10">
-        
-        {/* Logo and App Title */}
+        {/* Studio Logo Mark + Wordmark */}
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/25 border border-white/20 shrink-0">
-            <Bot className="h-5 w-5" />
+          <div className="w-9 h-9 rounded-lg bg-[#19191b] border border-white/12 text-[#ededed] flex items-center justify-center shrink-0">
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 16 16"
+              fill="none"
+              aria-hidden="true"
+              className="text-[#60a5fa]"
+            >
+              <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
           </div>
-          <div className="leading-tight">
-            <span className="block text-[13px] font-bold tracking-wider text-slate-100 uppercase">
-              Recruiter AI
+          <div>
+            <span className="block text-[16px] font-semibold text-[#ededed] leading-none">
+              Recruiter AI Pro
             </span>
-            <span className="block text-[11px] font-semibold text-indigo-400 tracking-widest uppercase">
-              Coach Pro
+            <span className="block text-xs text-[#85858b] font-mono mt-1">
+              Interview Studio
             </span>
           </div>
         </div>
 
-        {/* Main Headline & Description */}
+        {/* Headline & Plain Description */}
         <div className="space-y-3">
-          <h1 className="text-2xl sm:text-3xl lg:text-[34px] font-bold text-white tracking-tight leading-[1.2]">
-            Prepare for your{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-indigo-300 to-cyan-300">
-              Dream Job.
-            </span>
+          <h1 className="text-2xl sm:text-3xl font-medium text-[#ededed] tracking-tight leading-[1.15]">
+            Mock interviews, ATS resume audits, and role tracking in one studio
           </h1>
-          <p className="text-slate-300 text-[15px] leading-relaxed max-w-[420px]">
-            AI-powered interviews, resume intelligence, and personalized preparation built to help you perform at your best.
+          <p className="text-[#a1a1a6] text-[14px] leading-relaxed max-w-[400px]">
+            Practice structured technical and behavioral rounds with live speech pace measurement and detailed scoring rubrics.
           </p>
         </div>
 
-        {/* Benefits List with Glass Cards */}
+        {/* Capabilities */}
         <div className="space-y-3 pt-2">
-          
-          {/* Benefit 1 */}
-          <div className="glass-benefit-card p-3.5 flex items-start gap-3.5">
-            <div className="w-8 h-8 rounded-lg bg-indigo-500/15 border border-indigo-400/25 flex items-center justify-center text-indigo-400 shrink-0 mt-0.5 shadow-xs">
-              <Bot className="h-4 w-4" />
+          <div className="glass-benefit-card p-4 flex items-start gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#19191b] border border-white/8 flex items-center justify-center text-[#a1a1a6] shrink-0">
+              <Mic className="h-4 w-4" strokeWidth={1.5} />
             </div>
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-slate-100">
-                AI Interview Practice
+            <div className="space-y-1">
+              <h2 className="text-[14px] font-medium text-[#ededed]">
+                Voice-first mock interviews
               </h2>
-              <p className="text-[13px] text-slate-400 leading-snug">
-                Practice realistic technical, system design, and behavioral interviews.
+              <p className="text-[13px] text-[#a1a1a6] leading-snug">
+                Run technical, system design, and behavioral rounds with follow-up probing.
               </p>
             </div>
           </div>
 
-          {/* Benefit 2 */}
-          <div className="glass-benefit-card p-3.5 flex items-start gap-3.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-500/15 border border-blue-400/25 flex items-center justify-center text-blue-400 shrink-0 mt-0.5 shadow-xs">
-              <FileText className="h-4 w-4" />
+          <div className="glass-benefit-card p-4 flex items-start gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#19191b] border border-white/8 flex items-center justify-center text-[#a1a1a6] shrink-0">
+              <FileText className="h-4 w-4" strokeWidth={1.5} />
             </div>
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-slate-100">
-                Resume Intelligence
+            <div className="space-y-1">
+              <h2 className="text-[14px] font-medium text-[#ededed]">
+                Deterministic ATS resume audit
               </h2>
-              <p className="text-[13px] text-slate-400 leading-snug">
-                Analyze your resume against target roles to improve ATS match calibration.
+              <p className="text-[13px] text-[#a1a1a6] leading-snug">
+                Compare your resume against target job descriptions and fix missing keywords.
               </p>
             </div>
           </div>
 
-          {/* Benefit 3 */}
-          <div className="glass-benefit-card p-3.5 flex items-start gap-3.5">
-            <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-400/25 flex items-center justify-center text-cyan-400 shrink-0 mt-0.5 shadow-xs">
-              <TrendingUp className="h-4 w-4" />
+          <div className="glass-benefit-card p-4 flex items-start gap-3">
+            <div className="w-8 h-8 rounded-lg bg-[#19191b] border border-white/8 flex items-center justify-center text-[#a1a1a6] shrink-0">
+              <TrendingUp className="h-4 w-4" strokeWidth={1.5} />
             </div>
-            <div className="space-y-0.5">
-              <h2 className="text-sm font-semibold text-slate-100">
-                Personalized Growth
+            <div className="space-y-1">
+              <h2 className="text-[14px] font-medium text-[#ededed]">
+                Persisted competency tracking
               </h2>
-              <p className="text-[13px] text-slate-400 leading-snug">
-                Pinpoint improvement areas and follow structured coaching suggestions.
+              <p className="text-[13px] text-[#a1a1a6] leading-snug">
+                Review rubric breakdowns, STAR coverage, and WPM delivery over time.
               </p>
             </div>
           </div>
-
-        </div>
-
-      </div>
-
-      {/* Bottom Subtle Note */}
-      <div className="pt-6 border-t border-white/10 mt-8 relative z-10">
-        <div className="flex items-center gap-2 text-xs text-slate-400 font-medium">
-          <Sparkles className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
-          <span>Built for serious interview preparation.</span>
         </div>
       </div>
 
+      <div className="pt-5 border-t border-white/8 mt-8 relative z-10">
+        <div className="flex items-center gap-2 text-xs font-mono text-[#85858b]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[#3b82f6]" />
+          <span>SQLite workspace with local session history</span>
+        </div>
+      </div>
     </div>
   );
 }

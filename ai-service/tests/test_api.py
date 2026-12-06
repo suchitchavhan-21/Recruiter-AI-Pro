@@ -142,3 +142,116 @@ def test_api_private_owner_isolation_and_delete_permissions(client):
 
     # Owner Alpha can delete own private doc cleanly
     assert client.delete(f"/api/v1/documents/{doc_id}", params={"owner_id": "user-alpha"}).status_code == 200
+
+
+def test_api_upload_accepts_uppercase_text_extension(client):
+    res = client.post(
+        "/api/v1/documents/upload",
+        data={"title": "Uppercase File", "role": "SRE", "technology": "Linux"},
+        files={"file": ("RUNBOOK.TXT", b"Zero-downtime rolling deployment checklist and readiness probes for Kubernetes services.", "text/plain")},
+    )
+    assert res.status_code == 201
+    data = res.json()
+    assert data["chunks_created"] >= 1
+
+
+def test_explicit_empty_api_key_forces_offline_embedder_even_when_settings_key_set(monkeypatch):
+    from app.config import settings
+    from app.embeddings.generator import EmbeddingGenerator
+
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "AIzaFakeConfiguredKeyLongerThan10")
+    embedder = EmbeddingGenerator(api_key="")
+    assert embedder.is_gemini_active is False
+    assert embedder.vector_space_mode == "offline-lexical-hash"
+
+
+def test_pipeline_search_applies_configured_similarity_threshold_when_gemini_active(monkeypatch, tmp_path):
+    import numpy as np
+    from app.config import settings
+    from app.models.schemas import DocumentChunk
+    from app.rag.pipeline import RAGPipeline
+    from app.rag.vector_store import VectorStore
+
+    store = VectorStore(
+        dimension=768,
+        index_path=str(tmp_path / "idx.bin"),
+        metadata_path=str(tmp_path / "meta.json"),
+        documents_path=str(tmp_path / "docs.json"),
+        vectors_path=str(tmp_path / "vecs.npy"),
+    )
+    doc_vec = np.zeros((1, 768), dtype=np.float32)
+    doc_vec[0, 0] = 1.0
+    store.add_chunks(
+        document_id="doc-thresh",
+        document_title="Relevant Architecture Guide",
+        chunks=[
+            DocumentChunk(
+                chunk_id="c0",
+                document_id="doc-thresh",
+                document_title="Relevant Architecture Guide",
+                chunk_index=0,
+                total_chunks=1,
+                text="Service mesh mTLS and distributed tracing guide.",
+                metadata={"scope": "global"},
+            )
+        ],
+        embeddings=doc_vec,
+    )
+
+    pipeline = RAGPipeline(vector_store=store, seed_defaults=False)
+    monkeypatch.setattr(pipeline.embedder, "_is_gemini_active", True)
+    monkeypatch.setattr(pipeline.embedder, "_client", object())
+    monkeypatch.setattr(settings, "SIMILARITY_THRESHOLD", 0.52)
+
+    low_vec = np.zeros(768, dtype=np.float32)
+    low_vec[0] = 0.40
+    low_vec[1] = 0.9165  # cosine similarity = 0.40 < 0.52
+    monkeypatch.setattr(pipeline.embedder, "embed_text", lambda _q: low_vec)
+
+    low_res = pipeline.search("unrelated baking recipe")
+    assert low_res.results_count == 0
+
+    high_vec = np.zeros(768, dtype=np.float32)
+    high_vec[0] = 0.95
+    high_vec[1] = 0.3122  # cosine similarity = 0.95 >= 0.52
+    monkeypatch.setattr(pipeline.embedder, "embed_text", lambda _q: high_vec)
+
+    high_res = pipeline.search("service mesh")
+    assert high_res.results_count == 1
+
+
+def test_private_docs_never_leak_or_delete_when_owner_id_omitted_and_top_k_bounded(client):
+    ingest_res = client.post(
+        "/api/v1/documents/ingest",
+        json={
+            "title": "Secret Owner Playbook",
+            "content": "Confidential disaster recovery credentials and internal runbook steps.",
+            "metadata": {
+                "role": "SRE",
+                "technology": "Kubernetes",
+                "owner_id": "owner-secret-1",
+                "scope": "private"
+            }
+        }
+    )
+    assert ingest_res.status_code == 201
+    doc_id = ingest_res.json()["document_id"]
+
+    # Listing without owner_id must NOT return private documents
+    public_docs = client.get("/api/v1/documents").json()["documents"]
+    assert all(d["document_id"] != doc_id for d in public_docs)
+
+    # Search without owner_id must NOT return private chunks
+    public_search = client.post(
+        "/api/v1/rag/search",
+        json={"query": "Confidential disaster recovery", "top_k": 5}
+    ).json()
+    assert all(r["document_id"] != doc_id for r in public_search["results"])
+
+    # Deleting a private document without owner_id must fail with 403
+    assert client.delete(f"/api/v1/documents/{doc_id}").status_code == 403
+
+    # Excessive top_k > 20 must fail schema validation with 422
+    assert client.post("/api/v1/rag/search", json={"query": "Kubernetes", "top_k": 25}).status_code == 422
+
+

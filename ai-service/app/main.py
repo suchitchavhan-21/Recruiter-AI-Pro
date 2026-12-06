@@ -163,15 +163,17 @@ async def upload_document_file(
     if len(file_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
+    lower_filename = filename.lower()
+
     # 1. Text / Markdown
-    if filename.endswith((".txt", ".md", ".json", ".csv")):
+    if lower_filename.endswith((".txt", ".md", ".json", ".csv")):
         try:
             content = file_bytes.decode("utf-8")
         except UnicodeDecodeError:
             content = file_bytes.decode("latin-1", errors="ignore")
 
     # 2. PDF Extraction using pypdf
-    elif filename.endswith(".pdf"):
+    elif lower_filename.endswith(".pdf"):
         try:
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(file_bytes))
@@ -187,7 +189,7 @@ async def upload_document_file(
             raise HTTPException(status_code=400, detail=f"Failed to extract text from PDF: {str(e)}")
 
     # 3. DOCX Extraction using python-docx
-    elif filename.endswith(".docx"):
+    elif lower_filename.endswith(".docx"):
         try:
             import docx
             doc = docx.Document(io.BytesIO(file_bytes))

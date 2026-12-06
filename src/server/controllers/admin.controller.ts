@@ -15,6 +15,7 @@ import {
 } from "../db/repository";
 import { AuthenticatedRequest, verifyAdminPasscodeSafe } from "../middleware/auth";
 import { resolveClientIp } from "../middleware/security";
+import { strongPasswordSchema } from "../middleware/validate";
 import { ENV } from "../config/env";
 
 // 1. LIST ALL USERS (Paginated)
@@ -52,16 +53,16 @@ export async function adminListUsersHandler(req: AuthenticatedRequest, res: Resp
 // 2. TOGGLE USER STATUS (DEACTIVATE / ACTIVATE)
 export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, res: Response) {
   const { id } = req.params;
-  const { status } = req.body; // "active" | "inactive" | "blocked"
+  const rawStatus = req.body?.status; // "active" | "inactive" | "blocked"
   const allowedStatuses = ["active", "inactive", "blocked"] as const;
-  const targetStatus = status || "inactive";
 
-  if (!allowedStatuses.includes(targetStatus)) {
+  if (typeof rawStatus !== "string" || !allowedStatuses.includes(rawStatus as any)) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_STATUS", message: "Status must be one of: active, inactive, blocked." }
+      error: { code: "INVALID_STATUS", message: "Status must be explicitly provided as one of: active, inactive, blocked." }
     });
   }
+  const targetStatus = rawStatus as (typeof allowedStatuses)[number];
 
   const user = await findUserById(id);
   if (!user) {
@@ -109,11 +110,15 @@ export async function adminToggleUserStatusHandler(req: AuthenticatedRequest, re
 export async function adminResetUserPasswordHandler(req: AuthenticatedRequest, res: Response) {
   const { id } = req.params;
   const { newPassword } = req.body;
+  const parsedPassword = strongPasswordSchema.safeParse(newPassword);
 
-  if (!newPassword || newPassword.length < 8) {
+  if (!parsedPassword.success) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_PASSWORD", message: "New password must be at least 8 characters." }
+      error: {
+        code: "INVALID_PASSWORD",
+        message: parsedPassword.error.issues[0]?.message || "New password does not meet security complexity requirements."
+      }
     });
   }
 
@@ -198,22 +203,22 @@ export async function adminListActivitiesHandler(req: AuthenticatedRequest, res:
 
 // 6. RESET DEMO DATABASE
 export async function adminResetDatabaseHandler(req: AuthenticatedRequest, res: Response) {
-  if (ENV.NODE_ENV === "production" && !ENV.ALLOW_ADMIN_DB_RESET) {
-    return res.status(403).json({
-      success: false,
-      error: {
-        code: "PRODUCTION_RESET_DISABLED",
-        message: "Database reset is disabled in production unless ALLOW_ADMIN_DB_RESET=true."
-      }
-    });
-  }
-
   if (req.body?.confirm !== "RESET_DATABASE") {
     return res.status(400).json({
       success: false,
       error: {
         code: "CONFIRMATION_REQUIRED",
         message: "Explicit confirmation required: send { \"confirm\": \"RESET_DATABASE\" } to proceed."
+      }
+    });
+  }
+
+  if (!ENV.ALLOW_ADMIN_DB_RESET) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: ENV.NODE_ENV === "production" ? "PRODUCTION_RESET_DISABLED" : "ADMIN_RESET_DISABLED",
+        message: "Database reset is disabled unless ALLOW_ADMIN_DB_RESET=true."
       }
     });
   }

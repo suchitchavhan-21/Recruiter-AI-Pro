@@ -112,20 +112,20 @@ export function RegisterForm({
       
       {/* Heading */}
       <div className="space-y-1">
-        <h2 className="text-[28px] sm:text-[32px] font-bold text-white tracking-tight leading-tight">
+        <h2 className="text-[28px] font-medium text-[#ededed] tracking-tight leading-tight">
           Create account
         </h2>
-        <p className="text-sm text-slate-400">
-          Start preparing with personalized AI interview coaching.
+        <p className="text-sm text-[#a1a1a6]">
+          Start practicing mock interviews and ATS resume audits.
         </p>
       </div>
 
       {/* Validation Errors */}
       {combinedErrors.length > 0 && (
-        <div className="p-3.5 bg-red-950/40 backdrop-blur-md border border-red-500/30 rounded-xl space-y-1 text-xs text-red-300">
+        <div className="p-3.5 bg-[#141415] border border-[#e5484d]/35 rounded-xl space-y-1 text-xs text-[#e5484d]">
           {combinedErrors.map((err, idx) => (
             <div key={idx} className="flex items-start gap-1.5">
-              <span className="text-red-400 font-bold">•</span>
+              <span className="font-bold">•</span>
               <span>{err}</span>
             </div>
           ))}
@@ -163,18 +163,18 @@ export function RegisterForm({
           
           {/* Phone Field */}
           <div className="space-y-1.5">
-            <label htmlFor="register-phone" className="block text-xs font-medium text-slate-300 tracking-wide uppercase">
+            <label htmlFor="register-phone" className="block text-xs font-medium text-[#a1a1a6]">
               Phone number
             </label>
             <div className="flex gap-1.5">
               <select
                 aria-label="Country Code"
-                className="h-[52px] bg-[#0c0f1a]/70 backdrop-blur-md border border-white/12 rounded-[10px] px-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 shrink-0"
+                className="h-[44px] bg-[#141415] border border-white/12 rounded-[8px] px-2 text-xs text-[#ededed] focus:outline-none focus:border-[#3b82f6] shrink-0"
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
               >
                 {COUNTRY_CODES.map((item) => (
-                  <option key={item.code} value={item.code} className="bg-slate-900 text-white">
+                  <option key={item.code} value={item.code} className="bg-[#19191b] text-[#ededed]">
                     {item.flag} {item.code}
                   </option>
                 ))}
@@ -184,7 +184,7 @@ export function RegisterForm({
                 type="tel"
                 required
                 placeholder="(555) 019-2834"
-                className="flex-1 min-w-0 h-[52px] bg-[#0c0f1a]/70 backdrop-blur-md border border-white/12 border-t-white/20 rounded-[10px] px-3.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500/80 focus:ring-2 focus:ring-indigo-500/25"
+                className="flex-1 min-w-0 h-[44px] bg-[#141415] border border-white/12 rounded-[8px] px-3.5 text-sm text-[#ededed] placeholder-[#85858b] focus:outline-none focus:border-[#3b82f6]"
                 value={phoneNumber}
                 onChange={(e) => setPhoneNumber(e.target.value)}
               />
@@ -193,14 +193,14 @@ export function RegisterForm({
 
           {/* Profile Photo */}
           <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-slate-300 tracking-wide uppercase">
+            <label className="block text-xs font-medium text-[#a1a1a6]">
               Profile photo
             </label>
-            <div className="flex items-center gap-2 h-[52px] glass-sub-panel px-3">
+            <div className="flex items-center gap-2 h-[44px] glass-sub-panel px-3">
               <img
                 src={profilePhoto}
                 alt="Selected profile"
-                className="w-7 h-7 rounded-full object-cover bg-slate-800 shrink-0 border border-white/20"
+                className="w-7 h-7 rounded-full object-cover bg-[#19191b] shrink-0 border border-white/15"
                 referrerPolicy="no-referrer"
               />
               <div className="flex gap-1.5 items-center overflow-x-auto py-0.5">
@@ -209,15 +209,15 @@ export function RegisterForm({
                     key={idx}
                     type="button"
                     onClick={() => setProfilePhoto(av)}
-                    className={`w-6 h-6 rounded-full overflow-hidden border cursor-pointer shrink-0 transition-transform ${
-                      profilePhoto === av ? "border-indigo-400 ring-2 ring-indigo-500/30 scale-105" : "border-white/10"
+                    className={`w-6 h-6 rounded-full overflow-hidden border cursor-pointer shrink-0 transition-colors ${
+                      profilePhoto === av ? "border-[#3b82f6] ring-1 ring-[#3b82f6]/50" : "border-white/10"
                     }`}
                   >
                     <img src={av} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                   </button>
                 ))}
-                <label className="w-6 h-6 rounded-full border border-dashed border-slate-500 hover:border-indigo-400 flex items-center justify-center cursor-pointer transition-colors shrink-0">
-                  <Upload className="h-2.5 w-2.5 text-slate-400" />
+                <label className="w-6 h-6 rounded-full border border-dashed border-white/20 hover:border-[#3b82f6] flex items-center justify-center cursor-pointer transition-colors shrink-0">
+                  <Upload className="h-2.5 w-2.5 text-[#a1a1a6]" strokeWidth={1.5} />
                   <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
                 </label>
               </div>
@@ -252,9 +252,9 @@ export function RegisterForm({
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label={showPassword ? "Hide password" : "Show password"}
-                className="text-slate-400 hover:text-slate-200 p-1 cursor-pointer"
+                className="text-[#85858b] hover:text-[#ededed] p-1 cursor-pointer transition-colors"
               >
-                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
               </button>
             }
           />
@@ -266,14 +266,14 @@ export function RegisterForm({
             <button
               type="button"
               onClick={() => setShowAdminField(true)}
-              className="text-xs text-slate-400 hover:text-indigo-300 cursor-pointer transition-colors"
+              className="text-xs text-[#85858b] hover:text-[#60a5fa] cursor-pointer transition-colors"
             >
               + Add administrator access key (optional)
             </button>
           ) : (
             <div className="p-3 glass-sub-panel space-y-1.5">
               <div className="flex items-center justify-between">
-                <label htmlFor="reg-admin-key" className="text-xs font-medium text-slate-300">
+                <label htmlFor="reg-admin-key" className="text-xs font-medium text-[#a1a1a6]">
                   Administrator Key
                 </label>
                 <button
@@ -282,7 +282,7 @@ export function RegisterForm({
                     setShowAdminField(false);
                     setAdminKey("");
                   }}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="text-xs text-[#85858b] hover:text-[#ededed] cursor-pointer transition-colors"
                 >
                   Remove
                 </button>
@@ -291,7 +291,7 @@ export function RegisterForm({
                 id="reg-admin-key"
                 type="password"
                 placeholder="Enter admin passkey"
-                className="w-full h-[40px] bg-slate-900/80 border border-white/10 rounded-lg px-3 text-xs text-slate-100 focus:outline-none focus:border-indigo-500"
+                className="w-full h-[40px] bg-[#19191b] border border-white/12 rounded-[8px] px-3 text-xs text-[#ededed] placeholder-[#85858b] focus:outline-none focus:border-[#3b82f6]"
                 value={adminKey}
                 onChange={(e) => setAdminKey(e.target.value)}
               />
@@ -305,9 +305,9 @@ export function RegisterForm({
             type="checkbox"
             checked={agreeTerms}
             onChange={(e) => setAgreeTerms(e.target.checked)}
-            className="w-4 h-4 rounded border-white/20 bg-slate-900/60 text-indigo-500 focus:ring-indigo-500 mt-0.5 cursor-pointer"
+            className="w-4 h-4 rounded border-white/15 bg-[#141415] accent-[#3b82f6] mt-0.5 cursor-pointer"
           />
-          <span className="text-xs text-slate-300 leading-normal">
+          <span className="text-xs text-[#a1a1a6] leading-normal">
             I agree to the Terms of Service and Privacy Policy.
           </span>
         </label>
@@ -320,7 +320,7 @@ export function RegisterForm({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-white" />
+              <Loader2 className="h-4 w-4 animate-spin text-[#141415]" strokeWidth={1.75} />
               <span>Creating account...</span>
             </>
           ) : (
@@ -331,12 +331,12 @@ export function RegisterForm({
       </form>
 
       {/* Back to Sign In */}
-      <div className="text-center text-[13px] text-slate-400 pt-3 border-t border-white/10">
+      <div className="text-center text-[13px] text-[#a1a1a6] pt-3 border-t border-white/8">
         <span>Already have an account? </span>
         <button
           type="button"
           onClick={onNavigateLogin}
-          className="text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer transition-colors ml-1"
+          className="text-[#60a5fa] hover:text-[#93c5fd] font-medium cursor-pointer transition-colors ml-1"
         >
           Sign in
         </button>

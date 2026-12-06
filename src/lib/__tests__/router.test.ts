@@ -15,6 +15,8 @@ describe("Frontend History Router — parseAppRoute & routeToPath", () => {
     assert.deepEqual(parseAppRoute("/rag", ""), { tab: "rag", verifiedEmail: undefined });
     assert.deepEqual(parseAppRoute("/profile", ""), { tab: "profile", verifiedEmail: undefined });
     assert.deepEqual(parseAppRoute("/interview", ""), { tab: "interview", verifiedEmail: undefined });
+    assert.deepEqual(parseAppRoute("/admin", ""), { tab: "admin", verifiedEmail: undefined });
+    assert.equal(routeToPath("admin"), "/admin");
   });
 
   it("deep-links to specific interview reports and preserves encoded IDs", () => {

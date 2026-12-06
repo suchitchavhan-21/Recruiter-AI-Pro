@@ -13,6 +13,7 @@ import {
 import { UserProfile, InterviewSession } from "../types";
 import EnterpriseResumeScanner from "./EnterpriseResumeScanner";
 import { apiFetch } from "../lib/api";
+import { formatDisplayDate } from "../lib/dateUtils";
 
 interface BackendCompetency {
   subject: string;
@@ -37,7 +38,7 @@ interface BackendAnalyticsPayload {
 
 interface AnalyticsViewProps {
   currentUser: UserProfile | null;
-  sessionsHistory: InterviewSession[];
+  sessionsHistory?: InterviewSession[];
   onStartInterview: () => void;
   onDeleteSession?: (id: string) => void;
   onClearAllSessions?: () => void;
@@ -46,7 +47,7 @@ interface AnalyticsViewProps {
 
 export default function AnalyticsView({
   currentUser,
-  sessionsHistory,
+  sessionsHistory = [],
   onStartInterview,
   onDeleteSession,
   onClearAllSessions,
@@ -78,7 +79,9 @@ export default function AnalyticsView({
         new Set(
           history.map((s) => {
             const d = new Date(s.timestamp);
-            return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+            return Number.isNaN(d.getTime())
+              ? Number.NaN
+              : new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
           })
         )
       )
@@ -114,10 +117,8 @@ export default function AnalyticsView({
   const atsMatch = analyticsData?.stats?.matchScore ?? resumeScore;
   const latestResumeName = analyticsData?.stats?.latestResumeName || null;
 
-  const userFirstName = currentUser?.name?.split(" ")[0] || "Candidate";
   const currentStreak = calculateStreak(sessionsHistory);
 
-  // Derive weakest assessed area strictly from actual sessions — never guessed
   let weakArea = "Not assessed yet";
   if (sessionsHistory.length > 0) {
     const sortedByScore = [...sessionsHistory].sort((a, b) => (a.score || 0) - (b.score || 0));
@@ -130,7 +131,6 @@ export default function AnalyticsView({
     }
   }
 
-  // Real measured competencies (fallback computes strict per-track average, null when 0 runs)
   const fallbackAverage = (items: InterviewSession[]): number | null => {
     if (items.length === 0) return null;
     return Math.round(items.reduce((acc, s) => acc + (s.score || 0), 0) / items.length);
@@ -172,7 +172,6 @@ export default function AnalyticsView({
           }
         ];
 
-  // Radar SVG coordinates (unassessed metrics plot at 0, clearly badged in legend)
   const cx = 150;
   const cy = 130;
   const r = 80;
@@ -198,52 +197,53 @@ export default function AnalyticsView({
   const measuredImprovements = (analyticsData?.improvements || []).slice(0, 3);
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-6xl mx-auto">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-slate-200/60 dark:border-white/10 pb-5">
+    <div className="space-y-6 animate-fade-in">
+      {/* Page Header & Segmented View Switcher */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-xl md:text-2xl font-bold text-slate-900 dark:text-white tracking-tight leading-tight font-sans">
+          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
             Candidate Analytics
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            Verified metrics strictly aggregated from your persisted interviews and resume scans.
+          <p className="text-sm text-[var(--text-secondary)] mt-1">
+            Verified metrics aggregated from your persisted interviews and resume audits
           </p>
         </div>
 
-        <div className="flex glass-dock p-1.5 rounded-2xl gap-1">
+        <div className="inline-flex bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl gap-1 self-start md:self-auto">
           <button
             type="button"
             onClick={() => setActiveSubTab("overview")}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "overview"
-                ? "bg-[#6D5EF8] text-white shadow-md"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
             }`}
           >
-            <Compass className="h-3.5 w-3.5" />
+            <Compass className="h-4 w-4" strokeWidth={1.5} />
             <span>Overview</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab("performance")}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "performance"
-                ? "bg-[#6D5EF8] text-white shadow-md"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
             }`}
           >
-            <BarChart3 className="h-3.5 w-3.5" />
+            <BarChart3 className="h-4 w-4" strokeWidth={1.5} />
             <span>Performance</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveSubTab("ats")}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "ats"
-                ? "bg-[#6D5EF8] text-white shadow-md"
-                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
+                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
             }`}
           >
-            <FileText className="h-3.5 w-3.5" />
+            <FileText className="h-4 w-4" strokeWidth={1.5} />
             <span>Resume Scan</span>
           </button>
         </div>
@@ -252,118 +252,124 @@ export default function AnalyticsView({
       {/* 1. OVERVIEW */}
       {activeSubTab === "overview" && (
         <div className="space-y-6 animate-fade-in">
-          <div className="rounded-2xl glass-panel p-6 md:p-8 relative overflow-hidden">
-            <div className="relative z-10 space-y-4">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#6D5EF8]" />
-                <span className="text-[9px] font-mono tracking-wider text-slate-500 dark:text-slate-400 uppercase font-bold">
-                  Database Preparation Summary
-                </span>
+          <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
+                  <span>Preparation summary</span>
+                </div>
+                <h1 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] tracking-tight mt-1">
+                  Interview & resume readiness
+                </h1>
               </div>
 
-              <h1 className="text-xl md:text-3xl font-bold text-slate-900 dark:text-white tracking-tight">
-                Welcome back, {userFirstName}
-              </h1>
-
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 pt-2">
-                <div className="glass-card p-4 rounded-xl space-y-1">
-                  <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Sessions Run</span>
-                  <span className="text-xs font-bold text-slate-900 dark:text-white block">{totalInterviews} Completed</span>
-                </div>
-                <div className="glass-card p-4 rounded-xl space-y-1">
-                  <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Average Score</span>
-                  <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 block">
-                    {totalInterviews > 0 ? `${averageScore}% Proficiency` : "No runs yet"}
-                  </span>
-                </div>
-                <div className="glass-card p-4 rounded-xl space-y-1">
-                  <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Current Streak</span>
-                  <span className="text-xs font-bold text-amber-600 dark:text-amber-400 block">{currentStreak} Days</span>
-                </div>
-                <div className="glass-card p-4 rounded-xl space-y-1">
-                  <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Weakest Track</span>
-                  <span className="text-xs font-bold text-rose-600 dark:text-rose-400 block">{weakArea}</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-slate-200/60 dark:border-white/10">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={onStartInterview}
-                  className="px-5 py-2.5 bg-[#6D5EF8] hover:bg-[#6D5EF8]/90 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-[#6D5EF8]/20 flex items-center justify-center gap-2 cursor-pointer"
+                  className="h-9 px-4 btn-primary rounded-lg text-[13px] font-medium flex items-center gap-2 cursor-pointer"
                 >
                   <span>Start Practice Interview</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
+                  <ArrowRight className="h-4 w-4" strokeWidth={1.5} />
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveSubTab("performance")}
-                  className="px-5 py-2.5 glass-pill hover:bg-slate-200/50 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 rounded-xl text-xs font-semibold transition-all cursor-pointer text-center"
+                  className="h-9 px-4 btn-secondary rounded-lg text-[13px] font-medium cursor-pointer"
                 >
                   View Measured Breakdown
                 </button>
               </div>
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
+                <span className="text-xs text-[var(--text-muted)] block">Sessions run</span>
+                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
+                  {totalInterviews} Completed
+                </span>
+              </div>
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
+                <span className="text-xs text-[var(--text-muted)] block">Average score</span>
+                <span className="text-2xl font-medium text-[var(--positive)] tabular-nums block">
+                  {totalInterviews > 0 ? `${averageScore}% Proficiency` : "No runs yet"}
+                </span>
+              </div>
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
+                <span className="text-xs text-[var(--text-muted)] block">Current streak</span>
+                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
+                  {currentStreak} {currentStreak === 1 ? "Day" : "Days"}
+                </span>
+              </div>
+              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
+                <span className="text-xs text-[var(--text-muted)] block">Weakest track</span>
+                <span className="text-lg font-medium text-[var(--text-primary)] block pt-1 truncate">
+                  {weakArea}
+                </span>
+              </div>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6">
-              <div className="glass-panel p-6 rounded-2xl flex items-center justify-between gap-6 h-full">
-                <div className="space-y-2">
-                  <span className="text-[9px] font-mono text-slate-500 uppercase tracking-wider block">Latest Persisted Scan</span>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    {latestResumeName || "Resume Compatibility Index"}
-                  </h4>
-                  <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-normal max-w-md">
-                    {resumeScore > 0 ? (
-                      <>
-                        Latest audited score: <strong className="text-slate-900 dark:text-white">{resumeScore}% ATS</strong> with{" "}
-                        <strong className="text-emerald-600 dark:text-emerald-400">{atsMatch}% role match</strong>.
-                      </>
-                    ) : (
-                      <>No saved resume scan yet. Upload your resume under Resume Scan to compute an ATS audit.</>
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setActiveSubTab("ats")}
-                    className="text-xs font-bold text-[#6D5EF8] hover:underline flex items-center gap-1 cursor-pointer pt-1"
-                  >
-                    <span>{resumeScore > 0 ? "Open Resume Scanner" : "Scan Resume Now"}</span>
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
-                <div className="w-16 h-16 rounded-2xl bg-indigo-500/10 border border-[#6D5EF8]/20 flex flex-col items-center justify-center shrink-0">
-                  <span className="text-lg font-bold text-slate-900 dark:text-white">{resumeScore}</span>
-                  <span className="text-[7px] text-[#6D5EF8] font-bold font-mono">ATS %</span>
-                </div>
+            <div className="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex items-center justify-between gap-6">
+              <div className="space-y-2 min-w-0">
+                <span className="text-xs font-mono text-[var(--text-muted)] block">Latest persisted scan</span>
+                <h4 className="text-base font-medium text-[var(--text-primary)] truncate">
+                  {latestResumeName || "Resume Compatibility Index"}
+                </h4>
+                <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed max-w-md">
+                  {resumeScore > 0 ? (
+                    <>
+                      Latest audited score: <strong className="font-medium text-[var(--text-primary)] tabular-nums">{resumeScore}% ATS</strong> with{" "}
+                      <strong className="font-medium text-[var(--positive)] tabular-nums">{atsMatch}% role match</strong>.
+                    </>
+                  ) : (
+                    <>No saved resume scan yet. Upload your resume under Resume Scan to compute an ATS audit.</>
+                  )}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveSubTab("ats")}
+                  className="text-[13px] font-medium text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 cursor-pointer pt-1"
+                >
+                  <span>{resumeScore > 0 ? "Open Resume Scanner" : "Scan Resume Now"}</span>
+                  <ChevronRight className="h-4 w-4" strokeWidth={1.5} />
+                </button>
+              </div>
+              <div className="w-20 h-20 rounded-xl bg-[var(--bg-app)] border border-[var(--border-strong)] flex flex-col items-center justify-center shrink-0">
+                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums leading-none">
+                  {resumeScore}
+                </span>
+                <span className="text-xs text-[var(--text-muted)] font-mono mt-1">ATS %</span>
               </div>
             </div>
 
-            <div className="lg:col-span-6">
-              <div className="glass-panel p-6 rounded-2xl space-y-3 h-full">
-                <h3 className="text-xs font-bold tracking-wider uppercase font-mono text-slate-500 dark:text-slate-400 flex items-center gap-2">
-                  <BookOpen className="h-4 w-4 text-[#22C55E]" />
-                  Feedback-Derived Focus Items
-                </h3>
+            <div className="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
+              <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                <span>Feedback-derived focus items</span>
+              </h3>
 
-                {measuredImprovements.length > 0 ? (
-                  <ul className="space-y-2">
-                    {measuredImprovements.map((imp, idx) => (
-                      <li key={idx} className="p-3 glass-card rounded-xl text-[11px] text-slate-700 dark:text-slate-300">
-                        {imp}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <div className="glass-card p-3.5 rounded-xl flex gap-2.5 items-start">
-                    <AlertCircle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
-                    <p className="text-[10.5px] text-slate-600 dark:text-slate-400 leading-relaxed">
-                      Complete a mock interview to collect AI-identified improvement gaps here.
-                    </p>
-                  </div>
-                )}
-              </div>
+              {measuredImprovements.length > 0 ? (
+                <ul className="space-y-2">
+                  {measuredImprovements.map((imp, idx) => (
+                    <li
+                      key={idx}
+                      className="p-3 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg text-[13px] text-[var(--text-secondary)]"
+                    >
+                      {imp}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-lg flex gap-3 items-start">
+                  <AlertCircle className="h-4 w-4 text-[var(--text-muted)] shrink-0 mt-0.5" strokeWidth={1.5} />
+                  <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed">
+                    Complete a mock interview to collect identified improvement gaps here.
+                  </p>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -373,14 +379,17 @@ export default function AnalyticsView({
       {activeSubTab === "performance" && (
         <div className="space-y-6 animate-fade-in">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-5 bg-[#111827] border border-[#27272A] p-6 rounded-[18px] flex flex-col justify-between space-y-4">
+            {/* Primary Chart Moment: Competency Radar (5 cols) */}
+            <div className="lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col justify-between space-y-4">
               <div>
-                <span className="text-[9px] font-bold text-slate-500 uppercase font-mono tracking-wider">Measured Track Radar</span>
-                <h3 className="text-white text-sm font-bold tracking-tight font-sans mt-1">Assessed Competency Profile</h3>
+                <span className="text-xs font-mono text-[var(--text-muted)]">Measured track radar</span>
+                <h3 className="text-base font-medium text-[var(--text-primary)] mt-1">
+                  Assessed Competency Profile
+                </h3>
               </div>
 
               <div className="flex items-center justify-center py-2 select-none">
-                <svg viewBox="0 0 300 260" className="w-full max-w-[260px] h-auto">
+                <svg viewBox="0 0 300 260" className="w-full max-w-[280px] h-auto">
                   {[20, 40, 60, 80, 100].map((level) => (
                     <circle
                       key={level}
@@ -388,7 +397,8 @@ export default function AnalyticsView({
                       cy={cy}
                       r={(level / 100) * r}
                       fill="none"
-                      stroke="#27272A"
+                      stroke="currentColor"
+                      className="text-[var(--border-strong)]"
                       strokeWidth="0.8"
                       strokeDasharray={level === 100 ? "0" : "2,2"}
                     />
@@ -402,24 +412,46 @@ export default function AnalyticsView({
                         y1={cy}
                         x2={cx + r * Math.cos(angleRad)}
                         y2={cy + r * Math.sin(angleRad)}
-                        stroke="#27272A"
+                        stroke="currentColor"
+                        className="text-[var(--border-hairline)]"
                         strokeWidth="1"
                       />
                     );
                   })}
-                  <polygon points={polyPoints} fill="rgba(109, 94, 248, 0.15)" stroke="#6D5EF8" strokeWidth="2" />
+                  <polygon
+                    points={polyPoints}
+                    fill="var(--accent-soft)"
+                    stroke="var(--accent)"
+                    strokeWidth="2"
+                  />
                   {angles.map((_, idx) => {
                     const coords = getCoordinates(idx, radarValues[idx]);
-                    return <circle key={idx} cx={coords.x} cy={coords.y} r="4" fill="#6D5EF8" stroke="#FFFFFF" strokeWidth="1" />;
+                    return (
+                      <circle
+                        key={idx}
+                        cx={coords.x}
+                        cy={coords.y}
+                        r="3.5"
+                        fill="var(--accent)"
+                        stroke="var(--bg-card)"
+                        strokeWidth="1.5"
+                      />
+                    );
                   })}
                 </svg>
               </div>
 
-              <div className="space-y-1.5 border-t border-[#27272A] pt-3">
+              <div className="space-y-2 border-t border-[var(--border-hairline)] pt-3">
                 {measuredCompetencies.map((comp) => (
-                  <div key={comp.subject} className="flex items-center justify-between text-[10px] font-mono">
-                    <span className="text-slate-300">{comp.subject}</span>
-                    <span className={comp.score !== null ? "text-indigo-300 font-bold" : "text-slate-500"}>
+                  <div key={comp.subject} className="flex items-center justify-between text-xs font-mono">
+                    <span className="text-[var(--text-secondary)]">{comp.subject}</span>
+                    <span
+                      className={
+                        comp.score !== null
+                          ? "text-[var(--accent-ink)] font-medium tabular-nums"
+                          : "text-[var(--text-muted)]"
+                      }
+                    >
                       {comp.score !== null ? `${comp.score}% (${comp.sampleCount})` : "Not assessed"}
                     </span>
                   </div>
@@ -429,10 +461,10 @@ export default function AnalyticsView({
 
             <div className="lg:col-span-7 space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-[#111827] border border-[#27272A] p-5 rounded-[18px]">
-                  <span className="text-[9px] font-bold text-slate-500 uppercase font-mono tracking-wider">Historical Band</span>
-                  <div className="flex items-baseline gap-2.5 mt-2">
-                    <span className="text-xl font-bold text-white">
+                <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl">
+                  <span className="text-xs font-mono text-[var(--text-muted)]">Historical band</span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-medium text-[var(--text-primary)]">
                       {totalInterviews === 0
                         ? "Not Calibrated"
                         : averageScore >= 85
@@ -442,39 +474,65 @@ export default function AnalyticsView({
                         : "Needs Practice"}
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                    Computed from your {totalInterviews} completed evaluation rubric score(s).
+                  <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed">
+                    Computed from {totalInterviews} completed evaluation rubric score(s).
                   </p>
                 </div>
 
-                <div className="bg-[#111827] border border-[#27272A] p-5 rounded-[18px]">
-                  <span className="text-[9px] font-bold text-slate-500 uppercase font-mono tracking-wider">Completed Sessions</span>
-                  <div className="flex items-baseline gap-2.5 mt-2">
-                    <span className="text-xl font-bold text-white">{totalInterviews} Mock Runs</span>
+                <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl">
+                  <span className="text-xs font-mono text-[var(--text-muted)]">Completed sessions</span>
+                  <div className="mt-2">
+                    <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums">
+                      {totalInterviews} Mock Runs
+                    </span>
                   </div>
-                  <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
+                  <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed tabular-nums">
                     Latest Resume ATS: {resumeScore > 0 ? `${resumeScore}%` : "No scan uploaded"}
                   </p>
                 </div>
               </div>
 
-              <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-3">
-                <h3 className="text-xs font-bold tracking-wider uppercase font-mono text-slate-400 flex items-center gap-2">
-                  <Award className="h-4 w-4 text-[#6D5EF8]" />
-                  Milestones
+              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
+                <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
+                  <Award className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+                  <span>Milestones</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className={`p-3 bg-[#09090B] border border-[#27272A] rounded-xl ${currentStreak >= 1 ? "opacity-100 border-amber-500/30" : "opacity-40"}`}>
-                    <h4 className="text-[10px] font-bold text-white">Active Practice</h4>
-                    <p className="text-[8.5px] text-slate-500">{currentStreak >= 1 ? `${currentStreak} day streak` : "Run 1 session"}</p>
+                  <div
+                    className={`p-3.5 bg-[var(--bg-app)] border rounded-lg ${
+                      currentStreak >= 1
+                        ? "border-[var(--border-strong)]"
+                        : "border-[var(--border-hairline)] opacity-50"
+                    }`}
+                  >
+                    <h4 className="text-[13px] font-medium text-[var(--text-primary)]">Active practice</h4>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+                      {currentStreak >= 1 ? `${currentStreak} day streak` : "Run 1 session"}
+                    </p>
                   </div>
-                  <div className={`p-3 bg-[#09090B] border border-[#27272A] rounded-xl ${totalInterviews >= 1 && averageScore >= 80 ? "opacity-100 border-violet-500/30" : "opacity-40"}`}>
-                    <h4 className="text-[10px] font-bold text-white">80%+ Average</h4>
-                    <p className="text-[8.5px] text-slate-500">{totalInterviews >= 1 && averageScore >= 80 ? "Achieved" : "Score >= 80%"}</p>
+                  <div
+                    className={`p-3.5 bg-[var(--bg-app)] border rounded-lg ${
+                      totalInterviews >= 1 && averageScore >= 80
+                        ? "border-[var(--border-strong)]"
+                        : "border-[var(--border-hairline)] opacity-50"
+                    }`}
+                  >
+                    <h4 className="text-[13px] font-medium text-[var(--text-primary)]">80%+ average</h4>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+                      {totalInterviews >= 1 && averageScore >= 80 ? "Achieved" : "Score >= 80%"}
+                    </p>
                   </div>
-                  <div className={`p-3 bg-[#09090B] border border-[#27272A] rounded-xl ${totalInterviews >= 3 ? "opacity-100 border-emerald-500/30" : "opacity-40"}`}>
-                    <h4 className="text-[10px] font-bold text-white">Consistent Loop</h4>
-                    <p className="text-[8.5px] text-slate-500">{totalInterviews >= 3 ? "3+ runs finished" : `${totalInterviews}/3 mocks`}</p>
+                  <div
+                    className={`p-3.5 bg-[var(--bg-app)] border rounded-lg ${
+                      totalInterviews >= 3
+                        ? "border-[var(--border-strong)]"
+                        : "border-[var(--border-hairline)] opacity-50"
+                    }`}
+                  >
+                    <h4 className="text-[13px] font-medium text-[var(--text-primary)]">Consistent loop</h4>
+                    <p className="text-xs text-[var(--text-muted)] mt-1 tabular-nums">
+                      {totalInterviews >= 3 ? "3+ runs finished" : `${totalInterviews}/3 mocks`}
+                    </p>
                   </div>
                 </div>
               </div>
@@ -482,14 +540,14 @@ export default function AnalyticsView({
           </div>
 
           {/* Historical Logs */}
-          <div className="bg-[#111827] border border-[#27272A] p-6 rounded-[18px] space-y-4">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
             <div className="flex justify-between items-center">
-              <h3 className="text-xs font-bold tracking-wider uppercase font-mono text-slate-400">Mock Simulation History</h3>
+              <h3 className="text-base font-medium text-[var(--text-primary)]">Mock simulation history</h3>
               {sessionsHistory.length > 0 && onClearAllSessions && (
                 <button
                   type="button"
                   onClick={onClearAllSessions}
-                  className="px-2.5 py-1 text-[10px] font-mono text-rose-400 hover:text-white bg-rose-500/10 hover:bg-rose-500/30 border border-rose-500/20 rounded-md transition-all cursor-pointer"
+                  className="h-8 px-3 text-xs font-mono text-[var(--negative)] bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-lg transition-colors cursor-pointer"
                 >
                   Clear History
                 </button>
@@ -497,65 +555,68 @@ export default function AnalyticsView({
             </div>
 
             {sessionsHistory.length === 0 ? (
-              <div className="text-center py-8 bg-[#09090B]/30 rounded-xl border border-dashed border-[#27272A] space-y-2">
-                <h4 className="text-xs font-bold text-white">No Mock Interviews Recorded</h4>
-                <p className="text-[10px] text-slate-500 max-w-xs mx-auto">Complete a guided interview session to see your rubric scores here.</p>
+              <div className="text-center py-10 bg-[var(--bg-app)] rounded-xl border border-dashed border-[var(--border-strong)] space-y-3">
+                <h4 className="text-sm font-medium text-[var(--text-primary)]">No mock interviews recorded</h4>
+                <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto">
+                  Complete a guided interview session to see your rubric scores here.
+                </p>
                 <button
                   type="button"
                   onClick={onStartInterview}
-                  className="px-3.5 py-1.5 bg-[#6D5EF8] text-white rounded-lg text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                  className="h-9 px-4 btn-primary rounded-lg text-[13px] font-medium cursor-pointer inline-flex items-center gap-2"
                 >
                   <span>Start Interview</span>
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-[#27272A]">
+              <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
                 {sessionsHistory.map((s, idx) => {
                   const hasFeedback = !!s.evaluation;
+                  const scoreVal = s.score ?? 0;
                   return (
-                    <div key={s.id || idx} className="flex items-center justify-between py-2 gap-3">
+                    <div key={s.id || idx} className="flex items-center justify-between py-2.5 gap-3">
                       <button
                         type="button"
                         disabled={!hasFeedback || !onViewFeedback}
                         onClick={() => {
                           if (hasFeedback && onViewFeedback) onViewFeedback(s.evaluation, s.id);
                         }}
-                        className="flex-1 flex items-center gap-3 text-left py-1.5 px-2 rounded-xl hover:bg-slate-900/60 transition-all cursor-pointer min-w-0"
+                        className="flex-1 flex items-center gap-3 text-left py-1 px-2 -mx-2 rounded-lg hover:bg-[var(--bg-raised)] transition-colors cursor-pointer min-w-0"
                       >
-                        <div className="w-8 h-8 rounded-lg bg-slate-900 border border-[#27272A] flex items-center justify-center text-xs text-[#6D5EF8] font-bold shrink-0">
+                        <div className="w-8 h-8 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-center text-xs font-mono text-[var(--text-secondary)] tabular-nums shrink-0">
                           {idx + 1}
                         </div>
                         <div className="min-w-0">
-                          <h4 className="text-xs font-bold text-white truncate">
+                          <h4 className="text-[14px] font-medium text-[var(--text-primary)] truncate">
                             {s.role} at {s.company}
                           </h4>
-                          <span className="text-[9px] text-slate-500 font-mono">
-                            {new Date(s.timestamp).toLocaleDateString()} • {hasFeedback ? "View Scorecard" : "Pending"}
+                          <span className="text-xs text-[var(--text-muted)] font-mono">
+                            {formatDisplayDate(s.timestamp)} · {hasFeedback ? "View Scorecard" : "Pending"}
                           </span>
                         </div>
                       </button>
 
                       <div className="flex items-center gap-3 shrink-0">
                         <span
-                          className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider font-mono ${
-                            (s.score ?? 0) >= 85
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : (s.score ?? 0) >= 70
-                              ? "bg-amber-500/10 text-amber-400"
-                              : "bg-rose-500/10 text-rose-400"
+                          className={`text-xs font-mono font-medium tabular-nums ${
+                            scoreVal >= 85
+                              ? "text-[var(--positive)]"
+                              : scoreVal >= 70
+                              ? "text-[var(--warning)]"
+                              : "text-[var(--negative)]"
                           }`}
                         >
-                          {s.score ?? 0}% Score
+                          {scoreVal}% Score
                         </span>
                         {onDeleteSession && (
                           <button
                             type="button"
                             onClick={() => onDeleteSession(s.id)}
                             aria-label={`Delete ${s.role} session`}
-                            className="p-1 hover:text-rose-400 text-slate-500 transition-colors cursor-pointer"
+                            className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
                             title="Delete Session"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            <Trash2 className="h-4 w-4" strokeWidth={1.5} />
                           </button>
                         )}
                       </div>

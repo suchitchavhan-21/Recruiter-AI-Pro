@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, lazy, Suspense } from "react";
-import { Loader, Moon, Sparkles, Sun } from "lucide-react";
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
+import { Loader, Moon, Sun } from "lucide-react";
 import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
 import { InterviewSession } from "./types";
 import { useAuthWorkspace } from "./hooks/useAuthWorkspace";
@@ -21,6 +21,7 @@ const FeedbackReport = lazy(() => import("./components/FeedbackReport"));
 const EnterpriseResumeScanner = lazy(() => import("./components/EnterpriseResumeScanner"));
 const VoiceCalibrator = lazy(() => import("./components/VoiceCalibrator"));
 const RAGKnowledgeHub = lazy(() => import("./components/RAGKnowledgeHub"));
+const AdminPanel = lazy(() => import("./components/AdminPanel"));
 
 function ToastBanner({
   notification,
@@ -32,16 +33,17 @@ function ToastBanner({
   if (!notification) return null;
   const toneClass =
     notification.type === "success"
-      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300"
+      ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
       : notification.type === "error"
-      ? "bg-rose-500/15 border-rose-500/30 text-rose-300"
-      : "bg-indigo-500/15 border-indigo-500/30 text-indigo-300";
+      ? "bg-[var(--bg-card)] border-[var(--negative)]/40 text-[var(--negative)]"
+      : "bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]";
 
   return (
     <div
-      className={`fixed ${topClass} right-6 z-50 p-4 rounded-xl border shadow-lg max-w-sm animate-slide-up flex gap-3 items-start text-xs font-mono backdrop-blur-md ${toneClass}`}
+      className={`fixed ${topClass} right-6 z-50 px-4 py-3 rounded-xl border max-w-sm animate-slide-up flex gap-3 items-center text-xs font-mono ${toneClass}`}
+      style={{ boxShadow: "var(--shadow-float)" }}
     >
-      <span className="w-2 h-2 rounded-full bg-current mt-1.5 shrink-0" />
+      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
       <p>{notification.message}</p>
     </div>
   );
@@ -49,21 +51,20 @@ function ToastBanner({
 
 function EvaluationLoadingState({ fullscreen = false }: { fullscreen?: boolean }) {
   const inner = (
-    <div className="text-center max-w-xl mx-auto space-y-5 animate-fade-in">
-      <div className="relative w-14 h-14 mx-auto flex items-center justify-center">
-        <Loader className="h-10 w-10 text-[#6D5EF8] animate-spin" />
-        <Sparkles className="h-4 w-4 text-[#6D5EF8] absolute m-auto animate-pulse" />
+    <div className="text-center max-w-md mx-auto space-y-4 animate-fade-in">
+      <div className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
+        <Loader className="h-5 w-5 text-[var(--accent-ink)] animate-spin" strokeWidth={1.5} />
       </div>
-      <h3 className="text-base font-bold text-white">Compiling AI Evaluation Scorecard...</h3>
-      <p className="text-xs text-slate-400 font-mono leading-relaxed">
-        Evaluating domain accuracy, STAR evidence, technical clarity, and structured hiring bar alignment...
+      <h3 className="text-base font-medium text-[var(--text-primary)]">Compiling evaluation scorecard</h3>
+      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+        Evaluating domain accuracy, STAR evidence, technical clarity, and hiring bar alignment.
       </p>
     </div>
   );
 
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-50 bg-[#09090B]/95 backdrop-blur-xl flex items-center justify-center p-6">
+      <div className="fixed inset-0 z-50 bg-[var(--bg-app)]/95 flex items-center justify-center p-6">
         {inner}
       </div>
     );
@@ -92,6 +93,7 @@ export default function App() {
   const [theme, setTheme] = useState<"cosmic-dark" | "nordic-slate">(() => {
     return (localStorage.getItem("recruiter_theme") as "cosmic-dark" | "nordic-slate") || "cosmic-dark";
   });
+  const [scannerPrefill, setScannerPrefill] = useState<{ role: string; jd: string } | null>(null);
 
   const showNotification = useCallback((message: string, type: "success" | "error" | "info") => {
     setNotification({ message, type });
@@ -133,6 +135,11 @@ export default function App() {
     deepLinkedInterviewId
   });
 
+  const sessionsHistoryRef = useRef(workspace.sessionsHistory);
+  useEffect(() => {
+    sessionsHistoryRef.current = workspace.sessionsHistory;
+  }, [workspace.sessionsHistory]);
+
   useEffect(() => {
     if (initialRoute.verifiedEmail !== undefined) {
       showNotification(
@@ -153,13 +160,10 @@ export default function App() {
       setActiveTab(parsed.tab);
       setDeepLinkedInterviewId(parsed.interviewId || null);
       if (parsed.tab === "interview" && parsed.interviewId) {
-        workspace.setSessionsHistory((current) => {
-          const found = current.find((s) => s.id === parsed.interviewId);
-          if (found) {
-            interviewFlow.hydrateReplayFromSession(found);
-          }
-          return current;
-        });
+        const found = sessionsHistoryRef.current.find((s) => s.id === parsed.interviewId);
+        if (found) {
+          interviewFlow.hydrateReplayFromSession(found);
+        }
       } else {
         interviewFlow.clearReplayReport();
       }
@@ -171,15 +175,24 @@ export default function App() {
     initialRoute,
     showNotification,
     workspace.checkActiveAuthSession,
-    workspace.setSessionsHistory,
     interviewFlow.hydrateReplayFromSession,
     interviewFlow.clearReplayReport
   ]);
 
   const handleSetTab = (tab: string) => {
     interviewFlow.clearReplayReport();
+    if (tab === "admin" && workspace.currentUser?.role !== "admin") {
+      navigateTo("home");
+      return;
+    }
     navigateTo(tab as AppTab);
   };
+
+  useEffect(() => {
+    if (workspace.currentUser && activeTab === "admin" && workspace.currentUser.role !== "admin") {
+      navigateTo("home");
+    }
+  }, [activeTab, workspace.currentUser, navigateTo]);
 
   if (!workspace.currentUser || authResetRoute.active) {
     return (
@@ -226,6 +239,7 @@ export default function App() {
             roleName={interviewFlow.activeRole}
             interviewerCount={interviewFlow.activeInterviewerCount}
             currentUser={workspace.currentUser}
+            savedStarStories={workspace.savedStarStories}
             onExitSession={() => {
               interviewFlow.setActiveSessionQuestions(null);
               navigateTo("home");
@@ -249,46 +263,44 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
-        <header className="sticky top-0 z-40 bg-[#09090B]/70 backdrop-blur-xl border-b border-white/10 px-6 py-3.5 flex items-center justify-between shadow-[0_4px_20px_0_rgba(0,0,0,0.3)]">
-          <div className="flex items-center gap-2 glass-pill px-3 py-1 rounded-full">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_#34d399]" />
-            <span className="text-[10px] font-bold text-slate-300 uppercase font-mono tracking-wider">
-              Recruiter Agent Active
-            </span>
+        <header className="sticky top-0 z-40 h-14 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-6 flex items-center justify-between">
+          <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
+            <span className="font-mono">Session ready</span>
           </div>
 
           <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 glass-pill p-1 rounded-xl">
+            <div className="flex items-center gap-1 bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-lg">
               <button
                 type="button"
                 aria-label="Switch to Light Mode"
                 onClick={() => handleSetTheme("nordic-slate")}
-                title="Light Mode (Sun)"
-                className={`p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer ${
+                title="Light Mode"
+                className={`p-1.5 rounded-md transition-colors flex items-center justify-center cursor-pointer ${
                   theme === "nordic-slate"
-                    ? "bg-amber-500/20 text-amber-400 border border-amber-500/30 shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Sun className="h-3.5 w-3.5" />
+                <Sun className="h-4 w-4" strokeWidth={1.5} />
               </button>
               <button
                 type="button"
                 aria-label="Switch to Dark Mode"
                 onClick={() => handleSetTheme("cosmic-dark")}
-                title="Present Mode (Moon)"
-                className={`p-1.5 rounded-lg transition-all flex items-center justify-center cursor-pointer ${
+                title="Dark Mode"
+                className={`p-1.5 rounded-md transition-colors flex items-center justify-center cursor-pointer ${
                   theme === "cosmic-dark"
-                    ? "bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shadow-sm"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Moon className="h-3.5 w-3.5" />
+                <Moon className="h-4 w-4" strokeWidth={1.5} />
               </button>
             </div>
 
-            <div className="flex items-center gap-2 glass-pill px-3 py-1 rounded-xl">
-              <div className="w-5 h-5 rounded-full overflow-hidden bg-slate-800 border border-white/20 flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-2 bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-3 py-1.5 rounded-lg">
+              <div className="w-5 h-5 rounded-full overflow-hidden bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
                 {currentUser.profilePhoto ? (
                   <img
                     src={currentUser.profilePhoto}
@@ -297,17 +309,19 @@ export default function App() {
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <span className="text-[10px]">{currentUser.avatarEmoji || "🦊"}</span>
+                  <span className="text-[11px] font-mono font-medium text-[var(--text-secondary)]">
+                    {(currentUser.name || "C").slice(0, 1).toUpperCase()}
+                  </span>
                 )}
               </div>
-              <span className="text-[10.5px] font-bold text-slate-200 font-mono">
+              <span className="text-xs font-mono text-[var(--text-primary)]">
                 Candidate: {currentUser.name}
               </span>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 flex flex-col p-6 max-w-7xl w-full mx-auto space-y-6">
+        <main className="flex-1 flex flex-col p-6 max-w-[1440px] w-full mx-auto space-y-6">
           <ToastBanner notification={notification} topClass="top-18" />
 
           {interviewFlow.isEvaluationLoading && <EvaluationLoadingState />}
@@ -328,8 +342,8 @@ export default function App() {
             <Suspense
               fallback={
                 <div className="py-20 text-center space-y-3 animate-fade-in">
-                  <Loader className="h-7 w-7 text-[#6D5EF8] animate-spin mx-auto" />
-                  <p className="text-xs text-slate-400 font-mono">Loading workspace module...</p>
+                  <Loader className="h-6 w-6 text-[var(--accent-ink)] animate-spin mx-auto" strokeWidth={1.5} />
+                  <p className="text-xs text-[var(--text-muted)] font-mono">Loading workspace module</p>
                 </div>
               }
             >
@@ -371,8 +385,13 @@ export default function App() {
               <JobsExplorer
                 applications={workspace.applications}
                 onPracticeJob={interviewFlow.handlePracticeJobDirect}
+                onAuditResumeForJob={(role, jdText) => {
+                  setScannerPrefill({ role, jd: jdText });
+                  handleSetTab("resume");
+                }}
                 onApplicationSubmitted={workspace.handleApplicationPersisted}
                 onApplicationStatusChange={workspace.handleApplicationStatusChange}
+                onApplicationDeleted={workspace.handleApplicationDeleted}
                 savedStarStories={workspace.savedStarStories}
                 currentUser={currentUser}
               />
@@ -417,16 +436,25 @@ export default function App() {
                 applications={workspace.applications}
                 onLogout={workspace.handleLogout}
                 onUpdateUser={workspace.handleUpdateCurrentUser}
+                onAccountDeleted={workspace.handleAccountDeleted}
               />
             )}
 
             {!interviewFlow.isEvaluationLoading && activeTab === "resume" && (
-              <EnterpriseResumeScanner currentUser={currentUser} />
+              <EnterpriseResumeScanner
+                currentUser={currentUser}
+                initialTargetRole={scannerPrefill?.role}
+                initialJobDescription={scannerPrefill?.jd}
+              />
             )}
 
             {!interviewFlow.isEvaluationLoading && activeTab === "calibrate" && <VoiceCalibrator />}
 
             {!interviewFlow.isEvaluationLoading && activeTab === "rag" && <RAGKnowledgeHub />}
+
+            {!interviewFlow.isEvaluationLoading && activeTab === "admin" && currentUser?.role === "admin" && (
+              <AdminPanel currentUser={currentUser} />
+            )}
             </Suspense>
           </WorkspaceErrorBoundary>
 

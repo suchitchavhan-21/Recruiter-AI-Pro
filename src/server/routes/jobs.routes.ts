@@ -3,6 +3,7 @@ import {
   submitApplicationHandler, 
   listApplicationsHandler, 
   updateStatusHandler,
+  deleteApplicationHandler,
   applyJobSchema,
   updateStatusSchema
 } from "../controllers/jobs.controller";
@@ -16,3 +17,4 @@ jobsRouter.use(requireAuth);
 jobsRouter.post("/", validateBody(applyJobSchema), submitApplicationHandler);
 jobsRouter.get("/", listApplicationsHandler);
 jobsRouter.patch("/:id/status", validateBody(updateStatusSchema), updateStatusHandler);
+jobsRouter.delete("/:id", deleteApplicationHandler);

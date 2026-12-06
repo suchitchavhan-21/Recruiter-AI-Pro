@@ -53,6 +53,7 @@ class RAGPipeline:
         self._init_gemini()
         if seed_defaults:
             self.seed_default_knowledge()
+        self._ensure_vector_space_alignment()
 
     def _init_gemini(self):
         if settings.GEMINI_API_KEY and len(settings.GEMINI_API_KEY.strip()) > 10 and not settings.GEMINI_API_KEY.startswith("mock_"):
@@ -61,6 +62,20 @@ class RAGPipeline:
                 self._gemini_client = genai.Client(api_key=settings.GEMINI_API_KEY)
             except Exception as e:
                 print(f"[RAG PIPELINE] Gemini client initialization note: {e}")
+
+    def _ensure_vector_space_alignment(self):
+        """Re-embeds existing chunks if active Gemini embeddings differ from persisted offline vectors."""
+        if (
+            self.embedder.is_gemini_active
+            and len(self.vector_store.chunks_metadata) > 0
+            and self.vector_store.vector_space_mode != self.embedder.vector_space_mode
+        ):
+            try:
+                texts = [c["text"] for c in self.vector_store.chunks_metadata]
+                embeddings = self.embedder.embed_batch(texts)
+                self.vector_store.rebuild_vectors(embeddings, vector_space_mode=self.embedder.vector_space_mode)
+            except Exception as e:
+                print(f"[RAG PIPELINE] Deferred vector space alignment note: {e}")
 
     def seed_default_knowledge(self):
         """Seeds default knowledge guides if store has no chunks and no documents."""
@@ -112,6 +127,7 @@ class RAGPipeline:
         embeddings = self.embedder.embed_batch(chunk_texts)
 
         # 3. Vector Store indexing
+        self.vector_store.vector_space_mode = self.embedder.vector_space_mode
         self.vector_store.add_chunks(
             document_id=document_id,
             document_title=title,
@@ -143,7 +159,8 @@ class RAGPipeline:
         if len(self.vector_store.chunks_metadata) == 0:
             self.seed_default_knowledge()
 
-        thresh = similarity_threshold if similarity_threshold is not None else 0.0
+        default_thresh = settings.SIMILARITY_THRESHOLD if self.embedder.is_gemini_active else 0.0
+        thresh = similarity_threshold if similarity_threshold is not None else default_thresh
         k = top_k or settings.TOP_K
 
         try:

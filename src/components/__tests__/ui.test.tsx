@@ -14,6 +14,32 @@ let BottomNav: typeof import("../BottomNav").default;
 let AnalyticsView: typeof import("../AnalyticsView").default;
 let JobsExplorer: typeof import("../JobsExplorer").default;
 let BoardroomDrawer: typeof import("../boardroom/BoardroomDrawer").BoardroomDrawer;
+let ActiveInterview: typeof import("../ActiveInterview").default;
+let ProfileSettings: typeof import("../ProfileSettings").default;
+let AdminPanel: typeof import("../AdminPanel").default;
+let RAGKnowledgeHub: typeof import("../RAGKnowledgeHub").default;
+let AuthPage: typeof import("../auth/AuthPage").default;
+let ForgotPasswordForm: typeof import("../auth/ForgotPasswordForm").ForgotPasswordForm;
+let ResetPasswordForm: typeof import("../auth/ResetPasswordForm").ResetPasswordForm;
+let EmailVerification: typeof import("../auth/EmailVerification").EmailVerification;
+let FeedbackReport: typeof import("../FeedbackReport").default;
+let StudyHub: typeof import("../StudyHub").default;
+let InterviewWizard: typeof import("../InterviewWizard").default;
+let EnterpriseResumeScanner: typeof import("../EnterpriseResumeScanner").default;
+let VoiceCalibrator: typeof import("../VoiceCalibrator").default;
+let Sidebar: typeof import("../Sidebar").default;
+let WorkspaceErrorBoundary: typeof import("../WorkspaceErrorBoundary").WorkspaceErrorBoundary;
+let BoardroomTopBar: typeof import("../boardroom/BoardroomTopBar").BoardroomTopBar;
+let BoardroomControlDock: typeof import("../boardroom/BoardroomControlDock").BoardroomControlDock;
+let QuestionGlassCard: typeof import("../boardroom/QuestionGlassCard").QuestionGlassCard;
+let CandidateDesk: typeof import("../boardroom/CandidateDesk").CandidateDesk;
+let CandidateVideoTile: typeof import("../boardroom/CandidateVideoTile").CandidateVideoTile;
+let AudioSettingsModal: typeof import("../boardroom/AudioSettingsModal").AudioSettingsModal;
+let ExitConfirmModal: typeof import("../boardroom/ExitConfirmModal").ExitConfirmModal;
+let PresentationModal: typeof import("../boardroom/PresentationModal").PresentationModal;
+let HumanAvatar: typeof import("../boardroom/HumanAvatar").HumanAvatar;
+let apiFetch: typeof import("../../lib/api").apiFetch;
+let mapBackendInterview: typeof import("../../hooks/useAuthWorkspace").mapBackendInterview;
 
 const originalFetch = globalThis.fetch;
 let dom: JSDOM;
@@ -41,6 +67,11 @@ function installDomGlobals(instance: JSDOM) {
   (globalThis as any).HTMLSelectElement = window.HTMLSelectElement;
   (globalThis as any).HTMLTextAreaElement = window.HTMLTextAreaElement;
   (globalThis as any).getComputedStyle = window.getComputedStyle.bind(window);
+  (globalThis as any).FileReader = window.FileReader;
+  (globalThis as any).requestAnimationFrame =
+    window.requestAnimationFrame?.bind(window) || ((cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0));
+  (globalThis as any).cancelAnimationFrame =
+    window.cancelAnimationFrame?.bind(window) || ((id: any) => clearTimeout(id));
   Object.defineProperty(globalThis, "navigator", {
     value: window.navigator,
     configurable: true,
@@ -67,6 +98,32 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     AnalyticsView = (await import("../AnalyticsView")).default;
     JobsExplorer = (await import("../JobsExplorer")).default;
     BoardroomDrawer = (await import("../boardroom/BoardroomDrawer")).BoardroomDrawer;
+    ActiveInterview = (await import("../ActiveInterview")).default;
+    ProfileSettings = (await import("../ProfileSettings")).default;
+    AdminPanel = (await import("../AdminPanel")).default;
+    RAGKnowledgeHub = (await import("../RAGKnowledgeHub")).default;
+    AuthPage = (await import("../auth/AuthPage")).default;
+    ForgotPasswordForm = (await import("../auth/ForgotPasswordForm")).ForgotPasswordForm;
+    ResetPasswordForm = (await import("../auth/ResetPasswordForm")).ResetPasswordForm;
+    EmailVerification = (await import("../auth/EmailVerification")).EmailVerification;
+    FeedbackReport = (await import("../FeedbackReport")).default;
+    StudyHub = (await import("../StudyHub")).default;
+    InterviewWizard = (await import("../InterviewWizard")).default;
+    EnterpriseResumeScanner = (await import("../EnterpriseResumeScanner")).default;
+    VoiceCalibrator = (await import("../VoiceCalibrator")).default;
+    Sidebar = (await import("../Sidebar")).default;
+    WorkspaceErrorBoundary = (await import("../WorkspaceErrorBoundary")).WorkspaceErrorBoundary;
+    BoardroomTopBar = (await import("../boardroom/BoardroomTopBar")).BoardroomTopBar;
+    BoardroomControlDock = (await import("../boardroom/BoardroomControlDock")).BoardroomControlDock;
+    QuestionGlassCard = (await import("../boardroom/QuestionGlassCard")).QuestionGlassCard;
+    CandidateDesk = (await import("../boardroom/CandidateDesk")).CandidateDesk;
+    CandidateVideoTile = (await import("../boardroom/CandidateVideoTile")).CandidateVideoTile;
+    AudioSettingsModal = (await import("../boardroom/AudioSettingsModal")).AudioSettingsModal;
+    ExitConfirmModal = (await import("../boardroom/ExitConfirmModal")).ExitConfirmModal;
+    PresentationModal = (await import("../boardroom/PresentationModal")).PresentationModal;
+    HumanAvatar = (await import("../boardroom/HumanAvatar")).HumanAvatar;
+    apiFetch = (await import("../../lib/api")).apiFetch;
+    mapBackendInterview = (await import("../../hooks/useAuthWorkspace")).mapBackendInterview;
   });
 
   afterEach(() => {
@@ -94,7 +151,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       })
     );
     assert.ok(emptyRender.getByText("No sessions yet"));
-    assert.equal(emptyRender.queryByText(/84% Match/i), null);
+    assert.ok(emptyRender.queryByText(/84% Match/i) === null, "Expected no fabricated 84% Match text");
     emptyRender.unmount();
 
     const populatedRender = render(
@@ -134,6 +191,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     const ragBtn = screen.getByRole("button", { name: "RAG" });
     assert.equal(ragBtn.getAttribute("aria-current"), "page");
     assert.ok(screen.getByRole("button", { name: "Tracker" }));
+    assert.ok(screen.getByRole("button", { name: "Resume" }));
+    assert.ok(screen.queryByRole("button", { name: "Voice" }) === null);
   });
 
   it("AnalyticsView renders 'Not assessed' for empty tracks and displays real DB analytics", async () => {
@@ -252,8 +311,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       })
     );
 
-    assert.equal(screen.queryByText(/LinkedIn Easy Apply/i), null);
-    assert.equal(screen.queryByText(/Naukri Fast-Track/i), null);
+    assert.ok(screen.queryByText(/LinkedIn Easy Apply/i) === null, "Expected no LinkedIn Easy Apply text");
+    assert.ok(screen.queryByText(/Naukri Fast-Track/i) === null, "Expected no Naukri Fast-Track text");
     assert.ok(screen.getByText(/Practice Role Templates & Application Tracker/i));
 
     // Switch to My Tracker tab and update existing application status
@@ -318,8 +377,1266 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       })
     );
 
-    assert.equal(screen.queryByText(/gaze adjusted/i), null);
+    assert.ok(screen.queryByText(/gaze adjusted/i) === null, "Expected no fabricated gaze adjusted text");
     assert.ok(screen.getByText(/Local transcript word count and STAR keyword coverage cues/i));
     assert.ok(screen.getByText("Cache Stampede"));
+  });
+
+  it("apiFetch deduplicates concurrent 401 refresh requests into a single /api/auth/refresh call", async () => {
+    let refreshCalls = 0;
+    let refreshed = false;
+    dom.window.localStorage.setItem("access_token", "expired-access");
+    dom.window.localStorage.setItem("refresh_token", "valid-refresh");
+
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/csrf-token")) {
+        return new Response(JSON.stringify({ csrfToken: "csrf-refresh-1" }), { status: 200 });
+      }
+      if (url.endsWith("/api/auth/refresh")) {
+        refreshCalls += 1;
+        await new Promise((r) => setTimeout(r, 25));
+        refreshed = true;
+        return new Response(
+          JSON.stringify({
+            success: true,
+            accessToken: "fresh-access",
+            refreshToken: "fresh-refresh"
+          }),
+          { status: 200 }
+        );
+      }
+      if (!refreshed) {
+        return new Response(JSON.stringify({ error: { code: "TOKEN_EXPIRED" } }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true, url }), { status: 200 });
+    }) as typeof fetch);
+
+    const results = await Promise.all([apiFetch("/api/one"), apiFetch("/api/two"), apiFetch("/api/three")]);
+    assert.equal(refreshCalls, 1);
+    assert.deepEqual(
+      results.map((r) => r.status),
+      [200, 200, 200]
+    );
+    dom.window.localStorage.clear();
+  });
+
+  it("ActiveInterview reveals question subtitle via fallback timer when speechSynthesis.onstart does not fire", async () => {
+    class MockUtterance {
+      text: string;
+      rate = 1;
+      pitch = 1;
+      volume = 1;
+      voice: any = null;
+      onstart: (() => void) | null = null;
+      onend: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(text: string) {
+        this.text = text;
+      }
+    }
+    const prevSynth = (dom.window as any).speechSynthesis;
+    const prevGlobalSynth = (globalThis as any).speechSynthesis;
+    const prevUtterance = (globalThis as any).SpeechSynthesisUtterance;
+
+    const silentSynth = {
+      cancel: () => {},
+      getVoices: () => [],
+      speak: () => {},
+      onvoiceschanged: null
+    };
+    (dom.window as any).speechSynthesis = silentSynth;
+    (globalThis as any).speechSynthesis = silentSynth;
+    (globalThis as any).SpeechSynthesisUtterance = MockUtterance;
+
+    try {
+      const targetText = "How do you prevent write skew anomalies under snapshot isolation?";
+      render(
+        React.createElement(ActiveInterview, {
+          questions: [
+            {
+              id: 1,
+              text: targetText,
+              type: "technical",
+              expectedFocus: "MVCC serializability"
+            }
+          ],
+          currentQuestionIndex: 0,
+          onNextQuestion: () => {},
+          onFinishInterview: () => {},
+          persona: "architect",
+          companyName: "CockroachDB",
+          roleName: "Staff Engineer",
+          interviewerCount: 1,
+          onExitSession: () => {}
+        })
+      );
+
+      await waitFor(
+        () => {
+          assert.ok(screen.getByText(/write skew anomalies/i));
+        },
+        { timeout: 3000 }
+      );
+    } finally {
+      if (prevSynth === undefined) delete (dom.window as any).speechSynthesis;
+      else (dom.window as any).speechSynthesis = prevSynth;
+      if (prevGlobalSynth === undefined) delete (globalThis as any).speechSynthesis;
+      else (globalThis as any).speechSynthesis = prevGlobalSynth;
+      if (prevUtterance === undefined) delete (globalThis as any).SpeechSynthesisUtterance;
+      else (globalThis as any).SpeechSynthesisUtterance = prevUtterance;
+    }
+  });
+
+  it("preserves ISO timestamps for locale-independent streak math and deletes tracked applications", async () => {
+    const todayIso = new Date().toISOString();
+    const mapped = mapBackendInterview({
+      id: "sess-iso-1",
+      createdAt: todayIso,
+      company: "Stripe",
+      role: "Staff Engineer",
+      persona: "architect",
+      score: 94,
+      questions: [],
+      answers: []
+    });
+    assert.equal(mapped.timestamp, todayIso);
+
+    setMockFetch((async () => new Response("{}", { status: 404 })) as typeof fetch);
+    render(
+      React.createElement(AnalyticsView, {
+        currentUser: null,
+        sessionsHistory: [mapped],
+        onStartInterview: () => {}
+      })
+    );
+    assert.ok(screen.getByText(/1 Day/));
+    cleanup();
+
+    let deletedId = "";
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/applications/app-del-1") && init?.method === "DELETE") {
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(JobsExplorer, {
+        applications: [
+          {
+            id: "app-del-1",
+            timestamp: todayIso,
+            companyId: "linear",
+            companyName: "Linear",
+            roleTitle: "Infra Engineer",
+            roleCategory: "Engineering",
+            applicantName: "Alex",
+            applicantEmail: "alex@example.com",
+            coverLetter: "",
+            status: "Submitted",
+            appliedSlot: "Manual Tracker",
+            screeningFeedback: "",
+            matchScore: 0
+          }
+        ],
+        onPracticeJob: () => {},
+        onApplicationDeleted: (id) => {
+          deletedId = id;
+        }
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /My Tracker/i }));
+    fireEvent.click(screen.getByLabelText("Delete application for Infra Engineer"));
+    await waitFor(() => {
+      assert.equal(deletedId, "app-del-1");
+    });
+  });
+
+  it("ProfileSettings lists/revokes active sessions and confirms permanent account deletion", async () => {
+    let deletedAccountCalled = false;
+    let deletedCallbackFired = false;
+
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/sessions") && (!init?.method || init.method === "GET")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            sessions: [
+              {
+                id: "sess-device-1",
+                browser: "Chrome 132",
+                operatingSystem: "Windows",
+                ipAddress: "127.0.0.1",
+                loginTime: new Date().toISOString(),
+                isActive: true
+              }
+            ]
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/api/sessions/sess-device-1") && init?.method === "DELETE") {
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      if (url.endsWith("/api/account") && init?.method === "DELETE") {
+        deletedAccountCalled = true;
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(ProfileSettings, {
+        currentUser: {
+          id: "u-prof-1",
+          name: "Alex",
+          email: "alex@example.com",
+          roleTitle: "Candidate Engineer",
+          joinedAt: "2026-01-01T00:00:00Z",
+          avatarEmoji: "🦊"
+        },
+        onAccountDeleted: () => {
+          deletedCallbackFired = true;
+        }
+      })
+    );
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Chrome 132/));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
+    await waitFor(() => {
+      assert.ok(screen.queryByText(/Chrome 132/) === null, "Expected revoked session Chrome 132 to be removed");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Delete Account/i }));
+    fireEvent.change(screen.getByPlaceholderText("Type DELETE"), { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByRole("button", { name: /Confirm Permanent Delete/i }));
+
+    await waitFor(() => {
+      assert.equal(deletedAccountCalled, true);
+      assert.equal(deletedCallbackFired, true);
+    });
+  });
+
+  it("BottomNav displays Admin tab exclusively for admin users", () => {
+    render(
+      React.createElement(BottomNav, {
+        activeTab: "home",
+        setActiveTab: () => {},
+        currentUser: {
+          id: "u-cand",
+          name: "Cand",
+          email: "c@example.com",
+          roleTitle: "Candidate Engineer",
+          joinedAt: "2026-01-01T00:00:00Z",
+          avatarEmoji: "🦊",
+          role: "candidate"
+        }
+      })
+    );
+    assert.ok(screen.queryByRole("button", { name: "Admin" }) === null, "Candidate should not see Admin nav");
+    cleanup();
+
+    render(
+      React.createElement(BottomNav, {
+        activeTab: "admin",
+        setActiveTab: () => {},
+        currentUser: {
+          id: "u-adm",
+          name: "Admin",
+          email: "a@example.com",
+          roleTitle: "System Administrator",
+          joinedAt: "2026-01-01T00:00:00Z",
+          avatarEmoji: "🛡️",
+          role: "admin"
+        }
+      })
+    );
+    const adminBtn = screen.getByRole("button", { name: "Admin" });
+    assert.equal(adminBtn.getAttribute("aria-current"), "page");
+  });
+
+  it("ActiveInterview shows unsupported notice instead of faking listening state when SpeechRecognition is absent", () => {
+    const prevRec = (dom.window as any).SpeechRecognition;
+    const prevWebkitRec = (dom.window as any).webkitSpeechRecognition;
+    delete (dom.window as any).SpeechRecognition;
+    delete (dom.window as any).webkitSpeechRecognition;
+
+    try {
+      render(
+        React.createElement(ActiveInterview, {
+          questions: [{ id: 1, text: "Explain CAP theorem.", type: "technical", expectedFocus: "Consistency" }],
+          currentQuestionIndex: 0,
+          onNextQuestion: () => {},
+          onFinishInterview: () => {},
+          persona: "architect",
+          companyName: "Stripe",
+          roleName: "Backend Engineer",
+          interviewerCount: 1
+        })
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: /Voice Stream/i }));
+      const micBtn = screen.getByTitle(/Start Live Voice Answer/i);
+      fireEvent.click(micBtn);
+      assert.ok(screen.getByText(/Live speech recognition is unsupported in this browser/i));
+    } finally {
+      if (prevRec !== undefined) (dom.window as any).SpeechRecognition = prevRec;
+      if (prevWebkitRec !== undefined) (dom.window as any).webkitSpeechRecognition = prevWebkitRec;
+    }
+  });
+
+  it("AdminPanel loads users/activities and executes status toggle and deletion", async () => {
+    let statusPayload: any = null;
+    let deletedUserId = "";
+
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/admin/users?") && (!init?.method || init.method === "GET")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            users: [
+              {
+                id: "u-target-1",
+                fullName: "Target Candidate",
+                email: "target@example.com",
+                role: "candidate",
+                accountStatus: "active",
+                emailVerified: true,
+                createdAt: new Date().toISOString()
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/activities?")) {
+        return new Response(JSON.stringify({ success: true, activities: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/admin/users/u-target-1/status") && init?.method === "POST") {
+        statusPayload = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ success: true, message: "Account status updated to blocked." }), { status: 200 });
+      }
+      if (url.endsWith("/api/admin/users/u-target-1") && init?.method === "DELETE") {
+        deletedUserId = "u-target-1";
+        return new Response(JSON.stringify({ success: true }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(AdminPanel, {
+        currentUser: {
+          id: "u-admin-1",
+          name: "Root Admin",
+          email: "admin@example.com",
+          roleTitle: "System Administrator",
+          joinedAt: new Date().toISOString(),
+          avatarEmoji: "🛡️",
+          role: "admin"
+        }
+      })
+    );
+
+    await waitFor(() => {
+      assert.ok(screen.getByText("Target Candidate"));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Suspend/i }));
+    await waitFor(() => {
+      assert.deepEqual(statusPayload, { status: "blocked" });
+      assert.ok(screen.getByText("blocked"));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete user target@example.com" }));
+    await waitFor(() => {
+      assert.equal(deletedUserId, "u-target-1");
+      assert.ok(screen.queryByText("Target Candidate") === null, "Deleted user should disappear");
+    });
+  });
+
+  it("RAGKnowledgeHub displays active index stats and executes text ingestion and search", async () => {
+    let ingestedBody: any = null;
+    let searchQuerySent = "";
+
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/rag/status")) {
+        return new Response(JSON.stringify({ success: true, status: "active" }), { status: 200 });
+      }
+      if (url.endsWith("/api/rag/documents")) {
+        return new Response(JSON.stringify({ success: true, documents: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/rag/ingest") && init?.method === "POST") {
+        ingestedBody = JSON.parse(String(init.body || "{}"));
+        return new Response(JSON.stringify({ success: true, chunks_created: 2 }), { status: 201 });
+      }
+      if (url.endsWith("/api/rag/search") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body || "{}"));
+        searchQuerySent = body.query;
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                chunk_id: "c1",
+                document_id: "d1",
+                document_title: "Redis Playbook",
+                chunk_index: 0,
+                text: "Use idempotency keys with Redis TTLs.",
+                score: 0.91
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(React.createElement(RAGKnowledgeHub));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/FAISS 768-D/i));
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/Distributed consensus rubric/i), {
+      target: { value: "Redis Playbook" }
+    });
+    fireEvent.change(screen.getByPlaceholderText(/Paste technical requirements/i), {
+      target: { value: "Always configure idempotency keys and bounded TTLs in Redis clusters." }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Chunk & index text/i }));
+
+    await waitFor(() => {
+      assert.equal(ingestedBody?.title, "Redis Playbook");
+    });
+
+    fireEvent.change(screen.getByPlaceholderText(/Search passages/i), {
+      target: { value: "Redis idempotency" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Run semantic search/i }));
+
+    await waitFor(() => {
+      assert.equal(searchQuerySent, "Redis idempotency");
+      assert.ok(screen.getByText(/Use idempotency keys with Redis TTLs/i));
+    });
+  });
+
+  it("AuthPage, FeedbackReport, and StudyHub render core workflows cleanly", async () => {
+    render(
+      React.createElement(AuthPage, {
+        onLoginSuccess: () => {},
+        showNotification: () => {}
+      })
+    );
+    assert.ok(screen.getByRole("heading", { name: "Sign in" }));
+    fireEvent.click(screen.getByRole("button", { name: /Create account/i }));
+    assert.ok(screen.getByRole("heading", { name: "Create account" }));
+    cleanup();
+
+    render(
+      React.createElement(FeedbackReport, {
+        evaluation: {
+          overallRating: "Strong Hire",
+          score: 92,
+          overallFeedback: "Clear distributed systems trade-offs.",
+          strengths: ["Strong consistency reasoning"],
+          improvements: ["Mention tail latency percentiles"],
+          questionBreakdown: [
+            {
+              questionText: "Design a rate limiter.",
+              critique: "Covered token bucket well.",
+              modelAnswer: "Use Redis Lua scripts for atomic token updates.",
+              score: 92
+            }
+          ]
+        },
+        onBackToDashboard: () => {},
+        onNavigateToStudy: () => {},
+        questions: [{ id: 1, text: "Design a rate limiter.", type: "technical", expectedFocus: "Atomicity" }],
+        answers: [{ questionId: 1, questionText: "Design a rate limiter.", type: "technical", answerText: "Token bucket in Redis." }]
+      })
+    );
+    assert.ok(screen.getByText("Strong Hire"));
+    assert.ok(screen.getByText(/Clear distributed systems trade-offs/i));
+    cleanup();
+
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/evaluate-star")) {
+        return new Response(
+          JSON.stringify({
+            overallRating: "Strong Hire",
+            critiqueSituation: "Clear scale target",
+            critiqueTask: "Well scoped",
+            critiqueAction: "Detailed rollout",
+            critiqueResult: "Quantified p99 win",
+            expertModelStory: "Reduced checkout p99 by 45%."
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    let savedStoryPayload: any = null;
+    render(
+      React.createElement(StudyHub, {
+        currentUser: null,
+        savedStarStories: [],
+        onSaveStarStory: async (story) => {
+          savedStoryPayload = story;
+          return true;
+        },
+        onDeleteStarStory: async () => {}
+      })
+    );
+    fireEvent.change(screen.getByPlaceholderText(/Describe the context/i), { target: { value: "Checkout latency spike" } });
+    fireEvent.change(screen.getByPlaceholderText(/What was your specific mandate/i), { target: { value: "Cut p99 below 200ms" } });
+    fireEvent.change(screen.getByPlaceholderText(/Explain technologies/i), { target: { value: "Added Redis cache" } });
+    fireEvent.change(screen.getByPlaceholderText(/Quantify latency/i), { target: { value: "p99 dropped 45%" } });
+    fireEvent.click(screen.getByRole("button", { name: /Grade STAR Story Narrative/i }));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Reduced checkout p99 by 45%/i));
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Save Story to Answer Bank/i }));
+    await waitFor(() => {
+      assert.equal(savedStoryPayload?.situation, "Checkout latency spike");
+    });
+  });
+
+  it("Sidebar enforces role-gated Admin Console visibility and WorkspaceErrorBoundary recovers from render errors", () => {
+    let selectedTab = "";
+    let openedProfile = false;
+
+    render(
+      React.createElement(Sidebar, {
+        activeTab: "home",
+        setActiveTab: (t) => {
+          selectedTab = t;
+        },
+        currentUser: {
+          id: "u1",
+          name: "Candidate",
+          email: "c@example.com",
+          roleTitle: "Candidate Engineer",
+          joinedAt: "2026-01-01T00:00:00Z",
+          avatarEmoji: "🦊",
+          role: "candidate"
+        },
+        onOpenProfile: () => {
+          openedProfile = true;
+        }
+      })
+    );
+    assert.ok(screen.queryByRole("button", { name: /Admin Console/i }) === null, "Candidate must not see Admin Console");
+    fireEvent.click(screen.getByRole("button", { name: /RAG Knowledge/i }));
+    assert.equal(selectedTab, "rag");
+    fireEvent.click(screen.getByRole("button", { name: /Profile Active/i }));
+    assert.equal(openedProfile, true);
+    cleanup();
+
+    render(
+      React.createElement(Sidebar, {
+        activeTab: "admin",
+        setActiveTab: () => {},
+        currentUser: {
+          id: "u2",
+          name: "Root",
+          email: "a@example.com",
+          roleTitle: "System Administrator",
+          joinedAt: "2026-01-01T00:00:00Z",
+          avatarEmoji: "🛡️",
+          role: "admin"
+        },
+        onOpenProfile: () => {}
+      })
+    );
+    assert.ok(screen.getByRole("button", { name: /Admin Console/i }));
+    cleanup();
+
+    let resetCalled = false;
+    let shouldThrow = true;
+    const Bomb = () => {
+      if (shouldThrow) throw new Error("Simulated widget crash");
+      return React.createElement("div", null, "Recovered cleanly");
+    };
+    const origConsoleError = console.error;
+    console.error = () => {};
+    try {
+      render(
+        React.createElement(
+          WorkspaceErrorBoundary,
+          {
+            onResetWorkspace: () => {
+              resetCalled = true;
+              shouldThrow = false;
+            },
+            children: React.createElement(Bomb)
+          }
+        )
+      );
+      assert.ok(screen.getByText(/Workspace Module Interrupted/i));
+      assert.ok(screen.getByText(/Simulated widget crash/i));
+      fireEvent.click(screen.getByRole("button", { name: /Recover Workspace/i }));
+      assert.equal(resetCalled, true);
+      assert.ok(screen.getByText("Recovered cleanly"));
+    } finally {
+      console.error = origConsoleError;
+    }
+  });
+
+  it("ForgotPasswordForm, ResetPasswordForm, and EmailVerification handle form submission and callbacks", () => {
+    let forgotEmail = "";
+    render(
+      React.createElement(ForgotPasswordForm, {
+        isLoading: false,
+        onSubmit: (d) => {
+          forgotEmail = d.email;
+        },
+        onNavigateLogin: () => {}
+      })
+    );
+    fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "reset@example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send reset token/i }));
+    assert.equal(forgotEmail, "reset@example.com");
+    cleanup();
+
+    let resetSubmitted: any = null;
+    render(
+      React.createElement(ResetPasswordForm, {
+        initialToken: "tok-123",
+        successNotice: "Token ready",
+        isLoading: false,
+        onSubmit: (d) => {
+          resetSubmitted = d;
+        },
+        onNavigateLogin: () => {}
+      })
+    );
+    fireEvent.change(screen.getByPlaceholderText("Min. 8 characters"), { target: { value: "StrongPass123!" } });
+    fireEvent.change(screen.getByPlaceholderText("Re-enter new password"), { target: { value: "StrongPass123!" } });
+    fireEvent.click(screen.getByRole("button", { name: /Update password/i }));
+    assert.equal(resetSubmitted?.token, "tok-123");
+    assert.equal(resetSubmitted?.password, "StrongPass123!");
+    cleanup();
+
+    let verifyClicked = false;
+    render(
+      React.createElement(EmailVerification, {
+        email: "verify@example.com",
+        verificationLink: "http://localhost:3000/api/auth/verify-email?token=abc",
+        isLoading: false,
+        onVerifyAndLogin: () => {
+          verifyClicked = true;
+        }
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Verify Email & Sign In/i }));
+    assert.equal(verifyClicked, true);
+  });
+
+  it("InterviewWizard validates custom company input, steps through stages, and launches simulation", () => {
+    let launchedConfig: any = null;
+    render(
+      React.createElement(InterviewWizard, {
+        isAnalyzing: false,
+        sessionsHistory: [],
+        onStartSimulation: (cfg) => {
+          launchedConfig = cfg;
+        }
+      })
+    );
+
+    // Selecting Custom company without entering name triggers validation error
+    fireEvent.click(screen.getByRole("button", { name: /Custom/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    assert.ok(screen.getByText(/Please specify your custom company name/i));
+
+    // Switch back to Google preset and advance through all 8 steps
+    fireEvent.click(screen.getByRole("button", { name: /Google/i }));
+    for (let step = 1; step < 8; step++) {
+      fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Begin Simulation/i }));
+    assert.equal(launchedConfig?.company, "Google");
+    assert.ok(launchedConfig?.jdText.length >= 10);
+  });
+
+  it("EnterpriseResumeScanner validates file type/size client-side and scans valid resume files", async () => {
+    let scanCalled = false;
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/resumes") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ success: true, resumes: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/scan-resume") && init?.method === "POST") {
+        scanCalled = true;
+        return new Response(
+          JSON.stringify({
+            success: true,
+            resumeId: "res-ui-1",
+            atsScore: 87,
+            atsMatch: 84,
+            parsedText: "Senior Backend Engineer\n- Scaled PostgreSQL to 50k rps",
+            recruiterExecutiveSummary: "Strong systems background.",
+            grammarIssues: [],
+            roadmapRecommendations: [],
+            roleAlignment: {
+              targetRoleAlignmentScore: 84,
+              detectedCurrentRole: "Backend Engineer",
+              targetRoleAlignmentFeedback: "Solid match.",
+              presentTechSkills: ["PostgreSQL", "Redis"],
+              missingTechSkills: ["Kafka"]
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    const { container } = render(
+      React.createElement(EnterpriseResumeScanner, {
+        currentUser: { id: "u1", name: "Alex", email: "alex@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊" }
+      })
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    assert.ok(fileInput);
+
+    // Reject unsupported executable extension
+    const badFile = new dom.window.File(["binary"], "malware.exe", { type: "application/octet-stream" });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Unsupported file format/i));
+    });
+    assert.equal(scanCalled, false);
+
+    // Fill optional Target Job Description before scanning
+    const jdInput = container.querySelector("#scanner-jd-input") as HTMLTextAreaElement;
+    assert.ok(jdInput);
+    fireEvent.change(jdInput, { target: { value: "Seeking Backend Engineer with Kubernetes, PostgreSQL, and TypeScript experience." } });
+
+    // Accept valid txt resume and render ATS score
+    const validResume = new dom.window.File(
+      ["Alex Rivera - Senior Backend Engineer with 6+ years building PostgreSQL and Redis APIs cutting latency by 40%."],
+      "alex_resume.txt",
+      { type: "text/plain" }
+    );
+    fireEvent.change(fileInput, { target: { files: [validResume] } });
+    await waitFor(() => {
+      assert.equal(scanCalled, true);
+      assert.ok(screen.getAllByText(/87%/).length >= 1);
+    });
+  });
+
+  it("VoiceCalibrator switches calibration tabs and persists calibrated profile", () => {
+    let savedSettings: any = null;
+    dom.window.localStorage.clear();
+
+    render(
+      React.createElement(VoiceCalibrator, {
+        onCalibrationComplete: (s) => {
+          savedSettings = s;
+        }
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /3\. Synthesis Tuner/i }));
+    assert.ok(screen.getByText(/Voice Playback Calibration/i));
+
+    fireEvent.click(screen.getByRole("button", { name: /Save Voice Profile Settings/i }));
+    assert.equal(dom.window.localStorage.getItem("voice_calibrated_active"), "true");
+    assert.equal(savedSettings?.speakingPace, "Perfect");
+    dom.window.localStorage.clear();
+  });
+
+  it("Boardroom subcomponents render controls, warnings, modals, and Escape close cleanly", () => {
+    let submittedSkip: boolean | null = null;
+    let closedExit = false;
+    let finishedEarly = false;
+    let closedAudio = false;
+    let closedPresentation = false;
+
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(BoardroomTopBar, {
+          companyName: "Stripe",
+          roleName: "Staff Engineer",
+          duration: 65,
+          isPaused: false,
+          onTogglePause: () => {},
+          currentQuestionIndex: 0,
+          questions: [{ id: 1, text: "Explain Raft leader election.", type: "technical", expectedFocus: "Quorums" }],
+          onOpenAudioSettings: () => {},
+          voiceEnabled: true,
+          onToggleVoice: () => {},
+          onOpenExitModal: () => {},
+          formatTime: (s: number) => `${s}s`
+        }),
+        React.createElement(HumanAvatar, {
+          id: 0,
+          name: "Sarah Jenkins",
+          role: "VP People",
+          focus: "Behavioral",
+          isActive: true,
+          isSpeaking: true,
+          isThinking: false,
+          accentColor: "#818cf8"
+        }),
+        React.createElement(CandidateVideoTile, {
+          cameraOn: false,
+          onToggleCamera: () => {},
+          micOn: true,
+          onToggleMic: () => {},
+          isListening: false,
+          soundBars: [20, 30, 40],
+          candidateName: "Alex"
+        }),
+        React.createElement(QuestionGlassCard, {
+          question: { id: 1, text: "Explain Raft leader election.", type: "technical", expectedFocus: "Quorums" },
+          questionNumber: 1,
+          totalQuestions: 3,
+          speakerName: "David Chen",
+          speakerRole: "Principal Architect",
+          speakerImg: "/assets/david.png",
+          onReplayAudio: () => {},
+          isSpeaking: false
+        }),
+        React.createElement(CandidateDesk, {
+          answerText: "",
+          onAnswerChange: () => {},
+          isListening: false,
+          onToggleListening: () => {},
+          soundBars: [20, 30],
+          isGeneratingDraft: false,
+          onGenerateDraft: () => {},
+          onSubmitAnswer: (skip) => {
+            submittedSkip = skip;
+          },
+          isLastQuestion: false,
+          checkSituation: false,
+          checkTask: false,
+          checkAction: false,
+          checkResult: false,
+          currentQuestionIndex: 0
+        }),
+        React.createElement(BoardroomControlDock, {
+          micOn: true,
+          onToggleMic: () => {},
+          cameraOn: false,
+          onToggleCamera: () => {},
+          showCaptions: true,
+          onToggleCaptions: () => {},
+          handRaised: false,
+          onToggleHandRaised: () => {},
+          onOpenPresentation: () => {},
+          voiceEnabled: true,
+          onToggleVoice: () => {},
+          onOpenAudioSettings: () => {},
+          activeSidebar: null,
+          onSelectSidebar: () => {},
+          onOpenExitModal: () => {}
+        }),
+        React.createElement(ExitConfirmModal, {
+          isOpen: true,
+          onClose: () => {
+            closedExit = true;
+          },
+          onConfirmExit: () => {},
+          onFinishEarly: () => {
+            finishedEarly = true;
+          },
+          questionsAnswered: 1,
+          totalQuestions: 3
+        }),
+        React.createElement(AudioSettingsModal, {
+          isOpen: true,
+          onClose: () => {
+            closedAudio = true;
+          },
+          voicePitch: 1.0,
+          onVoicePitchChange: () => {},
+          voiceRate: 1.0,
+          onVoiceRateChange: () => {},
+          voiceVolume: 1.0,
+          onVoiceVolumeChange: () => {},
+          voiceEnabled: true,
+          onToggleVoice: () => {},
+          onTestVoice: () => {}
+        }),
+        React.createElement(PresentationModal, {
+          isOpen: true,
+          onClose: () => {
+            closedPresentation = true;
+          },
+          roleName: "Staff Engineer",
+          companyName: "Stripe"
+        })
+      )
+    );
+
+    assert.ok(screen.getByText(/Explain Raft leader election/i));
+    assert.ok(screen.getByText(/Leave Live Boardroom/i));
+    assert.ok(screen.getByText(/Audio & Voice Synthesis Calibration/i));
+    assert.ok(screen.getByText(/Executive Boardroom Screen Share/i));
+
+    // Empty answer triggers warning, then Submit Anyway submits skip=true
+    fireEvent.click(screen.getByRole("button", { name: /Submit Answer & Next Question/i }));
+    assert.ok(screen.getByText(/Your answer is currently empty/i));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Anyway/i }));
+    assert.equal(submittedSkip, true);
+
+    fireEvent.click(screen.getByRole("button", { name: /Finish Early & View Evaluation/i }));
+    assert.equal(finishedEarly, true);
+
+    // Escape closes all open dialogs
+    fireEvent.keyDown(dom.window, { key: "Escape" });
+    assert.equal(closedExit, true);
+    assert.equal(closedAudio, true);
+    assert.equal(closedPresentation, true);
+  });
+
+  it("PresentationModal dynamically binds question brief, editable whiteboard nodes, and code scratchpad attachments", () => {
+    const attachments: string[] = [];
+
+    render(
+      React.createElement(PresentationModal, {
+        isOpen: true,
+        onClose: () => {},
+        roleName: "Staff Frontend Engineer",
+        companyName: "Vercel",
+        questionText: "How do you optimize streaming SSR hydration waterfalls?",
+        questionType: "technical",
+        expectedFocus: "Streaming boundaries, bundle splitting, INP",
+        onAttachToAnswer: (snippet) => attachments.push(snippet)
+      })
+    );
+
+    // Static demo-ware copy is gone; dynamic question brief is rendered
+    assert.ok(screen.queryByText(/250,000 requests per second/i) === null);
+    assert.ok(screen.getByText(/How do you optimize streaming SSR hydration waterfalls\?/i));
+    assert.ok(screen.getByText(/Streaming boundaries, bundle splitting, INP/i));
+
+    // Switch to Whiteboard tab, add custom node, and attach diagram
+    fireEvent.click(screen.getByRole("button", { name: /Whiteboard/i }));
+    fireEvent.change(screen.getByLabelText("Component label"), { target: { value: "Edge Router" } });
+    fireEvent.click(screen.getByRole("button", { name: /Add Node/i }));
+    assert.ok(screen.getAllByText(/Edge Router/).length >= 1);
+    fireEvent.click(screen.getByRole("button", { name: /Attach Diagram to Answer/i }));
+    assert.equal(attachments.length, 1);
+    assert.ok(attachments[0].includes("[Architecture Whiteboard]"));
+    assert.ok(attachments[0].includes("Edge Router"));
+
+    // Switch to Code Pad tab, edit snippet, and attach code
+    fireEvent.click(screen.getByRole("button", { name: /Code Pad/i }));
+    fireEvent.change(screen.getByLabelText("Interview code scratchpad"), {
+      target: { value: "export function streamRoute() { return true; }" }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Attach Code to Answer/i }));
+    assert.equal(attachments.length, 2);
+    assert.ok(attachments[1].includes("[Code Scratchpad"));
+    assert.ok(attachments[1].includes("streamRoute"));
+  });
+
+  it("Sidebar and BottomNav reflect streamlined navigation without standalone Voice Tuner clutter", () => {
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(Sidebar, {
+          activeTab: "home",
+          setActiveTab: () => {},
+          currentUser: { id: "u1", name: "Alex", email: "alex@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊", role: "candidate" },
+          onOpenProfile: () => {}
+        }),
+        React.createElement(BottomNav, {
+          activeTab: "home",
+          setActiveTab: () => {},
+          currentUser: { id: "u1", name: "Alex", email: "alex@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊", role: "candidate" }
+        })
+      )
+    );
+
+    assert.ok(screen.queryByText("Voice Tuner") === null);
+    assert.ok(screen.queryByText("Voice") === null);
+  });
+
+  it("BoardroomDrawer inserts saved STAR stories and JobsExplorer cross-launches Audit Resume", () => {
+    let draft = "";
+    let auditedRole = "";
+
+    const drawerRender = render(
+      React.createElement(BoardroomDrawer, {
+        sidebarType: "answer",
+        onClose: () => {},
+        onSelectTab: () => {},
+        currentQuestion: {
+          id: 1,
+          text: "Describe a high-stakes production outage you resolved.",
+          type: "behavioral",
+          expectedFocus: "Ownership & root-cause rigor"
+        },
+        currentQuestionIndex: 0,
+        totalQuestions: 5,
+        roleName: "Backend Engineer",
+        answerText: draft,
+        onAnswerChange: (val) => {
+          draft = val;
+        },
+        isListening: false,
+        onToggleListening: () => {},
+        soundBars: [20, 30],
+        checkSituation: false,
+        checkTask: false,
+        checkAction: false,
+        checkResult: false,
+        duration: 15,
+        scratchNotes: "",
+        onScratchNotesChange: () => {},
+        currentPanel: [],
+        savedStarStories: [
+          {
+            id: "star-1",
+            role: "Backend Engineer",
+            company: "Stripe",
+            title: "Webhook Retry Storm Mitigation",
+            situation: "Webhook queue backed up during traffic spike.",
+            task: "Stabilize delivery latency under 2s.",
+            action: "Implemented exponential jitter and dead-letter partitioning.",
+            result: "Reduced failed webhooks by 94%.",
+            expertStory: "",
+            timestamp: "2026-12-06T00:00:00.000Z"
+          }
+        ],
+        getDynamicCoachFeedback: () => ({
+          concepts: ["Ownership"],
+          starSituation: "S",
+          starAction: "A",
+          focusHint: "H"
+        }),
+        formatTime: (s) => `${s}s`,
+        onSubmitAnswer: () => {},
+        isLastQuestion: false
+      })
+    );
+
+    assert.ok(screen.getByText(/Webhook Retry Storm Mitigation/i));
+    fireEvent.click(screen.getByRole("button", { name: /Insert STAR/i }));
+    assert.ok(draft.includes("Webhook queue backed up"));
+    assert.ok(draft.includes("Reduced failed webhooks by 94%."));
+    drawerRender.unmount();
+
+    render(
+      React.createElement(JobsExplorer, {
+        applications: [],
+        onPracticeJob: () => {},
+        onAuditResumeForJob: (role) => {
+          auditedRole = role;
+        }
+      })
+    );
+
+    const auditButtons = screen.getAllByRole("button", { name: /Audit Resume/i });
+    assert.ok(auditButtons.length >= 1);
+    fireEvent.click(auditButtons[0]);
+    assert.ok(auditedRole.length > 0);
+  });
+
+  it("verifies AuthPage wrapper + AdminLogin passkey panel + Scanner audit/comparison/export subtabs + AudioSettings Mic Check + BoardroomDrawer notes/board + Live Audio CTA", async () => {
+    // 1. Root AuthPage wrapper + LoginForm -> AdminLogin passkey toggle
+    const RootAuthPage = (await import("../AuthPage")).default;
+    render(
+      React.createElement(RootAuthPage, {
+        onLoginSuccess: () => {},
+        showNotification: () => {}
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Administrator access/i }));
+    assert.ok(screen.getByPlaceholderText(/Enter administrator passkey/i));
+    fireEvent.click(screen.getByRole("button", { name: /^Hide$/i }));
+    assert.ok(screen.queryByPlaceholderText(/Enter administrator passkey/i) === null);
+    cleanup();
+
+    // 2. EnterpriseResumeScanner + ScannerSummaryPanels + ScannerAuditTabs + ScannerComparisonAndExportTabs
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/resumes") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ resumes: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/scan-resume")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            resumeId: "res-tabs-1",
+            atsScore: 81,
+            atsMatch: 78,
+            parsedText: "Alex Rivera\nExperience\nBuilt scalable Go services.",
+            recruiterExecutiveSummary: "Strong systems engineering alignment.",
+            optimizedResumeText: "Alex Rivera\nExperience\nArchitected Go services cutting P99 latency 38%.",
+            grammarIssues: [
+              { id: "g1", category: "Impact", current: "Built scalable Go services.", suggested: "Architected Go services cutting P99 latency 38%.", reason: "Add quantitative impact." }
+            ],
+            roadmapRecommendations: [
+              { id: "r1", priority: "High Priority", issue: "Quantify latency SLAs", explanation: "Add metrics", current: "Built scalable Go services.", suggested: "Cut P99 by 38%.", atsGain: "+6%" }
+            ],
+            roleAlignment: {
+              targetRoleAlignmentScore: 78,
+              detectedCurrentRole: "Backend Engineer",
+              targetRoleAlignmentFeedback: "Solid base.",
+              presentTechSkills: ["Go", "PostgreSQL"],
+              missingTechSkills: ["Kubernetes"]
+            },
+            analysis: {
+              summary: "Strong systems engineering alignment.",
+              sections: {
+                skills: { score: 80, found: ["Go", "PostgreSQL"], missing: ["Kubernetes"] },
+                experience: { score: 82, feedback: "Good scope" },
+                education: { score: 85, feedback: "BS CS" },
+                projects: { score: 78, feedback: "Strong" },
+                formatting: { score: 84, feedback: "Clean structure" }
+              }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch);
+
+    const { container } = render(
+      React.createElement(EnterpriseResumeScanner, {
+        currentUser: { id: "u1", name: "Alex", email: "alex@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊" }
+      })
+    );
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new dom.window.File(["Alex Rivera Backend Engineer Go SQL"], "alex.txt", { type: "text/plain" })] }
+    });
+    await waitFor(() => {
+      assert.ok(screen.getAllByText(/81%/).length >= 1);
+    });
+
+    // Navigate across all ScannerAuditTabs & ScannerComparisonAndExportTabs panels
+    fireEvent.click(screen.getByRole("button", { name: /ATS Parameters/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Grammar Check/i }));
+    assert.ok(screen.getByText(/Add quantitative impact/i));
+    fireEvent.click(screen.getByRole("button", { name: /Skills & Keywords/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Experience Rewrites/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Before vs After/i }));
+    assert.ok(screen.getByText(/Before vs After Resume Comparison/i));
+    fireEvent.click(screen.getByRole("button", { name: /Recruiter Review/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Exports/i }));
+    cleanup();
+
+    // 3. AudioSettingsModal Check Mic + CandidateDesk Gemini Live toggle + BoardroomDrawer notes/participants tabs
+    let liveClicked = false;
+    let scratchUpdated = "";
+    render(
+      React.createElement(
+        "div",
+        null,
+        React.createElement(AudioSettingsModal, {
+          isOpen: true,
+          onClose: () => {},
+          voicePitch: 1.0,
+          onVoicePitchChange: () => {},
+          voiceRate: 1.0,
+          onVoiceRateChange: () => {},
+          voiceVolume: 1.0,
+          onVoiceVolumeChange: () => {},
+          voiceEnabled: true,
+          onToggleVoice: () => {},
+          onTestVoice: () => {}
+        }),
+        React.createElement(CandidateDesk, {
+          answerText: "Drafting response",
+          onAnswerChange: () => {},
+          isListening: false,
+          onToggleListening: () => {},
+          soundBars: [20, 40],
+          isGeneratingDraft: false,
+          onGenerateDraft: () => {},
+          onSubmitAnswer: () => {},
+          isLastQuestion: false,
+          checkSituation: false,
+          checkTask: false,
+          checkAction: false,
+          checkResult: false,
+          currentQuestionIndex: 0,
+          liveVoiceStatus: "idle",
+          onToggleLiveVoice: () => {
+            liveClicked = true;
+          }
+        }),
+        React.createElement(BoardroomDrawer, {
+          sidebarType: "notepad",
+          onClose: () => {},
+          onSelectTab: () => {},
+          currentQuestion: { id: 1, text: "Design cache.", type: "technical", expectedFocus: "Eviction" },
+          currentQuestionIndex: 0,
+          totalQuestions: 3,
+          roleName: "Backend Engineer",
+          answerText: "",
+          onAnswerChange: () => {},
+          isListening: false,
+          onToggleListening: () => {},
+          soundBars: [20, 30],
+          checkSituation: false,
+          checkTask: false,
+          checkAction: false,
+          checkResult: false,
+          duration: 12,
+          scratchNotes: "Initial scratch note",
+          onScratchNotesChange: (v) => {
+            scratchUpdated = v;
+          },
+          currentPanel: [
+            {
+              id: 0,
+              name: "Sarah Jenkins",
+              role: "VP People",
+              focus: "Behavioral",
+              bio: "EQ",
+              avatarUrl: "/assets/sarah.png",
+              accentColor: "#818cf8",
+              avatarVisuals: {
+                skin: "#ffd8c2",
+                lips: "#d16c6c",
+                irisColor: "#3a5a81",
+                eyeWidth: 8,
+                eyeHeight: 8,
+                mouthWidth: 16,
+                mouthHeight: 4
+              }
+            }
+          ],
+          getDynamicCoachFeedback: () => ({ concepts: ["Eviction"], starSituation: "S", starAction: "A", focusHint: "H" }),
+          formatTime: (s) => `${s}s`,
+          onSubmitAnswer: () => {},
+          isLastQuestion: false
+        })
+      )
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Check Mic/i }));
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Microphone hardware API is unavailable/i));
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Voice Stream/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Gemini Live Audio/i }));
+    assert.equal(liveClicked, true);
+    fireEvent.change(screen.getByDisplayValue("Initial scratch note"), { target: { value: "Updated architecture scratch" } });
+    assert.equal(scratchUpdated, "Updated architecture scratch");
   });
 });

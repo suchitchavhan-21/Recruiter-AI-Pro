@@ -1,13 +1,14 @@
 import React from "react";
-import { 
-  LayoutDashboard, 
-  Mic, 
-  Briefcase, 
-  BarChart3, 
-  BookOpen, 
+import {
+  LayoutDashboard,
+  Mic,
+  Briefcase,
+  BarChart3,
+  BookOpen,
   User,
   FileText,
-  Database
+  Database,
+  ShieldAlert
 } from "lucide-react";
 import { UserProfile } from "../types";
 
@@ -17,7 +18,7 @@ interface BottomNavProps {
   currentUser?: UserProfile | null;
 }
 
-export default function BottomNav({ activeTab, setActiveTab }: BottomNavProps) {
+export default function BottomNav({ activeTab, setActiveTab, currentUser }: BottomNavProps) {
   const menuItems = [
     { id: "home", label: "Home", icon: LayoutDashboard },
     { id: "interview", label: "Interview", icon: Mic },
@@ -26,13 +27,17 @@ export default function BottomNav({ activeTab, setActiveTab }: BottomNavProps) {
     { id: "jobs", label: "Tracker", icon: Briefcase },
     { id: "dashboard", label: "Analytics", icon: BarChart3 },
     { id: "study", label: "Study", icon: BookOpen },
-    { id: "profile", label: "Profile", icon: User }
+    { id: "profile", label: "Profile", icon: User },
+    ...(currentUser?.role === "admin"
+      ? [{ id: "admin", label: "Admin", icon: ShieldAlert }]
+      : [])
   ];
 
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-3 left-3 right-3 h-16 glass-dock rounded-2xl flex items-center justify-between overflow-x-auto px-2 z-40 shadow-2xl gap-0.5"
+      className="md:hidden fixed bottom-3 left-3 right-3 h-16 bg-[var(--bg-sidebar)] border border-[var(--border-strong)] rounded-xl flex items-center justify-between overflow-x-auto px-2 z-40 gap-1"
+      style={{ boxShadow: "var(--shadow-float)" }}
     >
       {menuItems.map((item) => {
         const Icon = item.icon;
@@ -43,21 +48,27 @@ export default function BottomNav({ activeTab, setActiveTab }: BottomNavProps) {
             type="button"
             aria-current={isActive ? "page" : undefined}
             onClick={() => setActiveTab(item.id)}
-            className="flex flex-col items-center justify-center min-w-[42px] flex-1 h-full py-1 text-slate-400 focus:outline-none cursor-pointer relative"
+            className="flex flex-col items-center justify-center min-w-[48px] flex-1 h-12 py-1 rounded-lg focus:outline-none cursor-pointer relative transition-colors"
           >
-            <div className={`p-1.5 rounded-xl transition-all ${isActive ? "text-[#818cf8] bg-white/10" : "text-slate-400"}`}>
-              <Icon className="h-4.5 w-4.5" />
+            <div
+              className={`p-1.5 rounded-lg transition-colors ${
+                isActive
+                  ? "text-[var(--accent-ink)] bg-[var(--bg-raised)]"
+                  : "text-[var(--text-muted)]"
+              }`}
+            >
+              <Icon className="h-4 w-4" strokeWidth={1.5} />
             </div>
-            <span className={`text-[9px] font-sans transition-colors ${isActive ? "text-[#818cf8] font-bold" : "text-slate-400"}`}>
+            <span
+              className={`text-[11px] leading-none mt-1 transition-colors ${
+                isActive ? "text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)]"
+              }`}
+            >
               {item.label}
             </span>
-            {isActive && (
-              <span className="absolute bottom-1 w-4 h-0.5 bg-[#818cf8] shadow-[0_0_8px_#818cf8] rounded-full" />
-            )}
           </button>
         );
       })}
     </nav>
   );
 }
-

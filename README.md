@@ -13,7 +13,8 @@ React 19 SPA (TypeScript + Tailwind CSS v4 + Vite)
 Express API Server (Node.js 22 native node:sqlite WAL + @google/genai)
    ├── Core Auth & Workspace APIs (sessions, STAR stories, resumes, application CRM)
    ├── AI Orchestration & Quota Guard (per-user daily ai_usage_logs cap + rate limiting)
-   ├── Deterministic ATS Parser (contact links, bullets, quantified metrics, role keywords)
+   ├── Deterministic + Synonym-Aware ATS Parser (quantified bullets, contact signals, JD gap matching)
+   ├── Standalone SQLite RAG Fallback (rag_documents & rag_chunks with owner_id isolation)
    └── Optional Python FastAPI RAG Service (X-Internal-Service-Key auth + FAISS hybrid search)
 ```
 
@@ -26,12 +27,12 @@ Express API Server (Node.js 22 native node:sqlite WAL + @google/genai)
 
 ## Key Capabilities & Design Boundaries
 
-* **Interview Simulator & Live Follow-Up Probing**: Generates 5 structured technical/behavioral questions (`POST /api/analyze-jd`), supports 1–3 configurable AI panelists, tracks local transcript word count & WPM (without computer-vision webcam tracking), and supports on-demand follow-up probing (`POST /api/follow-up-question`).
-* **Calibrated Evaluation Rubric**: Computes overall interview score deterministically as the arithmetic mean of rubric-scored answers (`POST /api/evaluate-interview`), caps skipped responses cleanly, and avoids synthetic fallback scores when Gemini is unavailable (returns HTTP `503 AI_SERVICE_UNAVAILABLE`).
-* **ATS Resume Scanner**: Combines deterministic parser telemetry (`extractDeterministicATSMetrics` for word count, quantified bullets, contact signals, and role keywords) with Gemini bullet rewrites and grammar fixes (`POST /api/resumes/scan`). Plain-text export produces the AI-rewritten text when available.
+* **Interview Simulator, Interactive Whiteboard & Gemini Live Voice**: Generates 5 structured technical/behavioral questions (`POST /api/analyze-jd`) with optional saved-resume tailoring (`resumeContext`) and `useRagContext` toggle; supports 1–3 configurable AI panelists, real-time word count & WPM telemetry, saved STAR story insertion (`Worksheet` drawer), on-demand follow-up probing (`POST /api/follow-up-question`), interactive Boardroom SVG architecture Whiteboard + Code Pad attachments (`PresentationModal`), and optional low-latency Gemini Live API native audio streaming via single-use server-minted ephemeral tokens (`POST /api/interviews/live-token`, with typed and Web Speech fallback).
+* **Calibrated Evaluation Rubric**: Computes overall interview score deterministically as the arithmetic mean of rubric-scored answers (`POST /api/evaluate-interview`), evaluates attached Whiteboard/Code artifacts alongside answers, caps skipped responses cleanly, and avoids synthetic fallback scores when Gemini is unavailable (returns HTTP `503 AI_SERVICE_UNAVAILABLE`).
+* **Synonym-Aware ATS Resume Scanner**: Combines deterministic parser telemetry (`extractDeterministicATSMetrics` for word count, quantified bullets, contact signals, and optional target JD keyword/alias matching such as `k8s`/`Kubernetes`, `Postgres`/`PostgreSQL`) with Gemini bullet rewrites and grammar fixes (`POST /api/resumes/scan`). Plain-text and JSON exports reflect the measured audit and applied fixes.
 * **Analytics Dashboard**: Aggregates persisted interview scores, assessed question-type averages (displaying `"Not assessed"` when zero samples exist for a competency track), and saved resume ATS results.
-* **Personal Role Templates & Manual Application Tracker**: Lets candidates launch mock interviews from curated role descriptions and manually log/update external application stages (`Submitted` → `Screening` → `Interview Scheduled` → `Offered` → `Closed`) in SQLite. No external ATS/LinkedIn auto-apply integration is claimed.
-* **RAG Knowledge Hub (`ai-service`)**: Chunks Markdown/text/PDF/DOCX uploads while propagating section headings, ranks candidates via hybrid `0.82 * dense_cosine + 0.18 * lexical_overlap` scoring, and fails closed (`503`) if Gemini embeddings fail while active.
+* **Personal Role Templates & Manual Application Tracker**: Lets candidates launch mock interviews or pre-populated resume audits (`Audit Resume`) from curated role descriptions and manually log/update external application stages (`Submitted` → `Screening` → `Interview Scheduled` → `Offered` → `Closed`) in SQLite. No external ATS/LinkedIn auto-apply integration is claimed.
+* **Hybrid RAG Knowledge Hub (FAISS + SQLite Fallback)**: Uses FastAPI + FAISS (`0.82 * dense_cosine + 0.18 * lexical_overlap`) when `ai-service` is running (failing closed with `503` if Gemini embeddings fail while active), and automatically falls back to isolated per-user SQLite storage (`rag_documents` / `rag_chunks`) in single-process Node deployments when `ai-service` is offline.
 
 ---
 
@@ -82,6 +83,7 @@ npm test
 # Individual suites
 npm run eval:ai
 npm run test:ui
+npm run test:e2e
 
 # Production dependency vulnerability audit
 npm audit --omit=dev

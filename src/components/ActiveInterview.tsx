@@ -1,7 +1,8 @@
 import React, { useEffect, useState, useRef } from "react";
 import { apiFetch } from "../lib/api";
+import type { GeminiLiveVoiceController } from "../lib/geminiLiveClient";
 import { getPanelSpeakerForTurn, resolvePanelistVoiceSettings } from "../lib/voiceProfiles";
-import { Question } from "../types";
+import { Question, SavedSTARStory } from "../types";
 import { 
   FacialExpression, 
   Panelist, 
@@ -17,7 +18,7 @@ import { BoardroomDrawer } from "./boardroom/BoardroomDrawer";
 import { PresentationModal } from "./boardroom/PresentationModal";
 import { ExitConfirmModal } from "./boardroom/ExitConfirmModal";
 import { AudioSettingsModal } from "./boardroom/AudioSettingsModal";
-import { MessageSquare, Volume2, Sparkles, Smile, Radio } from "lucide-react";
+import { MessageSquare, Smile } from "lucide-react";
 
 interface ActiveInterviewProps {
   questions: Question[];
@@ -29,34 +30,51 @@ interface ActiveInterviewProps {
   roleName: string;
   interviewerCount?: number;
   currentUser?: any;
+  savedStarStories?: SavedSTARStory[];
   onExitSession?: () => void;
 }
 
-const getDynamicCoachFeedback = (questionText: string, roleName: string) => {
-  const text = (questionText || "").toLowerCase();
-  let concepts = ["STAR response structure", "Concrete metrics of impact", "Core trade-offs", "Collaboration"];
-  let starSituation = "Outline the project scope, business context, and the technical complexity.";
-  let starAction = "Focus on your individual contributions, decision-making rationales, and design trade-offs.";
-  let focusHint = "Sarah is looking for communication clarity. David Chen wants to hear deep-dive architectural trade-offs.";
+const getDynamicCoachFeedback = (
+  questionText: string,
+  roleName: string,
+  expectedFocus?: string
+) => {
+  const focusTokens = (expectedFocus || "")
+    .split(/[,;]+|\band\b/i)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3);
+
+  const text = `${questionText || ""} ${expectedFocus || ""}`.toLowerCase();
+  let concepts =
+    focusTokens.length >= 2
+      ? focusTokens.slice(0, 5)
+      : ["STAR response structure", "Concrete metrics of impact", "Core trade-offs", "Verification"];
+  let starSituation = "Outline project scope, constraints, and measurable baseline expectations.";
+  let starAction = "Focus on your individual decisions, explicit trade-offs, and risk mitigation.";
+  let focusHint = expectedFocus
+    ? `Active rubric target for ${roleName || "this role"}: ${expectedFocus}.`
+    : `Structure your explanation cleanly with concrete trade-offs and measured outcomes for ${roleName || "this role"}.`;
 
   if (text.includes("conflict") || text.includes("disagree") || text.includes("team") || text.includes("collaborate")) {
-    concepts = ["Empathy", "Active Listening", "Win-Win Resolution", "Post-mortem / Retrospective", "Constructive alignment"];
-    starSituation = "Describe a team project where a critical disagreement occurred.";
-    starAction = "Explain how you organized a data-backed discussion instead of an emotional debate.";
-    focusHint = "Sarah Jenkins is focusing heavily on this behavioral prompt. Keep your tone highly constructive.";
-  } else if (text.includes("design") || text.includes("architecture") || text.includes("system") || text.includes("scale") || text.includes("performance")) {
-    concepts = ["Caching / CDN", "Database Sharding", "Load Balancing", "Single Point of Failure", "Horizontal scalability"];
-    starSituation = "Set the scale target (e.g., 100k DAU) and the performance bottleneck.";
-    starAction = "Detail your caching layers, architectural trade-offs, and failure mode mitigation.";
-    focusHint = "David Chen is in technical deep-dive mode. Avoid superficial explanations and speak about exact protocols.";
+    if (focusTokens.length < 2) {
+      concepts = ["Empathy", "Active Listening", "Evidence-Based Alignment", "Post-mortem Reflection"];
+    }
+    starSituation = "Describe a real cross-team disagreement and what concrete goal was at stake.";
+    starAction = "Explain how you surfaced data/trade-offs constructively and aligned stakeholders.";
+  } else if (text.includes("design") || text.includes("architecture") || text.includes("system") || text.includes("scale") || text.includes("latency")) {
+    if (focusTokens.length < 2) {
+      concepts = ["Caching / CDN", "Data Partitioning", "Backpressure & Retries", "P99 Latency Trade-offs"];
+    }
+    starSituation = "State target scale (QPS, data volume, SLA) and primary bottleneck constraints.";
+    starAction = "Use Whiteboard in Screen Share to justify storage, caching, and failure recovery.";
   } else if (text.includes("prioritize") || text.includes("deadline") || text.includes("pressure") || text.includes("fail")) {
-    concepts = ["Triage", "Stakeholder management", "Scope reduction", "Milestone tracking", "Post-mortem reflection"];
-    starSituation = "Detail a mission-critical release that faced severe resource or timeline pressure.";
-    starAction = "Explain your prioritization framework (e.g., Eisenhower Matrix) and scope-negotiation tactics.";
-    focusHint = "Marcus Brody is measuring your project management, risk-assessment capacity, and professional maturity.";
-  } else if (roleName.toLowerCase().includes("engineer") || roleName.toLowerCase().includes("developer")) {
-    concepts = ["Scalability", "Maintainability", "Technical debt", "Unit testing", "CI/CD automation"];
-    focusHint = "David Chen is monitoring your software engineering principles. Discuss architectural longevity.";
+    if (focusTokens.length < 2) {
+      concepts = ["Impact vs Effort Triage", "Scope Negotiation", "Stakeholder Comms", "Retrospective Fix"];
+    }
+    starSituation = "Detail the deadline pressure, resource constraint, and business risk.";
+    starAction = "Show how you cut scope safely without sacrificing critical reliability.";
+  } else if (focusTokens.length < 2 && /engineer|developer|architect/i.test(roleName || "")) {
+    concepts = ["Architecture Clarity", "Correctness & Testing", "Performance Bounds", "Operational Safety"];
   }
 
   return { concepts, starSituation, starAction, focusHint };
@@ -72,6 +90,7 @@ export default function ActiveInterview({
   roleName,
   interviewerCount = 3,
   currentUser,
+  savedStarStories = [],
   onExitSession
 }: ActiveInterviewProps) {
   const currentQuestion = questions[currentQuestionIndex] || {
@@ -122,6 +141,8 @@ export default function ActiveInterview({
   const [cameraOn, setCameraOn] = useState(false);
   const [micOn, setMicOn] = useState(true);
   const [isListening, setIsListening] = useState(false);
+  const [liveVoiceStatus, setLiveVoiceStatus] = useState<"idle" | "connecting" | "live" | "disconnected">("idle");
+  const liveVoiceRef = useRef<GeminiLiveVoiceController | null>(null);
   const [recognition, setRecognition] = useState<any>(null);
   const [soundBars, setSoundBars] = useState<number[]>([15, 25, 45, 30, 15, 35, 55, 40, 65, 50, 30, 40, 45, 30, 15]);
 
@@ -130,6 +151,8 @@ export default function ActiveInterview({
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
   const speakTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speechFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subtitleIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [voiceRate, setVoiceRate] = useState(() => {
     const saved = localStorage.getItem("voice_calibrated_rate");
     return saved ? parseFloat(saved) : 0.95;
@@ -167,7 +190,7 @@ export default function ActiveInterview({
 
   // Speech synthesis voice loader
   useEffect(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    if (typeof window !== "undefined" && window.speechSynthesis) {
       const load = () => {
         const available = window.speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
         setVoices(available);
@@ -291,14 +314,36 @@ export default function ActiveInterview({
     }
   }, [currentQuestionIndex]);
 
+  const clearSpeechTimers = () => {
+    if (speakTimerRef.current) {
+      clearTimeout(speakTimerRef.current);
+      speakTimerRef.current = null;
+    }
+    if (speechFallbackTimerRef.current) {
+      clearTimeout(speechFallbackTimerRef.current);
+      speechFallbackTimerRef.current = null;
+    }
+    if (subtitleIntervalRef.current) {
+      clearInterval(subtitleIntervalRef.current);
+      subtitleIntervalRef.current = null;
+    }
+  };
+
   const simulateSubtitles = (fullText: string) => {
+    if (subtitleIntervalRef.current) {
+      clearInterval(subtitleIntervalRef.current);
+      subtitleIntervalRef.current = null;
+    }
     setVisibleSubtitle("");
     let cur = 0;
-    const interval = setInterval(() => {
+    subtitleIntervalRef.current = setInterval(() => {
       cur += 4;
       if (cur >= fullText.length) {
         setVisibleSubtitle(fullText);
-        clearInterval(interval);
+        if (subtitleIntervalRef.current) {
+          clearInterval(subtitleIntervalRef.current);
+          subtitleIntervalRef.current = null;
+        }
       } else {
         setVisibleSubtitle(fullText.substring(0, cur));
       }
@@ -306,11 +351,8 @@ export default function ActiveInterview({
   };
 
   const speakQuestion = (text: string, speakerId: 0 | 1 | 2 = activeSpeakerIdx) => {
-    if (speakTimerRef.current) {
-      clearTimeout(speakTimerRef.current);
-      speakTimerRef.current = null;
-    }
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    clearSpeechTimers();
+    if (typeof window !== "undefined" && window.speechSynthesis) {
       window.speechSynthesis.cancel();
       setIsThinking(true);
       setIsSpeaking(false);
@@ -335,7 +377,22 @@ export default function ActiveInterview({
           utterance.voice = voiceProfile.voice;
         }
 
+        let started = false;
+        const startTextRevealFallback = () => {
+          if (started) return;
+          started = true;
+          setIsSpeaking(false);
+          simulateSubtitles(text);
+        };
+
+        speechFallbackTimerRef.current = setTimeout(startTextRevealFallback, 650);
+
         utterance.onstart = () => {
+          started = true;
+          if (speechFallbackTimerRef.current) {
+            clearTimeout(speechFallbackTimerRef.current);
+            speechFallbackTimerRef.current = null;
+          }
           setIsSpeaking(true);
           simulateSubtitles(text);
         };
@@ -345,12 +402,17 @@ export default function ActiveInterview({
         };
 
         utterance.onerror = () => {
+          started = true;
+          if (speechFallbackTimerRef.current) {
+            clearTimeout(speechFallbackTimerRef.current);
+            speechFallbackTimerRef.current = null;
+          }
           setIsSpeaking(false);
           setVisibleSubtitle(text);
         };
 
         window.speechSynthesis.speak(utterance);
-      }, 1000);
+      }, 650);
     } else {
       simulateSubtitles(text);
     }
@@ -359,17 +421,76 @@ export default function ActiveInterview({
   // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (speakTimerRef.current) {
-        clearTimeout(speakTimerRef.current);
-      }
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      clearSpeechTimers();
+      if (typeof window !== "undefined" && window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
       if (recognition) {
         try { recognition.stop(); } catch (e) {}
       }
+      if (liveVoiceRef.current) {
+        liveVoiceRef.current.stop();
+        liveVoiceRef.current = null;
+      }
     };
   }, [recognition]);
+
+  const handleToggleLiveVoice = async () => {
+    if (liveVoiceStatus === "live" || liveVoiceStatus === "connecting") {
+      liveVoiceRef.current?.stop();
+      liveVoiceRef.current = null;
+      setLiveVoiceStatus("disconnected");
+      return;
+    }
+
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    if (isListening && recognition) {
+      try { recognition.stop(); } catch {}
+      setIsListening(false);
+    }
+
+    setDraftError(null);
+    const { GeminiLiveVoiceController } = await import("../lib/geminiLiveClient");
+    const controller = new GeminiLiveVoiceController();
+    liveVoiceRef.current = controller;
+
+    try {
+      await controller.start(
+        {
+          role: roleName,
+          companyName,
+          questionText: currentQuestion.text,
+          expectedFocus: currentQuestion.expectedFocus,
+          persona
+        },
+        {
+          onStatusChange: (status) => setLiveVoiceStatus(status),
+          onSpeakingChange: (speaking) => setIsSpeaking(speaking),
+          onInputTranscript: (chunk) => {
+            const clean = chunk.trim();
+            if (!clean) return;
+            setAnswerText((prev) => `${prev.trim()} ${clean}`.trim());
+          },
+          onOutputTranscript: (chunk) => {
+            const clean = chunk.trim();
+            if (!clean) return;
+            setVisibleSubtitle((prev) => `${prev} ${clean}`.trim().slice(-240));
+          },
+          onError: (message) => {
+            setDraftError(message);
+            setLiveVoiceStatus("disconnected");
+          }
+        }
+      );
+    } catch (err: any) {
+      setDraftError(err?.message || "Failed to start Gemini Live audio session.");
+      controller.stop();
+      liveVoiceRef.current = null;
+      setLiveVoiceStatus("disconnected");
+    }
+  };
 
   // Handlers
   const handleToggleListening = () => {
@@ -385,12 +506,15 @@ export default function ActiveInterview({
       if (recognition) {
         try {
           recognition.start();
+          setDraftError(null);
           setIsListening(true);
         } catch {
-          setIsListening(true);
+          setIsListening(false);
+          setDraftError("Microphone dictation could not start. Check browser microphone permissions or type your response.");
         }
       } else {
-        setIsListening(true);
+        setIsListening(false);
+        setDraftError("Live speech recognition is unsupported in this browser. Type your response or use Chrome/Edge.");
       }
     }
   };
@@ -402,6 +526,11 @@ export default function ActiveInterview({
     if (isListening && recognition) {
       try { recognition.stop(); } catch (e) {}
       setIsListening(false);
+    }
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setLiveVoiceStatus("disconnected");
     }
     setShowExitModal(false);
     if (onExitSession) {
@@ -418,6 +547,11 @@ export default function ActiveInterview({
     if (isListening && recognition) {
       try { recognition.stop(); } catch (e) {}
       setIsListening(false);
+    }
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setLiveVoiceStatus("disconnected");
     }
     setShowExitModal(false);
     handleSubmitAnswer(true);
@@ -507,6 +641,11 @@ export default function ActiveInterview({
       recognition.stop();
       setIsListening(false);
     }
+    if (liveVoiceRef.current) {
+      liveVoiceRef.current.stop();
+      liveVoiceRef.current = null;
+      setLiveVoiceStatus("disconnected");
+    }
     const capturedProbe = followUpProbe
       ? { followUpQuestion: followUpProbe.followUpQuestion, followUpGap: followUpProbe.gapIdentified }
       : undefined;
@@ -566,7 +705,7 @@ export default function ActiveInterview({
   return (
     <div 
       id="active-interview-boardroom"
-      className="boardroom-stage min-h-screen text-slate-100 p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto select-none"
+      className="boardroom-stage min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto select-none"
     >
       {/* 1. TOP BAR */}
       <BoardroomTopBar 
@@ -591,12 +730,8 @@ export default function ActiveInterview({
         <div className={`${sidebarType ? "lg:col-span-8" : "lg:col-span-12"} space-y-4 transition-all duration-500`}>
           
           {/* Executive Panelists Stage Frame */}
-          <div className="liquid-glass-dock rounded-3xl p-3 sm:p-4 border border-white/15 shadow-2xl relative overflow-hidden min-h-[380px] sm:min-h-[440px] flex flex-col justify-between">
+          <div className="bg-[var(--bg-card)] rounded-xl p-3 sm:p-4 border border-[var(--border-hairline)] relative overflow-hidden min-h-[380px] sm:min-h-[440px] flex flex-col justify-between">
             
-            {/* Ambient Room Lighting Glow */}
-            <div className="absolute top-0 left-1/2 -translate-x-1/2 w-3/4 h-32 bg-indigo-500/10 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute bottom-0 right-1/4 w-1/2 h-32 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
-
             {/* Floating Reactions Overlay */}
             <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
               {reactions.map((r) => (
@@ -605,8 +740,8 @@ export default function ActiveInterview({
                   className="absolute bottom-4 animate-float-up flex flex-col items-center gap-1"
                   style={{ left: `${r.left}%` }}
                 >
-                  <span className="text-4xl drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)]">{r.emoji}</span>
-                  <div className="px-2 py-0.5 liquid-glass-strong rounded-md text-[7.5px] font-bold text-white font-mono uppercase tracking-wider border border-white/10">
+                  <span className="text-4xl">{r.emoji}</span>
+                  <div className="px-2 py-0.5 bg-[var(--bg-sidebar)] rounded-md text-[10px] font-medium text-[var(--text-primary)] font-mono border border-[var(--border-hairline)]">
                     {r.sender}
                   </div>
                 </div>
@@ -655,13 +790,13 @@ export default function ActiveInterview({
 
             {/* Live Subtitles Ticker */}
             {showCaptions && visibleSubtitle && (
-              <div className="mt-3 liquid-glass-subtle px-4 py-2.5 rounded-xl border border-white/10 flex items-start gap-2.5 max-w-2xl mx-auto shadow-lg animate-fade-in relative z-20">
-                <MessageSquare className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5" />
+              <div className="mt-3 bg-[var(--bg-app)] px-4 py-2.5 rounded-xl border border-[var(--border-hairline)] flex items-start gap-2.5 max-w-2xl mx-auto animate-fade-in relative z-20">
+                <MessageSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" strokeWidth={1.5} />
                 <div className="text-left flex-1">
-                  <span className="text-[8.5px] font-mono font-bold text-indigo-300 uppercase block mb-0.5">
+                  <span className="text-xs font-mono font-medium text-[var(--accent-ink)] block mb-0.5">
                     {isSpeaking ? `${activeSpeaker.name} (Speaking)` : activeSpeaker.name}
                   </span>
-                  <p className="text-xs text-slate-100 font-medium leading-relaxed">
+                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
                     {visibleSubtitle}
                   </p>
                 </div>
@@ -670,14 +805,13 @@ export default function ActiveInterview({
 
             {/* Hand Raised Banner */}
             {isHandRaised && (
-              <div className="mt-2 liquid-glass-strong border border-amber-500/40 px-4 py-2 rounded-xl flex items-center justify-between text-amber-200 text-xs animate-slide-up z-20">
+              <div className="mt-2 bg-[var(--bg-app)] border border-[var(--warning)]/40 px-4 py-2 rounded-xl flex items-center justify-between text-[var(--warning)] text-xs animate-slide-up z-20">
                 <div className="flex items-center gap-2">
-                  <span className="text-base">✋</span>
-                  <span className="font-semibold">Hand Raised: Asking panelist for clarification</span>
+                  <span className="font-medium">Hand Raised: Asking panelist for clarification</span>
                 </div>
                 <button
                   onClick={() => setIsHandRaised(false)}
-                  className="px-2 py-0.5 liquid-glass-subtle hover:bg-white/10 rounded-lg text-[9px] font-mono text-slate-300 hover:text-white cursor-pointer"
+                  className="px-2.5 py-1 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] rounded-md text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-hairline)] cursor-pointer"
                 >
                   Lower Hand
                 </button>
@@ -704,7 +838,7 @@ export default function ActiveInterview({
 
           {/* Candidate Response Workspace */}
           {draftError && (
-            <div className="px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-mono">
+            <div className="px-4 py-2.5 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs font-mono">
               {draftError}
             </div>
           )}
@@ -726,6 +860,8 @@ export default function ActiveInterview({
             checkAction={checkAction}
             checkResult={checkResult}
             currentQuestionIndex={currentQuestionIndex}
+            liveVoiceStatus={liveVoiceStatus}
+            onToggleLiveVoice={handleToggleLiveVoice}
           />
 
         </div>
@@ -754,7 +890,10 @@ export default function ActiveInterview({
               scratchNotes={scratchNotes}
               onScratchNotesChange={handleScratchNotesChange}
               currentPanel={currentPanel}
-              getDynamicCoachFeedback={getDynamicCoachFeedback}
+              savedStarStories={savedStarStories}
+              getDynamicCoachFeedback={(q, role) =>
+                getDynamicCoachFeedback(q, role, currentQuestion.expectedFocus)
+              }
               formatTime={formatTime}
               onSubmitAnswer={handleSubmitAnswer}
               isLastQuestion={isLastQuestion}
@@ -768,12 +907,15 @@ export default function ActiveInterview({
       <footer className="relative z-30 pt-2 pb-1 space-y-2">
         {/* Emoji Reactions Picker Bar */}
         {showEmojiPicker && (
-          <div className="flex items-center justify-center gap-2 liquid-glass-strong p-2 rounded-full border border-white/20 shadow-2xl max-w-fit mx-auto animate-slide-up">
+          <div
+            className="flex items-center justify-center gap-2 bg-[var(--bg-card)] p-2 rounded-full border border-[var(--border-strong)] max-w-fit mx-auto animate-slide-up"
+            style={{ boxShadow: "var(--shadow-float)" }}
+          >
             {["👍", "👏", "💡", "🎯", "🚀", "❤️"].map((emoji) => (
               <button
                 key={emoji}
                 onClick={() => triggerEmoji(emoji)}
-                className="text-lg p-1.5 hover:scale-125 transition-transform cursor-pointer rounded-full hover:bg-white/10"
+                className="text-lg p-1.5 hover:scale-110 transition-transform cursor-pointer rounded-full hover:bg-[var(--bg-raised)]"
               >
                 {emoji}
               </button>
@@ -804,10 +946,11 @@ export default function ActiveInterview({
           <button
             id="btn-trigger-emoji-picker"
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className="p-3 liquid-glass-dock hover:bg-white/10 text-amber-300 rounded-full border border-white/20 transition-all cursor-pointer shadow-xl"
+            className="p-2.5 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--warning)] rounded-full border border-[var(--border-strong)] transition-colors cursor-pointer"
+            style={{ boxShadow: "var(--shadow-float)" }}
             title="React with Emoji"
           >
-            <Smile className="w-4 h-4" />
+            <Smile className="w-4 h-4" strokeWidth={1.5} />
           </button>
         </div>
       </footer>
@@ -818,6 +961,12 @@ export default function ActiveInterview({
         onClose={() => setShowPresentation(false)}
         roleName={roleName}
         companyName={companyName}
+        questionText={currentQuestion.text}
+        questionType={currentQuestion.type}
+        expectedFocus={currentQuestion.expectedFocus}
+        onAttachToAnswer={(artifactText) => {
+          setAnswerText((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${artifactText}` : artifactText));
+        }}
       />
 
       <ExitConfirmModal 

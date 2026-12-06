@@ -7,7 +7,8 @@ export type AppTab =
   | "profile"
   | "resume"
   | "calibrate"
-  | "rag";
+  | "rag"
+  | "admin";
 
 const VALID_TABS = new Set<AppTab>([
   "home",
@@ -18,7 +19,8 @@ const VALID_TABS = new Set<AppTab>([
   "profile",
   "resume",
   "calibrate",
-  "rag"
+  "rag",
+  "admin"
 ]);
 
 export interface ParsedAppRoute {

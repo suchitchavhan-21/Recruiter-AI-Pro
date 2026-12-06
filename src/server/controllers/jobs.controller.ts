@@ -5,6 +5,7 @@ import {
   listApplicationsByUserId, 
   countApplicationsByUserId,
   updateApplicationStatus, 
+  deleteApplicationById,
   insertActivity, 
   generateUUID 
 } from "../db/repository";
@@ -117,5 +118,33 @@ export async function updateStatusHandler(req: AuthenticatedRequest, res: Respon
   return res.status(200).json({
     success: true,
     message: `Application status updated to ${status}.`
+  });
+}
+
+export async function deleteApplicationHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.user?.userId) {
+    return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
+  }
+
+  const { id } = req.params;
+  const deleted = await deleteApplicationById(id, req.user.userId);
+  if (!deleted) {
+    return res.status(404).json({
+      success: false,
+      error: { code: "APPLICATION_NOT_FOUND", message: "Application not found or unauthorized." }
+    });
+  }
+
+  await insertActivity({
+    userId: req.user.userId,
+    activityType: "APPLICATION_DELETED",
+    activityName: "Application Deleted",
+    description: `Removed tracked application ${id}.`,
+    metadata: { applicationId: id }
+  });
+
+  return res.status(200).json({
+    success: true,
+    message: "Application removed."
   });
 }

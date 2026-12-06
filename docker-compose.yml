@@ -34,14 +34,11 @@ services:
       dockerfile: Dockerfile
     environment:
       NODE_ENV: production
-      HOST: 0.0.0.0
-      PORT: "8000"
+      AI_SERVICE_HOST: 0.0.0.0
+      AI_SERVICE_PORT: "8000"
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET before starting}
-      FAISS_INDEX_PATH: /app/data/faiss_index.bin
-      METADATA_STORE_PATH: /app/data/metadata_store.json
-      DOCUMENTS_STORE_PATH: /app/data/documents_store.json
-      VECTORS_STORE_PATH: /app/data/vectors_store.npy
+      VECTOR_STORE_PATH: /app/data
     volumes:
       - faiss_data:/app/data
     restart: unless-stopped
@@ -49,7 +46,7 @@ services:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s
       timeout: 5s
-      start-period: 20s
+      start_period: 20s
       retries: 3
     networks:
       - recruiter_net

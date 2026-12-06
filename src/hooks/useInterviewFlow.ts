@@ -18,6 +18,8 @@ interface SimulationConfig {
   difficulty: "Entry" | "Mid" | "Senior" | "Expert";
   persona: "mentor" | "architect" | "product_leader";
   interviewerCount?: number;
+  useRagContext?: boolean;
+  resumeContext?: string;
 }
 
 interface UseInterviewFlowOptions {
@@ -93,7 +95,9 @@ export function useInterviewFlow({
           style: config.style,
           difficulty: config.difficulty,
           persona: config.persona,
-          interviewerCount: count
+          interviewerCount: count,
+          useRagContext: config.useRagContext,
+          ...(config.resumeContext ? { resumeContext: config.resumeContext } : {})
         })
       });
 

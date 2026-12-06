@@ -8,6 +8,7 @@ import {
   buildInterviewEvalRequestConfig,
   buildJDAnalysisRequestConfig,
   buildResumeScanRequestConfig,
+  createLiveInterviewToken,
   evaluateInterviewSession,
   extractAndParseJSON,
   generateFollowUpQuestion,
@@ -324,5 +325,109 @@ describe("AI Evaluation & Deterministic ATS Harness", () => {
         }),
       (err: unknown) => err instanceof AIServiceUnavailableError || err instanceof Error
     );
+  });
+
+  it("aligns questionBreakdown with all qaPairs and tracks modelUsed even when LLM omits breakdown entries", async () => {
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          overallRating: "Strong Hire",
+          score: 95,
+          overallFeedback: "Partial breakdown returned.",
+          strengths: ["Good caching explanation"],
+          improvements: ["Answer all prompts"],
+          questionBreakdown: [
+            {
+              questionText: "Explain Redis eviction policies.",
+              critique: "Accurate LRU/LFU summary.",
+              modelAnswer: "Use volatile-lru or allkeys-lru based on TTL usage.",
+              score: 88
+            }
+          ]
+        })
+      )
+    );
+
+    const evalResult = await evaluateInterviewSession({
+      role: "Backend Engineer",
+      company: "Datadog",
+      difficulty: "Senior",
+      qaPairs: [
+        {
+          questionId: 1,
+          questionText: "Explain Redis eviction policies.",
+          type: "technical",
+          answerText: "allkeys-lru evicts least recently used keys when maxmemory is reached."
+        },
+        {
+          questionId: 2,
+          questionText: "Describe a production incident you mitigated.",
+          type: "behavioral",
+          answerText: "skip"
+        }
+      ]
+    });
+
+    assert.equal(evalResult.questionBreakdown.length, 2);
+    assert.equal(evalResult.questionBreakdown[0].score, 88);
+    assert.equal(evalResult.questionBreakdown[1].questionText, "Describe a production incident you mitigated.");
+    assert.ok(evalResult.questionBreakdown[1].score <= 5);
+    assert.equal(evalResult.score, Math.round((88 + evalResult.questionBreakdown[1].score) / 2));
+    assert.equal(evalResult.modelUsed, "gemini-3.5-flash-lite");
+  });
+
+  it("extracts synonym-aware JD keywords in ATS metrics and guards Live ephemeral token creation", async () => {
+    const metrics = extractDeterministicATSMetrics(
+      "Experience\n- Built REST APIs with Postgres, k8s clusters, TS microservices, and risk mgmt automation cutting p99 latency by 35%.\nSkills\nPython",
+      "Backend Engineer",
+      "Looking for a Backend Engineer experienced in Kubernetes, PostgreSQL, TypeScript, risk management, and gRPC."
+    );
+
+    assert.equal(metrics.keywordSource, "job_description");
+    assert.ok(metrics.matchedRoleKeywords.some((k) => k.toLowerCase() === "kubernetes"));
+    assert.ok(metrics.matchedRoleKeywords.some((k) => k.toLowerCase() === "postgresql"));
+    assert.ok(metrics.matchedRoleKeywords.some((k) => k.toLowerCase() === "typescript"));
+    assert.ok(metrics.matchedRoleKeywords.some((k) => k.toLowerCase() === "risk management"));
+    assert.ok(metrics.missingRoleKeywords.includes("gRPC"));
+
+    // Fail-closed when GEMINI_API_KEY is absent and no test override is set
+    setGeminiClientForTesting(null);
+    const prevKey = process.env.GEMINI_API_KEY;
+    const { ENV } = await import("../config/env");
+    const prevEnvKey = ENV.GEMINI_API_KEY;
+    ENV.GEMINI_API_KEY = "";
+    try {
+      await assert.rejects(
+        () => createLiveInterviewToken({ role: "Backend Engineer", companyName: "Stripe" }),
+        (err: unknown) => err instanceof AIServiceUnavailableError
+      );
+    } finally {
+      ENV.GEMINI_API_KEY = prevEnvKey;
+      if (prevKey !== undefined) process.env.GEMINI_API_KEY = prevKey;
+    }
+
+    // Mock authTokens.create verifies ephemeral token lock configuration
+    let capturedTokenConfig: any = null;
+    setGeminiClientForTesting({
+      authTokens: {
+        create: async (args: any) => {
+          capturedTokenConfig = args;
+          return { name: "auth_tokens/live-ephemeral-test-token" };
+        }
+      }
+    } as any);
+
+    const tokenRes = await createLiveInterviewToken({
+      role: "Staff Engineer",
+      companyName: "Stripe",
+      questionText: "Design an idempotent ledger.",
+      expectedFocus: "Consistency & idempotency",
+      persona: "architect"
+    });
+
+    assert.equal(tokenRes.token, "auth_tokens/live-ephemeral-test-token");
+    assert.equal(tokenRes.model, "gemini-3.1-flash-live-preview");
+    assert.equal(capturedTokenConfig?.config?.uses, 1);
+    assert.equal(capturedTokenConfig?.config?.liveConnectConstraints?.model, "gemini-3.1-flash-live-preview");
   });
 });

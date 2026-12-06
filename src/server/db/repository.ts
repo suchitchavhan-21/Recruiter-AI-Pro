@@ -373,6 +373,38 @@ export async function insertSession(session: UserSession): Promise<void> {
   );
 }
 
+export async function rotateUserSession(oldSessionId: string, newSession: UserSession): Promise<boolean> {
+  const db = getDatabase();
+  return runInTransaction(db, () => {
+    const revRes = db
+      .prepare("UPDATE sessions SET is_active = 0, logout_time = ? WHERE id = ? AND is_active = 1")
+      .run(new Date().toISOString(), oldSessionId);
+    if (Number(revRes.changes || 0) === 0) {
+      return false;
+    }
+    db.prepare(`
+      INSERT INTO sessions (
+        id, user_id, device, browser, operating_system, ip_address, country,
+        login_time, logout_time, refresh_token_hash, is_active, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      newSession.id,
+      newSession.userId,
+      newSession.device,
+      newSession.browser,
+      newSession.operatingSystem,
+      newSession.ipAddress,
+      newSession.country,
+      newSession.loginTime,
+      newSession.logoutTime ?? null,
+      newSession.refreshTokenHash,
+      newSession.isActive ? 1 : 0,
+      newSession.expiresAt
+    );
+    return true;
+  });
+}
+
 export async function findSessionById(id: string): Promise<UserSession | null> {
   const db = getDatabase();
   const row = db.prepare("SELECT * FROM sessions WHERE id = ?").get(id);
@@ -756,6 +788,12 @@ export async function updateApplicationStatus(
     id,
     userId
   );
+  return res.changes > 0;
+}
+
+export async function deleteApplicationById(id: string, userId: string): Promise<boolean> {
+  const db = getDatabase();
+  const res = db.prepare("DELETE FROM applications WHERE id = ? AND user_id = ?").run(id, userId);
   return res.changes > 0;
 }
 
