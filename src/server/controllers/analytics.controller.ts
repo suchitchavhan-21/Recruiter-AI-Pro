@@ -112,6 +112,51 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
     }
   ];
 
+  const averageNumbersList = averageNumbers;
+  void averageNumbersList;
+
+  // Compute full-DB streak across all persisted interview timestamps
+  let currentStreak = 0;
+  try {
+    const dayTimestamps = Array.from(
+      new Set(
+        interviews
+          .map((i) => {
+            const d = new Date(i.createdAt);
+            return Number.isNaN(d.getTime())
+              ? Number.NaN
+              : new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+          })
+          .filter((ts) => Number.isFinite(ts))
+      )
+    ).sort((a, b) => b - a);
+
+    if (dayTimestamps.length > 0) {
+      const today = new Date();
+      const todayMidnight = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+      const oneDayMs = 24 * 60 * 60 * 1000;
+      if (todayMidnight - dayTimestamps[0] <= oneDayMs) {
+        currentStreak = 1;
+        for (let idx = 0; idx < dayTimestamps.length - 1; idx++) {
+          if (dayTimestamps[idx] - dayTimestamps[idx + 1] === oneDayMs) currentStreak++;
+          else if (dayTimestamps[idx] - dayTimestamps[idx + 1] > oneDayMs) break;
+        }
+      }
+    }
+  } catch {
+    currentStreak = interviews.length > 0 ? 1 : 0;
+  }
+
+  let weakArea = "Not assessed yet";
+  if (interviews.length > 0) {
+    const sortedLowest = [...interviews].sort((a, b) => (a.score || 0) - (b.score || 0));
+    const lowest = sortedLowest[0];
+    if (lowest?.persona === "architect") weakArea = "System Design";
+    else if (lowest?.persona === "mentor") weakArea = "Behavioral Pitch";
+    else if (lowest?.persona === "product_leader") weakArea = "Product Strategy";
+    else weakArea = "Technical Depth";
+  }
+
   return res.status(200).json({
     success: true,
     stats: {
@@ -119,6 +164,8 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
       avgScore,
       atsScore,
       matchScore,
+      currentStreak,
+      weakArea,
       resumeCount: resumes.length,
       latestResumeName: latestResume?.resumeName || null,
       latestResumeTargetRole: latestResume?.targetRole || null,

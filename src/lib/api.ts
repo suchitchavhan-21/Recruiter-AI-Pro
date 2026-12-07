@@ -1,26 +1,28 @@
 const CSRF_COOKIE_NAME = "csrf_token";
 let cachedCsrfToken: string | null = null;
-let inflightRefreshPromise: Promise<{ accessToken: string; refreshToken?: string; csrfToken?: string } | null> | null = null;
+let inflightRefreshPromise: Promise<{ success: boolean; csrfToken?: string } | null> | null = null;
 
-async function refreshSessionTokens(): Promise<{ accessToken: string; refreshToken?: string; csrfToken?: string } | null> {
+function clearLegacyAuthStorage(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    localStorage.removeItem("access_token");
+    localStorage.removeItem("refresh_token");
+  } catch {
+    // Ignore storage errors in sandboxed contexts
+  }
+}
+
+async function refreshSessionTokens(): Promise<{ success: boolean; csrfToken?: string } | null> {
   if (inflightRefreshPromise) {
     return inflightRefreshPromise;
   }
 
   inflightRefreshPromise = (async () => {
-    const refreshToken = localStorage.getItem("refresh_token");
-    if (!refreshToken && !readCookie(CSRF_COOKIE_NAME)) {
-      return null;
-    }
-
     try {
       const csrfToken = await resolveCsrfToken();
       const refreshHeaders: Record<string, string> = {
         "Content-Type": "application/json"
       };
-      if (refreshToken) {
-        refreshHeaders["X-Refresh-Token"] = refreshToken;
-      }
       if (csrfToken) {
         refreshHeaders["X-CSRF-Token"] = csrfToken;
       }
@@ -29,25 +31,21 @@ async function refreshSessionTokens(): Promise<{ accessToken: string; refreshTok
         method: "POST",
         credentials: "include",
         headers: refreshHeaders,
-        body: JSON.stringify(refreshToken ? { refreshToken } : {})
+        body: JSON.stringify({})
       });
 
       if (!refreshResponse.ok) {
         return null;
       }
 
-      const refreshData = await refreshResponse.json();
+      const refreshData = await refreshResponse.json().catch(() => ({}));
       if (refreshData?.csrfToken) {
         cachedCsrfToken = refreshData.csrfToken;
       }
-      if (refreshData?.accessToken) {
-        localStorage.setItem("access_token", refreshData.accessToken);
-        if (refreshData.refreshToken) {
-          localStorage.setItem("refresh_token", refreshData.refreshToken);
-        }
-        return refreshData;
-      }
-      return null;
+      return {
+        success: true,
+        csrfToken: refreshData?.csrfToken
+      };
     } catch (err) {
       console.error("Auto token refresh failed:", err);
       return null;
@@ -96,26 +94,21 @@ async function resolveCsrfToken(): Promise<string | null> {
   return null;
 }
 
-// Enterprise API Fetch Utility with HttpOnly Cookie credentials, CSRF protection, and Bearer Token redundancy
+// API Fetch utility anchored on HttpOnly cookies + double-submit CSRF header (never persists JWTs in localStorage)
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const url = typeof input === "string" ? input : (input instanceof URL ? input.toString() : input.url);
+  clearLegacyAuthStorage();
+
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
   const options: RequestInit = { ...init };
   const method = (options.method || "GET").toUpperCase();
   const isApiCall = url.startsWith("/api/") || url.includes(window.location.origin + "/api/");
 
-  // 1. Ensure credentials: 'include' for secure cookie transfer across frames
   if (!options.credentials) {
     options.credentials = "include";
   }
 
-  // 2. Inject Bearer token and CSRF token on API requests
   if (isApiCall) {
     const headers = new Headers(options.headers || {});
-    const token = localStorage.getItem("access_token");
-    if (token && !headers.has("Authorization")) {
-      headers.set("Authorization", `Bearer ${token}`);
-    }
-
     const isMutating = method === "POST" || method === "PUT" || method === "PATCH" || method === "DELETE";
     if (isMutating && !headers.has("X-CSRF-Token")) {
       const csrfToken = await resolveCsrfToken();
@@ -126,10 +119,8 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     options.headers = headers;
   }
 
-  // 3. Execute the actual fetch request
   const response = await window.fetch(input, options);
 
-  // 4. Transparent token refresh interception on 401 Unauthorized (deduplicated across parallel calls)
   let finalResponse = response;
   if (
     response.status === 401 &&
@@ -142,11 +133,10 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     !url.includes("/api/refresh-token")
   ) {
     const refreshed = await refreshSessionTokens();
-    if (refreshed?.accessToken) {
+    if (refreshed?.success) {
       const retryInit = { ...options };
       const retryHeaders = new Headers(retryInit.headers || {});
-      retryHeaders.set("Authorization", `Bearer ${refreshed.accessToken}`);
-      const updatedCsrf = readCookie(CSRF_COOKIE_NAME) || cachedCsrfToken;
+      const updatedCsrf = refreshed.csrfToken || readCookie(CSRF_COOKIE_NAME) || cachedCsrfToken;
       if (updatedCsrf) {
         retryHeaders.set("X-CSRF-Token", updatedCsrf);
       }
@@ -155,7 +145,6 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     }
   }
 
-  // 5. Post-fetch processing: capture tokens or clear on logout
   if (
     url.includes("/login") ||
     url.includes("/register") ||
@@ -166,12 +155,6 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     try {
       const clone = finalResponse.clone();
       const data = await clone.json();
-      if (data && data.accessToken) {
-        localStorage.setItem("access_token", data.accessToken);
-      }
-      if (data && data.refreshToken) {
-        localStorage.setItem("refresh_token", data.refreshToken);
-      }
       if (data && data.csrfToken) {
         cachedCsrfToken = data.csrfToken;
       }
@@ -180,19 +163,9 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     }
   }
 
-  // Handle logout
   if (url.includes("/logout")) {
-    localStorage.removeItem("access_token");
-    localStorage.removeItem("refresh_token");
+    clearLegacyAuthStorage();
     cachedCsrfToken = null;
-  }
-
-  // Clear tokens only when refresh failed or retried request still fails 401
-  if (finalResponse.status === 401 && isApiCall && !url.includes("/login")) {
-    localStorage.removeItem("access_token");
-    if (url.includes("/refresh")) {
-      localStorage.removeItem("refresh_token");
-    }
   }
 
   return finalResponse;

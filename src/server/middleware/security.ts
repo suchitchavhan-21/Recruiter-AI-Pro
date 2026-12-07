@@ -277,7 +277,9 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
   // Content Security Policy (CSP)
   const isDev = ENV.NODE_ENV !== "production";
   const scriptSrc = isDev ? "'self' 'unsafe-inline'" : "'self'";
-  const connectSrc = isDev ? "'self' ws: wss:" : "'self'";
+  const connectSrc = isDev
+    ? "'self' ws: wss: https://generativelanguage.googleapis.com"
+    : "'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com";
   const cspDirectives = [
     "default-src 'self'",
     `script-src ${scriptSrc}`,

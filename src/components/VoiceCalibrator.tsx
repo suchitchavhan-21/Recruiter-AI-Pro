@@ -196,6 +196,12 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
       activeStream.getTracks().forEach(track => track.stop());
       micStreamRef.current = null;
     }
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    analyserRef.current = null;
+    dataArrayRef.current = null;
     setMicStream(null);
     updateAudioLevel(0);
   };

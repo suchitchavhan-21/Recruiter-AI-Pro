@@ -53,8 +53,12 @@ export function RegisterForm({
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        onShowNotification("Image size must be less than 2MB.", "error");
+      if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+        onShowNotification("Only PNG, JPEG, or WEBP avatar images are accepted.", "error");
+        return;
+      }
+      if (file.size > 650 * 1024) {
+        onShowNotification("Image size must be less than 650 KB.", "error");
         return;
       }
       const reader = new FileReader();
@@ -211,7 +215,7 @@ export function RegisterForm({
                 ))}
                 <label className="w-6 h-6 rounded-full border border-dashed border-[var(--border-strong)] hover:border-[var(--accent)] flex items-center justify-center cursor-pointer transition-colors shrink-0">
                   <Upload className="h-2.5 w-2.5 text-[var(--text-secondary)]" strokeWidth={1.5} />
-                  <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+                  <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handlePhotoUpload} />
                 </label>
               </div>
             </div>

@@ -58,6 +58,7 @@ export function AuthPage({
   
   // Recovery, verification, MFA & invitation state
   const [resetToken, setResetToken] = useState(initialResetToken);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
   const [forgotSuccessNotice, setForgotSuccessNotice] = useState("");
   const [unverifiedUser, setUnverifiedUser] = useState<{ email: string; verificationLink?: string } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
@@ -240,23 +241,20 @@ export function AuthPage({
     }
   };
 
-  // 4. Handle Forgot Password
+  // 4. Handle Forgot Password (OTP dispatch)
   const handleForgotPassword = async (data: ForgotPasswordRequest) => {
     setForgotError("");
     setResetError("");
     setLoginSuccess("");
     setIsLoading(true);
     try {
-      const res = await AuthService.forgotPassword(data);
-      const issuedToken = extractResetTokenFromResponse(res);
-      if (issuedToken) {
-        setResetToken(issuedToken);
-        setForgotSuccessNotice("Development mode (no SMTP): your reset token has been generated and pre-filled below.");
-      } else {
-        setResetToken("");
-        setForgotSuccessNotice("If an account exists for that email, reset instructions were sent (check your inbox, or the server terminal in local dev).");
-      }
-      showNotification("Reset instructions generated.", "success");
+      await AuthService.forgotPassword(data);
+      setRecoveryEmail(data.email.trim().toLowerCase());
+      setResetToken("");
+      setForgotSuccessNotice(
+        "If an account exists for that email, an 8-digit verification code has been dispatched."
+      );
+      showNotification("Verification code dispatched.", "success");
       setView("reset");
     } catch (err: any) {
       setForgotError(err.message || "Failed to process password reset request.");
@@ -264,6 +262,20 @@ export function AuthPage({
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const handleVerifyResetOtp = async (email: string, otp: string): Promise<string | null> => {
+    const res = await AuthService.verifyResetOtp(email, otp);
+    if (res.resetGrant) {
+      setForgotSuccessNotice("Code verified. Enter and confirm your new password below.");
+      return res.resetGrant;
+    }
+    return null;
+  };
+
+  const handleResendOtp = async (email: string) => {
+    await AuthService.forgotPassword({ email });
+    showNotification("If the account exists, a fresh verification code has been sent.", "info");
   };
 
   // 5. Handle Reset Password
@@ -281,12 +293,11 @@ export function AuthPage({
       showNotification(successMsg, "success");
       setLoginSuccess(successMsg);
       setResetToken("");
+      setRecoveryEmail("");
       setForgotSuccessNotice("");
       if (window.location.pathname === "/reset-password") {
         window.history.replaceState({}, "", "/");
       }
-      localStorage.removeItem("access_token");
-      localStorage.removeItem("refresh_token");
       onPasswordResetSuccess?.();
       setView("login");
     } catch (err: any) {
@@ -377,17 +388,21 @@ export function AuthPage({
               />
             )}
 
-            {/* View 4: Reset Password Form */}
+            {/* View 4: Reset Password / Email OTP Verification Form */}
             {view === "reset" && (
               <ResetPasswordForm
                 initialToken={resetToken}
+                recoveryEmail={recoveryEmail}
                 successNotice={forgotSuccessNotice}
                 isLoading={isLoading}
                 errorMessage={resetError}
+                onVerifyOtp={handleVerifyResetOtp}
+                onResendOtp={handleResendOtp}
                 onSubmit={handleResetPassword}
                 onNavigateLogin={() => {
                   setResetError("");
                   setResetToken("");
+                  setRecoveryEmail("");
                   setForgotSuccessNotice("");
                   if (window.location.pathname === "/reset-password") {
                     window.history.replaceState({}, "", "/");

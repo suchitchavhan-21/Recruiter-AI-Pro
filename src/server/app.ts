@@ -6,7 +6,8 @@ import { enforceAiQuota } from "./middleware/aiQuota";
 import { centralErrorHandler } from "./middleware/errorHandler";
 import { ENV } from "./config/env";
 import { getDatabase } from "./db/sqlite";
-import { isSmtpConfigured } from "./services/email.service";
+import { getPlatformSettings } from "./db/repository";
+import { isSmtpConfigured, isEmailDeliveryConfigured, getEmailProviderStatus } from "./services/email.service";
 import { createAuthRouter } from "./routes/auth.routes";
 import { profileRouter } from "./routes/profile.routes";
 import { createInterviewRouter } from "./routes/interview.routes";
@@ -25,6 +26,7 @@ import {
   refreshTokenHandler,
   verifyEmailHandler,
   forgotPasswordHandler,
+  verifyResetOtpHandler,
   resetPasswordHandler,
   getBootstrapStatusHandler,
   bootstrapSuperAdminHandler,
@@ -36,6 +38,7 @@ import {
   bootstrapSuperAdminSchema,
   acceptInvitationSchema,
   forgotPasswordSchema,
+  verifyResetOtpSchema,
   resetPasswordSchema
 } from "./controllers/auth.controller";
 import { 
@@ -126,6 +129,40 @@ export function createExpressApp(): express.Application {
   app.use("/api", generalLimiter);
   app.use("/api", csrfProtectionMiddleware);
 
+  // Enforce platform maintenance_mode on non-admin API routes while keeping auth/health/admin active
+  app.use("/api", async (req, res, next) => {
+    const p = req.path || "";
+    if (
+      p === "/health" ||
+      p === "/csrf-token" ||
+      p.startsWith("/bootstrap") ||
+      p.startsWith("/auth") ||
+      p === "/login" ||
+      p === "/logout" ||
+      p === "/refresh-token" ||
+      p === "/profile" ||
+      p === "/me" ||
+      p.startsWith("/admin")
+    ) {
+      return next();
+    }
+    try {
+      const settings = await getPlatformSettings();
+      if (settings.maintenance_mode) {
+        return res.status(503).json({
+          success: false,
+          error: {
+            code: "MAINTENANCE_MODE",
+            message: "Recruiter AI Pro is undergoing scheduled maintenance. Please check back shortly."
+          }
+        });
+      }
+    } catch {
+      // Allow traffic cleanly if settings table is not yet initialized
+    }
+    return next();
+  });
+
   // CSRF Token Bootstrap Endpoint
   app.get("/api/csrf-token", (req, res) => {
     const csrfToken = ensureCsrfTokenCookie(req, res);
@@ -148,6 +185,8 @@ export function createExpressApp(): express.Application {
       !ENV.GEMINI_API_KEY.startsWith("mock_")
     );
     const smtpConfigured = isSmtpConfigured();
+    const emailConfigured = isEmailDeliveryConfigured();
+    const emailStatus = getEmailProviderStatus();
 
     const status = dbOk ? "ok" : "degraded";
     res.status(dbOk ? 200 : 503).json({
@@ -158,7 +197,9 @@ export function createExpressApp(): express.Application {
       checks: {
         database: dbOk ? "ok" : "error",
         geminiConfigured,
-        smtpConfigured
+        smtpConfigured,
+        emailConfigured,
+        emailProvider: emailStatus.provider
       }
     });
   });
@@ -187,9 +228,10 @@ export function createExpressApp(): express.Application {
   app.post("/api/auth/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   app.post("/api/auth/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
   app.post("/api/logout", requireAuth, logoutHandler);
-  app.post("/api/refresh-token", refreshTokenHandler);
-  app.get("/api/verify-email", verifyEmailHandler);
+  app.post("/api/refresh-token", authLimiter, refreshTokenHandler);
+  app.get("/api/verify-email", authLimiter, verifyEmailHandler);
   app.post("/api/forgot-password", authLimiter, validateBody(forgotPasswordSchema), forgotPasswordHandler);
+  app.post("/api/verify-reset-otp", authLimiter, validateBody(verifyResetOtpSchema), verifyResetOtpHandler);
   app.post("/api/reset-password", authLimiter, validateBody(resetPasswordSchema), resetPasswordHandler);
   app.get("/api/me", requireAuth, getMeHandler);
 

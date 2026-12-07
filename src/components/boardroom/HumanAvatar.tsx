@@ -14,6 +14,7 @@ interface HumanAvatarProps {
   activeSpeakerIdx?: number;
   candidateIsSpeaking?: boolean;
   interviewerCount?: number;
+  outputAudioLevel?: number;
 }
 
 export function HumanAvatar({ 
@@ -27,7 +28,8 @@ export function HumanAvatar({
   accentColor,
   activeSpeakerIdx = 0,
   candidateIsSpeaking = false,
-  interviewerCount = 1
+  interviewerCount = 1,
+  outputAudioLevel = 0
 }: HumanAvatarProps) {
   const [breath, setBreath] = useState(0);
   const [isBlinking, setIsBlinking] = useState(false);
@@ -70,8 +72,13 @@ export function HumanAvatar({
       setBreath(breathVal);
 
       if (isSpeaking) {
-        const soundPulse = Math.abs(Math.sin(time * 0.015) * 8 + Math.cos(time * 0.008) * 4);
-        setMouthMumble(soundPulse);
+        if (outputAudioLevel > 0.01) {
+          setMouthMumble(Math.min(12, Math.max(2, outputAudioLevel * 22)));
+        } else {
+          // SpeechSynthesis has no audio buffer access; keep subtle speech envelope while uttering
+          const soundPulse = Math.abs(Math.sin(time * 0.015) * 6 + Math.cos(time * 0.008) * 3);
+          setMouthMumble(soundPulse);
+        }
       } else {
         setMouthMumble(0);
       }
@@ -92,7 +99,7 @@ export function HumanAvatar({
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
     };
-  }, [isSpeaking, isActive, candidateIsSpeaking]);
+  }, [isSpeaking, isActive, candidateIsSpeaking, outputAudioLevel]);
 
   // Expression lifecycle
   useEffect(() => {

@@ -74,21 +74,23 @@ export function CandidateVideoTile({
     };
   }, [cameraOn]);
 
-  // Audio radar wave loop
+  // Real RMS audio-level derived radar rings (no fixed arbitrary animation timers)
   useEffect(() => {
-    let intervalId: number;
-    if (isListening) {
-      intervalId = window.setInterval(() => {
-        setRadialRings(prev => prev.map(r => {
-          const next = r + 3;
-          return next > 90 ? 10 : next;
-        }));
-      }, 60);
-    } else {
+    if (!isListening || !micOn) {
       setRadialRings([20, 40, 60, 80]);
+      return;
     }
-    return () => clearInterval(intervalId);
-  }, [isListening]);
+    const avg = soundBars.length > 0
+      ? soundBars.reduce((acc, v) => acc + v, 0) / soundBars.length
+      : 10;
+    const base = Math.max(12, Math.min(72, Math.round(avg)));
+    setRadialRings([
+      Math.max(12, Math.round(base * 0.45)),
+      Math.max(22, Math.round(base * 0.72)),
+      Math.max(32, Math.round(base * 0.95)),
+      Math.min(92, Math.max(42, Math.round(base * 1.18)))
+    ]);
+  }, [isListening, micOn, soundBars]);
 
   if (isMinimized) {
     return (

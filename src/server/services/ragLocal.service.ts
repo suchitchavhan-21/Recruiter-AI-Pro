@@ -66,10 +66,21 @@ function chunkMarkdownText(content: string, chunkSize = 500, overlap = 100): str
 export function getLocalRAGStats(ownerId?: string) {
   const db = getDatabase();
   const docRow = ownerId
-    ? (db.prepare("SELECT COUNT(*) AS count FROM rag_documents WHERE owner_id = ?").get(ownerId) as { count: number })
+    ? (db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM rag_documents
+           WHERE owner_id = ? OR json_extract(metadata_json, '$.scope') = 'global'`
+        )
+        .get(ownerId) as { count: number })
     : (db.prepare("SELECT COUNT(*) AS count FROM rag_documents").get() as { count: number });
   const chunkRow = ownerId
-    ? (db.prepare("SELECT COUNT(*) AS count FROM rag_chunks WHERE owner_id = ?").get(ownerId) as { count: number })
+    ? (db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM rag_chunks c
+           JOIN rag_documents d ON d.id = c.document_id
+           WHERE c.owner_id = ? OR json_extract(d.metadata_json, '$.scope') = 'global'`
+        )
+        .get(ownerId) as { count: number })
     : (db.prepare("SELECT COUNT(*) AS count FROM rag_chunks").get() as { count: number });
 
   return {
@@ -126,7 +137,9 @@ export function listLocalRAGDocuments(ownerId?: string) {
   const rows = db
     .prepare(
       `SELECT id, title, character_count, chunk_count, metadata_json, created_at
-       FROM rag_documents WHERE owner_id = ? ORDER BY created_at DESC`
+       FROM rag_documents
+       WHERE owner_id = ? OR json_extract(metadata_json, '$.scope') = 'global'
+       ORDER BY created_at DESC`
     )
     .all(ownerId) as Array<Record<string, any>>;
 
@@ -161,7 +174,7 @@ export function searchLocalRAG(query: string, topK = 4, ownerId?: string) {
       `SELECT c.id AS chunk_id, c.document_id, d.title AS document_title, c.chunk_index, c.text_content, c.metadata_json
        FROM rag_chunks c
        JOIN rag_documents d ON d.id = c.document_id
-       WHERE c.owner_id = ?`
+       WHERE c.owner_id = ? OR json_extract(d.metadata_json, '$.scope') = 'global'`
     )
     .all(ownerId) as Array<Record<string, any>>;
 
@@ -214,14 +227,14 @@ export function searchLocalRAG(query: string, topK = 4, ownerId?: string) {
 
 export function deleteLocalRAGDocument(docId: string, ownerId?: string): { status: 200 | 403 | 404; message: string } {
   const db = getDatabase();
-  const existing = db.prepare("SELECT id, owner_id FROM rag_documents WHERE id = ?").get(docId) as
-    | { id: string; owner_id: string }
-    | undefined;
+  const existing = db
+    .prepare("SELECT id, owner_id, json_extract(metadata_json, '$.scope') AS scope FROM rag_documents WHERE id = ?")
+    .get(docId) as { id: string; owner_id: string; scope?: string } | undefined;
   if (!existing) {
     return { status: 404, message: "Document not found." };
   }
-  if (!ownerId || existing.owner_id !== ownerId) {
-    return { status: 403, message: "Cannot delete another user's private document." };
+  if (existing.scope === "global" || !ownerId || existing.owner_id !== ownerId) {
+    return { status: 403, message: "Cannot delete another user's private document or global curriculum." };
   }
   db.prepare("DELETE FROM rag_documents WHERE id = ? AND owner_id = ?").run(docId, ownerId);
   return { status: 200, message: "Document removed from local SQLite knowledge store." };

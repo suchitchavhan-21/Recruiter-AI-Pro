@@ -64,7 +64,14 @@ import {
   generateTotpSecret,
   verifyTotpCode
 } from "../security/mfa";
-import { sendAdminInvitationEmail, sendPasswordResetEmail, isSmtpConfigured } from "../services/email.service";
+import {
+  sendAdminInvitationEmail,
+  sendPasswordResetEmail,
+  isSmtpConfigured,
+  isEmailDeliveryConfigured,
+  getEmailProviderStatus
+} from "../services/email.service";
+import { getDatabase } from "../db/sqlite";
 import { checkPythonServiceHealth, callPythonRAGIngest, callPythonRAGDeleteDocument } from "../services/pythonService";
 import { ingestLocalRAGDocument, deleteLocalRAGDocumentAdmin } from "../services/ragLocal.service";
 import { User } from "../db/schema";
@@ -765,6 +772,33 @@ export async function adminAssignUserRoleHandler(req: AuthenticatedRequest, res:
     });
   }
 
+  if (!canActorManageTargetRole(actor.role, targetUser.role)) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "user",
+      targetId: targetUser.id,
+      result: "DENIED",
+      reason: `Role ${actor.role} cannot reassign role of ${targetUser.role}`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked role assignment on ${targetUser.email} (${targetUser.role}) by ${actor.email}.`
+    });
+    return res.status(403).json({
+      success: false,
+      error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to modify this user's role." }
+    });
+  }
+
+  if (role === "super_admin" && actor.role !== "super_admin") {
+    return res.status(403).json({
+      success: false,
+      error: { code: "ESCALATION_BLOCKED", message: "Only an active Super Admin can assign the super_admin role." }
+    });
+  }
+
   if (targetUser.role === "super_admin" && role !== "super_admin") {
     const activeSuperAdmins = await countActiveSuperAdmins();
     if (activeSuperAdmins <= 1) {
@@ -1413,7 +1447,14 @@ export async function adminGetResumeContentHandler(req: AuthenticatedRequest, re
 export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: Response) {
   const mem = process.memoryUsage();
   let dbSizeBytes: number | null = null;
+  let databaseOk = false;
   const dbPath = process.env.DATABASE_PATH || ENV.DATABASE_PATH;
+  try {
+    const checkRow = getDatabase().prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+    databaseOk = checkRow?.ok === 1;
+  } catch {
+    databaseOk = false;
+  }
   if (dbPath !== ":memory:" && fs.existsSync(dbPath)) {
     try {
       dbSizeBytes = fs.statSync(dbPath).size;
@@ -1423,6 +1464,7 @@ export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: 
   }
 
   const pythonHealth = await checkPythonServiceHealth();
+  const emailStatus = getEmailProviderStatus();
   return res.status(200).json({
     success: true,
     health: {
@@ -1431,9 +1473,13 @@ export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: 
       uptimeSeconds: Math.round(process.uptime()),
       memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
+      databaseOk,
       databasePathMode: dbPath === ":memory:" ? "in-memory" : "file",
       databaseSizeBytes: dbSizeBytes,
       smtpConfigured: isSmtpConfigured(),
+      emailConfigured: isEmailDeliveryConfigured(),
+      emailProvider: emailStatus.provider,
+      emailMode: emailStatus.mode,
       geminiConfigured: Boolean(
         ENV.GEMINI_API_KEY && ENV.GEMINI_API_KEY.trim().length > 10 && !ENV.GEMINI_API_KEY.startsWith("mock_")
       ),

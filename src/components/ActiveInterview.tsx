@@ -144,7 +144,11 @@ export default function ActiveInterview({
   const [liveVoiceStatus, setLiveVoiceStatus] = useState<"idle" | "connecting" | "live" | "disconnected">("idle");
   const liveVoiceRef = useRef<GeminiLiveVoiceController | null>(null);
   const [recognition, setRecognition] = useState<any>(null);
-  const [soundBars, setSoundBars] = useState<number[]>([15, 25, 45, 30, 15, 35, 55, 40, 65, 50, 30, 40, 45, 30, 15]);
+  const recognitionRef = useRef<any>(null);
+  const micOnRef = useRef(true);
+  const isPausedRef = useRef(false);
+  const [soundBars, setSoundBars] = useState<number[]>(Array(15).fill(8));
+  const [outputAudioLevel, setOutputAudioLevel] = useState(0);
 
   // Voice synthesis options
   const [voiceEnabled, setVoiceEnabled] = useState(true);
@@ -173,20 +177,85 @@ export default function ActiveInterview({
     return () => clearInterval(timer);
   }, [isPaused]);
 
-  // Audio equalizer bars
+  // Keep mic/pause refs synced and drive live voice mute/pause state without resetting sessions
   useEffect(() => {
-    let animId: number;
-    if (isListening) {
-      const update = () => {
-        setSoundBars(prev => prev.map(() => Math.floor(Math.random() * 60) + 15));
-        animId = requestAnimationFrame(update);
-      };
-      update();
-    } else {
-      setSoundBars([15, 25, 45, 30, 15, 35, 55, 40, 65, 50, 30, 40, 45, 30, 15]);
+    micOnRef.current = micOn;
+    liveVoiceRef.current?.setMuted(!micOn);
+    if (!micOn && isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      setIsListening(false);
     }
-    return () => cancelAnimationFrame(animId);
-  }, [isListening]);
+  }, [micOn, isListening]);
+
+  useEffect(() => {
+    isPausedRef.current = isPaused;
+    liveVoiceRef.current?.setPaused(isPaused);
+    if (isPaused && typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+      setIsSpeaking(false);
+    }
+  }, [isPaused]);
+
+  // Real Web Audio AnalyserNode metering for Web Speech dictation (zero fake Math.random bars)
+  useEffect(() => {
+    if (liveVoiceStatus === "live") return;
+    if (!isListening || !micOn || isPaused) {
+      setSoundBars(Array(15).fill(8));
+      return;
+    }
+
+    let cancelled = false;
+    let rafId = 0;
+    let localStream: MediaStream | null = null;
+    let localCtx: AudioContext | null = null;
+
+    const startMicMeter = async () => {
+      try {
+        const AudioCtx = (window as any).AudioContext || (window as any).webkitAudioContext;
+        if (!AudioCtx || !navigator.mediaDevices?.getUserMedia) return;
+        localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        if (cancelled) {
+          localStream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        const createdCtx: AudioContext = new AudioCtx();
+        localCtx = createdCtx;
+        if (createdCtx.state === "suspended") {
+          await createdCtx.resume().catch(() => {});
+        }
+        const source = createdCtx.createMediaStreamSource(localStream);
+        const analyser = createdCtx.createAnalyser();
+        analyser.fftSize = 64;
+        source.connect(analyser);
+        const bins = new Uint8Array(analyser.frequencyBinCount);
+
+        const tick = () => {
+          if (cancelled) return;
+          analyser.getByteFrequencyData(bins);
+          const nextBars: number[] = [];
+          for (let i = 0; i < 15; i++) {
+            const idx = Math.min(bins.length - 1, Math.floor((i / 15) * bins.length));
+            nextBars.push(Math.max(8, Math.min(92, Math.round((bins[idx] / 255) * 84) + 8)));
+          }
+          setSoundBars(nextBars);
+          rafId = requestAnimationFrame(tick);
+        };
+        rafId = requestAnimationFrame(tick);
+      } catch {
+        setSoundBars(Array(15).fill(8));
+      }
+    };
+
+    void startMicMeter();
+    return () => {
+      cancelled = true;
+      if (rafId) cancelAnimationFrame(rafId);
+      if (localStream) localStream.getTracks().forEach((t) => t.stop());
+      if (localCtx) localCtx.close().catch(() => {});
+    };
+  }, [isListening, micOn, isPaused, liveVoiceStatus]);
 
   // Speech synthesis voice loader
   useEffect(() => {
@@ -201,7 +270,7 @@ export default function ActiveInterview({
     }
   }, []);
 
-  // Web Speech recognition
+  // Web Speech recognition (mounted once; reads micOnRef & isPausedRef cleanly)
   useEffect(() => {
     if (typeof window !== "undefined") {
       const SpeechClass = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -212,7 +281,7 @@ export default function ActiveInterview({
         rec.lang = "en-US";
 
         rec.onresult = (event: any) => {
-          if (!micOn) return;
+          if (!micOnRef.current || isPausedRef.current) return;
           let final = "";
           for (let i = event.resultIndex; i < event.results.length; ++i) {
             if (event.results[i].isFinal) {
@@ -232,10 +301,11 @@ export default function ActiveInterview({
           setIsListening(false);
         };
 
+        recognitionRef.current = rec;
         setRecognition(rec);
       }
     }
-  }, [micOn]);
+  }, []);
 
   // Panel configuration
   const panelists: Panelist[] = [
@@ -303,11 +373,21 @@ export default function ActiveInterview({
   const activeSpeakerIdx = currentSpeakerMeta.id;
   const activeSpeaker = panelists.find(p => p.id === activeSpeakerIdx) || panelists[0];
 
-  // Trigger speech and clear prior follow-up probes on question change
+  // Sync prompt transitions into active Gemini Live session & speak fallback TTS when enabled
   useEffect(() => {
     setFollowUpProbe(null);
     setDraftError(null);
-    if (currentQuestion && voiceEnabled) {
+    if (currentQuestion && liveVoiceRef.current && liveVoiceStatus === "live") {
+      liveVoiceRef.current.updateQuestionContext({
+        questionText: currentQuestion.text,
+        speakerName: currentSpeakerMeta.name,
+        speakerRole: currentSpeakerMeta.role,
+        expectedFocus: currentQuestion.expectedFocus
+      });
+      simulateSubtitles(currentQuestion.text);
+      return;
+    }
+    if (currentQuestion && voiceEnabled && !isPaused) {
       speakQuestion(currentQuestion.text, activeSpeakerIdx);
     } else if (currentQuestion) {
       simulateSubtitles(currentQuestion.text);
@@ -418,22 +498,22 @@ export default function ActiveInterview({
     }
   };
 
-  // Cleanup on unmount
+  // Cleanup audio streams & synthesis on unmount only
   useEffect(() => {
     return () => {
       clearSpeechTimers();
       if (typeof window !== "undefined" && window.speechSynthesis) {
         window.speechSynthesis.cancel();
       }
-      if (recognition) {
-        try { recognition.stop(); } catch (e) {}
+      if (recognitionRef.current) {
+        try { recognitionRef.current.stop(); } catch (e) {}
       }
       if (liveVoiceRef.current) {
         liveVoiceRef.current.stop();
         liveVoiceRef.current = null;
       }
     };
-  }, [recognition]);
+  }, []);
 
   const handleToggleLiveVoice = async () => {
     if (liveVoiceStatus === "live" || liveVoiceStatus === "connecting") {
@@ -463,11 +543,18 @@ export default function ActiveInterview({
           companyName,
           questionText: currentQuestion.text,
           expectedFocus: currentQuestion.expectedFocus,
-          persona
+          persona,
+          interviewerCount,
+          speakerName: currentSpeakerMeta.name,
+          speakerRole: currentSpeakerMeta.role,
+          speakerFocus: currentSpeakerMeta.focus,
+          voiceName: currentSpeakerMeta.liveVoiceName
         },
         {
           onStatusChange: (status) => setLiveVoiceStatus(status),
           onSpeakingChange: (speaking) => setIsSpeaking(speaking),
+          onInputLevel: (_rms, bars) => setSoundBars(bars),
+          onOutputLevel: (rms) => setOutputAudioLevel(rms),
           onInputTranscript: (chunk) => {
             const clean = chunk.trim();
             if (!clean) return;
@@ -481,6 +568,7 @@ export default function ActiveInterview({
           onError: (message) => {
             setDraftError(message);
             setLiveVoiceStatus("disconnected");
+            setOutputAudioLevel(0);
           }
         }
       );
@@ -489,6 +577,7 @@ export default function ActiveInterview({
       controller.stop();
       liveVoiceRef.current = null;
       setLiveVoiceStatus("disconnected");
+      setOutputAudioLevel(0);
     }
   };
 
@@ -653,7 +742,7 @@ export default function ActiveInterview({
     setDraftError(null);
     setFollowUpProbe(null);
 
-    const submission = answerText.trim() || (forceSkip ? "[Candidate skipped question response]" : "[Answered verbally during simulation]");
+    const submission = answerText.trim() || "[Candidate gave no recorded response]";
     if (!isLastQuestion) {
       setAnswerText("");
     }
@@ -702,6 +791,21 @@ export default function ActiveInterview({
   const checkAction = /designed|implemented|sharded|cached|refactored|built|debugged|engineered|profiled|optimized/i.test(answerText);
   const checkResult = /reduced|improved|increased|%|percent|ms|latency|saved|throughput|down|up|speedup/i.test(answerText);
 
+  const handleToggleVoiceEnabled = () => {
+    setVoiceEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        clearSpeechTimers();
+        if (typeof window !== "undefined" && window.speechSynthesis) {
+          window.speechSynthesis.cancel();
+        }
+        setIsSpeaking(false);
+        setOutputAudioLevel(0);
+      }
+      return next;
+    });
+  };
+
   return (
     <div 
       id="active-interview-boardroom"
@@ -718,7 +822,7 @@ export default function ActiveInterview({
         onTogglePause={() => setIsPaused(!isPaused)}
         onOpenAudioSettings={() => setShowAudioSettings(true)}
         voiceEnabled={voiceEnabled}
-        onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
+        onToggleVoice={handleToggleVoiceEnabled}
         onOpenExitModal={() => setShowExitModal(true)}
         formatTime={formatTime}
       />
@@ -768,8 +872,9 @@ export default function ActiveInterview({
                     isThinking={activeSpeakerIdx === panelist.id && isThinking}
                     accentColor={panelist.accentColor}
                     activeSpeakerIdx={activeSpeakerIdx}
-                    candidateIsSpeaking={isListening}
+                    candidateIsSpeaking={isListening || (liveVoiceStatus === "live" && micOn)}
                     interviewerCount={currentPanel.length}
+                    outputAudioLevel={activeSpeakerIdx === panelist.id ? outputAudioLevel : 0}
                   />
                 </div>
               ))}
@@ -813,7 +918,7 @@ export default function ActiveInterview({
                   onToggleCamera={() => setCameraOn(!cameraOn)}
                   micOn={micOn}
                   onToggleMic={() => setMicOn(!micOn)}
-                  isListening={isListening}
+                  isListening={isListening || (liveVoiceStatus === "live" && micOn)}
                   soundBars={soundBars}
                   candidateName={currentUser?.name ? `${currentUser.name} (You)` : "You (Candidate)"}
                 />
@@ -899,6 +1004,7 @@ export default function ActiveInterview({
               formatTime={formatTime}
               onSubmitAnswer={handleSubmitAnswer}
               isLastQuestion={isLastQuestion}
+              liveVoiceStatus={liveVoiceStatus}
             />
           </div>
         )}
@@ -937,7 +1043,7 @@ export default function ActiveInterview({
             onToggleHandRaised={() => setIsHandRaised(!isHandRaised)}
             onOpenPresentation={() => setShowPresentation(true)}
             voiceEnabled={voiceEnabled}
-            onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
+            onToggleVoice={handleToggleVoiceEnabled}
             onOpenAudioSettings={() => setShowAudioSettings(true)}
             activeSidebar={sidebarType}
             onSelectSidebar={setSidebarType}
@@ -990,7 +1096,7 @@ export default function ActiveInterview({
         voiceVolume={voiceVolume}
         onVoiceVolumeChange={setVoiceVolume}
         voiceEnabled={voiceEnabled}
-        onToggleVoice={() => setVoiceEnabled(!voiceEnabled)}
+        onToggleVoice={handleToggleVoiceEnabled}
         onTestVoice={() =>
           speakQuestion(
             `Hello, this is ${activeSpeaker.name}. Voice calibration profile verified.`,

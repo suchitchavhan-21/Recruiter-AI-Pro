@@ -31,7 +31,7 @@ export function ForgotPasswordForm({
           Reset password
         </h2>
         <p className="text-[14px] text-[var(--text-secondary)]">
-          Enter your email address and we'll send you instructions to reset your password.
+          Enter your email address to receive an 8-digit verification code.
         </p>
       </div>
 
@@ -63,10 +63,10 @@ export function ForgotPasswordForm({
           {isLoading ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
-              <span>Sending instructions...</span>
+              <span>Sending code...</span>
             </>
           ) : (
-            <span>Send reset token</span>
+            <span>Send verification code</span>
           )}
         </button>
       </form>

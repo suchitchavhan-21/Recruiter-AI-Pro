@@ -31,9 +31,13 @@ export interface SystemHealthUI {
   uptimeSeconds: number;
   memoryRssMb: number;
   heapUsedMb: number;
+  databaseOk?: boolean;
   databasePathMode: string;
   databaseSizeBytes: number | null;
   smtpConfigured: boolean;
+  emailConfigured?: boolean;
+  emailProvider?: string;
+  emailMode?: string;
   geminiConfigured: boolean;
   pythonRagReady: boolean;
 }
@@ -330,19 +334,19 @@ export function AdminSystemMonitoringSection({ health }: { health: SystemHealthU
         />
         <NeuralStatCard
           label="SQLite Storage"
-          value={health.databasePathMode}
+          value={health.databaseOk === false ? "Degraded" : health.databasePathMode}
           sub={
             health.databaseSizeBytes != null
               ? `${Math.round(health.databaseSizeBytes / 1024)} KB on disk`
               : "In-memory engine"
           }
           icon={HardDrive}
-          tone="gold"
+          tone={health.databaseOk === false ? "rose" : "gold"}
         />
         <NeuralStatCard
           label="Service Links"
           value={health.pythonRagReady ? "All Connected" : "Node Fallback"}
-          sub={`Gemini: ${health.geminiConfigured ? "Yes" : "No"} · SMTP: ${health.smtpConfigured ? "Yes" : "No"}`}
+          sub={`Gemini: ${health.geminiConfigured ? "Ready" : "Missing"} · Email (${health.emailProvider || "smtp"}): ${(health.emailConfigured ?? health.smtpConfigured) ? "Ready" : "Dev"}`}
           icon={Server}
           tone={health.pythonRagReady ? "emerald" : "gold"}
         />

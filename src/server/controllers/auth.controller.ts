@@ -29,7 +29,12 @@ import {
   countActiveSuperAdmins,
   findValidInvitationByTokenHash,
   markInvitationAccepted,
-  assignUserRole
+  assignUserRole,
+  isPasswordResetOtpInCooldown,
+  issuePasswordResetOtp,
+  invalidatePasswordResetOtp,
+  verifyAndConsumeResetOtp,
+  consumePasswordResetGrant
 } from "../db/repository";
 import { User, UserSession } from "../db/schema";
 import {
@@ -43,7 +48,13 @@ import {
   verifyBootstrapTokenSafe,
   AuthenticatedRequest
 } from "../middleware/auth";
-import { sendVerificationEmail, sendPasswordResetEmail, isSmtpConfigured } from "../services/email.service";
+import {
+  sendVerificationEmail,
+  sendPasswordOtpEmail,
+  sendPasswordChangedNotificationEmail,
+  isSmtpConfigured,
+  isEmailDeliveryConfigured
+} from "../services/email.service";
 import { ensureCsrfTokenCookie, resolveClientIp } from "../middleware/security";
 import { safeProfilePhotoSchema, strongPasswordSchema } from "../middleware/validate";
 import { ENV } from "../config/env";
@@ -65,7 +76,8 @@ export const loginSchema = z.object({
   email: z.string().email("Please provide a valid email address."),
   password: z.string().min(1, "Password is required."),
   mfaCode: z.string().optional(),
-  recoveryCode: z.string().optional()
+  recoveryCode: z.string().optional(),
+  rememberMe: z.boolean().optional()
 });
 
 export const mfaVerifyLoginSchema = z.object({
@@ -95,15 +107,24 @@ export const forgotPasswordSchema = z.object({
   email: z.string().email("Please provide a valid email address.")
 });
 
-export const resetPasswordSchema = z.object({
-  token: z.string().min(1, "Reset token is required."),
-  password: strongPasswordSchema,
-  confirmPassword: z.string().min(8, "Confirm password is required.")
+export const verifyResetOtpSchema = z.object({
+  email: z.string().email("Please provide a valid email address."),
+  otp: z.string().trim().regex(/^\d{8}$/, "Please enter the 8-digit numeric verification code.")
 });
 
+export const resetPasswordSchema = z
+  .object({
+    grantToken: z.string().min(16).optional(),
+    token: z.string().min(1).optional(),
+    password: strongPasswordSchema,
+    confirmPassword: z.string().min(8, "Confirm password is required.")
+  })
+  .refine((data) => Boolean((data.grantToken && data.grantToken.trim()) || (data.token && data.token.trim())), {
+    message: "Password reset authorization token is required."
+  });
+
 function shouldEchoDevLinks(): boolean {
-  const smtpConfigured = Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
-  return !smtpConfigured && ENV.NODE_ENV !== "production";
+  return !isSmtpConfigured() && !isEmailDeliveryConfigured() && ENV.NODE_ENV !== "production";
 }
 
 function resolveSafeAppUrl(req: Request): string {
@@ -209,11 +230,46 @@ async function verifyUserMfaChallenge(
   return { verified: false, reason: "Multi-factor verification code required." };
 }
 
+async function recordFailedAuthAttempt(
+  user: User,
+  action: "LOGIN_FAILED" | "ADMIN_LOGIN_FAILED" | "MFA_FAILED",
+  reasonPrefix: string,
+  req: Request
+): Promise<boolean> {
+  const settings = await getPlatformSettings();
+  const nextFailures = (user.failedLoginAttempts || 0) + 1;
+  const maxAttempts = Math.max(3, Number(settings.max_failed_logins || 5));
+  const lockoutMinutes = Math.max(1, Number(settings.lockout_minutes || 15));
+  const shouldLock = nextFailures >= maxAttempts;
+
+  await updateUserById(user.id, {
+    failedLoginAttempts: shouldLock ? 0 : nextFailures,
+    lockedUntil: shouldLock ? new Date(Date.now() + lockoutMinutes * 60 * 1000).toISOString() : undefined
+  });
+
+  await insertAuditLog({
+    actorId: user.id,
+    actorEmail: user.email,
+    actorRole: user.role,
+    action,
+    targetType: "user",
+    targetId: user.id,
+    result: "FAILURE",
+    reason: shouldLock ? `Locked for ${lockoutMinutes}m after ${maxAttempts} bad attempts` : reasonPrefix,
+    requestId: getRequestId(req),
+    ipAddress: resolveClientIp(req),
+    details: `${reasonPrefix} for ${user.email} (${user.role}).`
+  });
+
+  return shouldLock;
+}
+
 async function issueAuthenticatedSessionResponse(
   req: Request,
   res: Response,
   user: User,
-  mfaVerified: boolean
+  mfaVerified: boolean,
+  rememberMe = true
 ) {
   const sessionId = generateUUID();
   const authTime = Math.floor(Date.now() / 1000);
@@ -230,6 +286,7 @@ async function issueAuthenticatedSessionResponse(
   const refreshToken = signRefreshToken({ userId: user.id });
   const refreshTokenHash = hashToken(refreshToken);
   const clientInfo = parseClientAgent(req);
+  const sessionLifetimeMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
 
   const newSession: UserSession = {
     id: sessionId,
@@ -241,8 +298,10 @@ async function issueAuthenticatedSessionResponse(
     country: "US",
     loginTime: new Date().toISOString(),
     refreshTokenHash,
+    mfaVerified,
+    authTime,
     isActive: true,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    expiresAt: new Date(Date.now() + sessionLifetimeMs).toISOString()
   };
 
   await insertSession(newSession);
@@ -252,7 +311,7 @@ async function issueAuthenticatedSessionResponse(
     lockedUntil: undefined
   });
 
-  setAuthCookies(res, accessToken, refreshToken, req);
+  setAuthCookies(res, accessToken, refreshToken, req, rememberMe);
   const csrfToken = ensureCsrfTokenCookie(req, res);
 
   await insertActivity({
@@ -385,7 +444,8 @@ export async function registerHandler(req: Request, res: Response) {
 
 // 2. LOGIN (With lockout, failed-attempt auditing, forced reset gate, and TOTP MFA challenge)
 export async function loginHandler(req: Request, res: Response) {
-  const { email, password, mfaCode, recoveryCode } = req.body;
+  const { email, password, mfaCode, recoveryCode, rememberMe } = req.body;
+  const keepPersistentSession = rememberMe !== false;
   const ipAddress = parseClientAgent(req).ipAddress;
   const requestId = getRequestId(req);
 
@@ -426,32 +486,14 @@ export async function loginHandler(req: Request, res: Response) {
     });
   }
 
-  const settings = await getPlatformSettings();
   const passwordValid = await bcrypt.compare(password, user.passwordHash);
   if (!passwordValid) {
-    const nextFailures = (user.failedLoginAttempts || 0) + 1;
-    const maxAttempts = Math.max(3, Number(settings.max_failed_logins || 5));
-    const lockoutMinutes = Math.max(1, Number(settings.lockout_minutes || 15));
-    const shouldLock = nextFailures >= maxAttempts;
-
-    await updateUserById(user.id, {
-      failedLoginAttempts: shouldLock ? 0 : nextFailures,
-      lockedUntil: shouldLock ? new Date(Date.now() + lockoutMinutes * 60 * 1000).toISOString() : undefined
-    });
-
-    await insertAuditLog({
-      actorId: user.id,
-      actorEmail: user.email,
-      actorRole: user.role,
-      action: isAdminRole(user.role) ? "ADMIN_LOGIN_FAILED" : "LOGIN_FAILED",
-      targetType: "user",
-      targetId: user.id,
-      result: "FAILURE",
-      reason: shouldLock ? `Locked for ${lockoutMinutes}m after ${maxAttempts} bad attempts` : "Invalid password",
-      requestId,
-      ipAddress,
-      details: `Failed password verification for ${user.email} (${user.role}).`
-    });
+    await recordFailedAuthAttempt(
+      user,
+      isAdminRole(user.role) ? "ADMIN_LOGIN_FAILED" : "LOGIN_FAILED",
+      "Invalid password",
+      req
+    );
 
     return res.status(401).json({
       success: false,
@@ -466,6 +508,11 @@ export async function loginHandler(req: Request, res: Response) {
       verificationToken: hashToken(rawVerificationToken),
       verificationTokenExpires: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
     });
+    try {
+      await sendVerificationEmail(user.email, rawVerificationToken, appUrl);
+    } catch (err) {
+      console.warn("[MAIL WARNING] Failed re-sending verification email:", err);
+    }
     return res.status(403).json({
       success: false,
       error: { code: "EMAIL_NOT_VERIFIED", message: "Please verify your email address before logging in." },
@@ -507,28 +554,16 @@ export async function loginHandler(req: Request, res: Response) {
 
     const mfaResult = await verifyUserMfaChallenge(user.id, mfaCode, recoveryCode);
     if (!mfaResult.verified) {
-      await insertAuditLog({
-        actorId: user.id,
-        actorEmail: user.email,
-        actorRole: user.role,
-        action: "MFA_FAILED",
-        targetType: "user",
-        targetId: user.id,
-        result: "FAILURE",
-        reason: mfaResult.reason || "Invalid MFA code",
-        requestId,
-        ipAddress,
-        details: `MFA challenge failed for ${user.email}.`
-      });
+      await recordFailedAuthAttempt(user, "MFA_FAILED", mfaResult.reason || "Invalid MFA code", req);
       return res.status(401).json({
         success: false,
         error: { code: "INVALID_MFA_CODE", message: mfaResult.reason || "Invalid MFA code." }
       });
     }
-    return issueAuthenticatedSessionResponse(req, res, user, true);
+    return issueAuthenticatedSessionResponse(req, res, user, true, keepPersistentSession);
   }
 
-  return issueAuthenticatedSessionResponse(req, res, user, false);
+  return issueAuthenticatedSessionResponse(req, res, user, false, keepPersistentSession);
 }
 
 // 2b. VERIFY MFA LOGIN CHALLENGE
@@ -550,21 +585,19 @@ export async function verifyMfaLoginHandler(req: Request, res: Response) {
     });
   }
 
+  if (user.lockedUntil && user.lockedUntil > new Date().toISOString()) {
+    return res.status(423).json({
+      success: false,
+      error: {
+        code: "TEMPORARILY_LOCKED",
+        message: "Account temporarily locked due to repeated failed verification attempts."
+      }
+    });
+  }
+
   const check = await verifyUserMfaChallenge(user.id, code, recoveryCode);
   if (!check.verified) {
-    await insertAuditLog({
-      actorId: user.id,
-      actorEmail: user.email,
-      actorRole: user.role,
-      action: "MFA_FAILED",
-      targetType: "user",
-      targetId: user.id,
-      result: "FAILURE",
-      reason: check.reason || "Invalid MFA code",
-      requestId: getRequestId(req),
-      ipAddress: resolveClientIp(req),
-      details: `Second-step MFA challenge failed for ${user.email}.`
-    });
+    await recordFailedAuthAttempt(user, "MFA_FAILED", check.reason || "Invalid MFA code", req);
     return res.status(401).json({
       success: false,
       error: { code: "INVALID_MFA_CODE", message: check.reason || "Invalid verification code." }
@@ -688,14 +721,20 @@ export async function refreshTokenHandler(req: Request, res: Response) {
   }
 
   const rotatedSessionId = generateUUID();
+  const preservedAuthTime =
+    typeof session.authTime === "number" && session.authTime > 0
+      ? session.authTime
+      : Math.floor(new Date(session.loginTime).getTime() / 1000) || Math.floor(Date.now() / 1000);
+  const preservedMfaVerified = Boolean(session.mfaVerified);
+
   const newAccessToken = signAccessToken({
     userId: user.id,
     email: user.email,
     role: user.role,
     sid: rotatedSessionId,
     tokenVersion: user.tokenVersion ?? 0,
-    mfaVerified: Boolean(user.mfaEnabled),
-    authTime: Math.floor(Date.now() / 1000)
+    mfaVerified: preservedMfaVerified,
+    authTime: preservedAuthTime
   });
   const newRefreshToken = signRefreshToken({ userId: user.id });
 
@@ -711,8 +750,10 @@ export async function refreshTokenHandler(req: Request, res: Response) {
     loginTime: new Date().toISOString(),
     refreshTokenHash: hashToken(newRefreshToken),
     rotatedFromSessionId: session.id,
+    mfaVerified: preservedMfaVerified,
+    authTime: preservedAuthTime,
     isActive: true,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    expiresAt: session.expiresAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
   };
 
   const rotated = await rotateUserSession(session.id, rotatedSession);
@@ -768,14 +809,14 @@ export async function verifyEmailHandler(req: Request, res: Response) {
   return res.redirect(redirectUrl);
 }
 
-// 6. FORGOT PASSWORD (Stores SHA-256 hash only)
+// 6. FORGOT PASSWORD (8-digit CSPRNG OTP with keyed HMAC, 60s cooldown, fail-safe email handling)
 export async function forgotPasswordHandler(req: Request, res: Response) {
-  if (ENV.NODE_ENV === "production" && !isSmtpConfigured()) {
+  if (ENV.NODE_ENV === "production" && !isEmailDeliveryConfigured()) {
     return res.status(503).json({
       success: false,
       error: {
-        code: "SMTP_NOT_CONFIGURED",
-        message: "Password reset email delivery is unavailable because SMTP is not configured on this server."
+        code: "EMAIL_PROVIDER_NOT_CONFIGURED",
+        message: "Password recovery email delivery is unavailable because no email provider is configured on this server."
       }
     });
   }
@@ -783,43 +824,80 @@ export async function forgotPasswordHandler(req: Request, res: Response) {
   const { email } = req.body;
   const user = await findUserByEmail(email);
 
+  const neutralResponse = {
+    success: true,
+    message: "If an account exists with this email address, an 8-digit verification code has been sent."
+  };
+
   if (!user) {
-    return res.status(200).json({
-      success: true,
-      message: "If an account exists with this email address, password reset instructions have been sent."
-    });
+    return res.status(200).json(neutralResponse);
   }
 
-  const rawResetToken = crypto.randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + 60 * 60 * 1000).toISOString(); // 1 hour
+  // Enforce 60-second cooldown silently without leaking account existence
+  const inCooldown = await isPasswordResetOtpInCooldown(user.id, 60);
+  if (inCooldown) {
+    return res.status(200).json(neutralResponse);
+  }
 
-  await updateUserById(user.id, {
-    resetPasswordToken: hashToken(rawResetToken),
-    resetPasswordExpires: expiresAt
+  const otp = String(crypto.randomInt(10_000_000, 100_000_000));
+  const { otpId } = await issuePasswordResetOtp({
+    userId: user.id,
+    email: user.email,
+    otp,
+    ttlMinutes: 8,
+    requestIp: resolveClientIp(req),
+    userAgent: String(req.headers["user-agent"] || "")
   });
 
   const appUrl = resolveSafeAppUrl(req);
   try {
-    await sendPasswordResetEmail(user.email, rawResetToken, appUrl);
+    await sendPasswordOtpEmail(user.email, otp, appUrl);
   } catch (err) {
-    console.warn("[MAIL WARNING] Failed to deliver password reset email:", err);
+    // Never leave an undisclosed usable OTP in DB when email delivery fails
+    await invalidatePasswordResetOtp(otpId);
+    console.warn("[MAIL WARNING] Failed delivering password reset OTP email; OTP invalidated safely.", (err as Error)?.message || err);
+    await insertActivity({
+      userId: user.id,
+      activityType: "PASSWORD_OTP_DELIVERY_FAILED",
+      activityName: "Password OTP Delivery Failed",
+      description: "Email provider failed while dispatching recovery OTP; code invalidated."
+    });
+    return res.status(200).json(neutralResponse);
+  }
+
+  return res.status(200).json(neutralResponse);
+}
+
+// 6b. VERIFY PASSWORD RESET OTP (Issues short-lived, single-use reset grant token)
+export async function verifyResetOtpHandler(req: Request, res: Response) {
+  const { email, otp } = req.body;
+  const result = await verifyAndConsumeResetOtp({
+    email,
+    otp,
+    requestIp: resolveClientIp(req)
+  });
+
+  if (!result.ok) {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "INVALID_OR_EXPIRED_OTP",
+        message: "Verification code is invalid, expired, or has exceeded maximum attempts."
+      }
+    });
   }
 
   return res.status(200).json({
     success: true,
-    message: "If an account exists with this email address, password reset instructions have been sent.",
-    ...(shouldEchoDevLinks()
-      ? {
-          resetToken: rawResetToken,
-          resetLink: `${appUrl}/reset-password?token=${rawResetToken}`
-        }
-      : {})
+    resetGrant: result.grantToken,
+    expiresInSeconds: 600,
+    message: "Verification code confirmed. Enter your new password within 10 minutes."
   });
 }
 
-// 7. RESET PASSWORD (Single-use hashed token + clears passwordResetRequired + revokes all sessions)
+// 7. RESET PASSWORD (Single-use reset grant or admin recovery token + revokes all sessions + notification email)
 export async function resetPasswordHandler(req: Request, res: Response) {
-  const { token, password, confirmPassword } = req.body;
+  const { grantToken, token, password, confirmPassword } = req.body;
 
   if (password !== confirmPassword) {
     return res.status(400).json({
@@ -828,11 +906,21 @@ export async function resetPasswordHandler(req: Request, res: Response) {
     });
   }
 
-  const user = await findUserByResetToken(hashToken(token));
+  const candidateToken = (grantToken || token || "").trim();
+  let user: User | null = null;
+
+  const grantResult = await consumePasswordResetGrant(candidateToken);
+  if (grantResult) {
+    user = await findUserById(grantResult.userId);
+  } else {
+    // Admin-triggered recovery link token fallback (SHA-256 single-use token on user record)
+    user = await findUserByResetToken(hashToken(candidateToken));
+  }
+
   if (!user) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_RESET_TOKEN", message: "Reset token is invalid or has expired." }
+      error: { code: "INVALID_RESET_TOKEN", message: "Password reset authorization is invalid or has expired." }
     });
   }
 
@@ -871,6 +959,12 @@ export async function resetPasswordHandler(req: Request, res: Response) {
       ipAddress: resolveClientIp(req),
       details: `Administrator ${user.email} completed password reset and rotated sessions.`
     });
+  }
+
+  try {
+    await sendPasswordChangedNotificationEmail(user.email, resolveSafeAppUrl(req));
+  } catch (err) {
+    console.warn("[MAIL WARNING] Failed sending password changed confirmation email:", err);
   }
 
   return res.status(200).json({

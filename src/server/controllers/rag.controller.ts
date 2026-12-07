@@ -10,7 +10,7 @@ import {
   callPythonRAGStats,
   PythonServiceHttpError
 } from "../services/pythonService";
-import { extractDocumentText } from "../services/fileParser.service";
+import { extractDocumentText, sanitizeUploadFilename } from "../services/fileParser.service";
 import {
   getLocalRAGStats,
   ingestLocalRAGDocument,
@@ -48,9 +48,34 @@ function sendRagProxyError(res: Response, error: unknown, fallbackMessage: strin
   });
 }
 
+const ALLOWED_RAG_MIMES = new Set([
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "text/plain",
+  "text/markdown"
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 15 * 1024 * 1024 }
+  limits: { fileSize: 15 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const lower = (file.originalname || "").toLowerCase();
+    const mime = (file.mimetype || "").toLowerCase();
+    const hasExt = /\.(pdf|docx|doc|txt|md)$/i.test(lower);
+    const hasMime = ALLOWED_RAG_MIMES.has(mime);
+    if (hasExt && (!mime || mime === "application/octet-stream" || hasMime)) {
+      cb(null, true);
+    } else {
+      const err = new Error("Unsupported RAG document type. Upload PDF, DOCX, DOC, TXT, or MD files.") as Error & {
+        statusCode?: number;
+        code?: string;
+      };
+      err.statusCode = 400;
+      err.code = "INVALID_FILE_FORMAT";
+      cb(err);
+    }
+  }
 });
 
 export const ragUploadMiddleware = upload.single("file");
@@ -143,9 +168,10 @@ export async function uploadRAGFileHandler(req: AuthenticatedRequest, res: Respo
       return res.status(400).json({ error: "No file uploaded." });
     }
 
+    const safeFileName = sanitizeUploadFilename(req.file.originalname, "uploaded-doc.txt");
     const formData = new FormData();
     const blob = new Blob([req.file.buffer], { type: req.file.mimetype || "application/octet-stream" });
-    formData.append("file", blob, req.file.originalname);
+    formData.append("file", blob, safeFileName);
     if (req.body.title) formData.append("title", req.body.title);
     if (req.body.role) formData.append("role", req.body.role);
     if (req.body.technology) formData.append("technology", req.body.technology);
@@ -162,14 +188,15 @@ export async function uploadRAGFileHandler(req: AuthenticatedRequest, res: Respo
       return res.status(401).json({ success: false, error: "Unauthorized" });
     }
     try {
-      const extracted = await extractDocumentText(req.file.buffer, req.file.mimetype, req.file.originalname);
-      const localTitle = String(req.body?.title || req.file.originalname).trim() || "Uploaded Document";
+      const safeFileName = sanitizeUploadFilename(req.file.originalname, "uploaded-doc.txt");
+      const extracted = await extractDocumentText(req.file.buffer, req.file.mimetype, safeFileName);
+      const localTitle = String(req.body?.title || safeFileName).trim() || "Uploaded Document";
       const localRes = ingestLocalRAGDocument({
         ownerId: req.user.userId,
         title: localTitle,
         content: extracted.text,
         metadata: {
-          filename: req.file.originalname,
+          filename: safeFileName,
           role: req.body?.role || "General",
           technology: req.body?.technology || "General",
           source_type: "upload"

@@ -19,6 +19,7 @@ export class AuthService {
       body: JSON.stringify({
         email: data.email.trim(),
         password: data.password,
+        ...(typeof data.rememberMe === "boolean" ? { rememberMe: data.rememberMe } : {}),
         ...(data.mfaCode ? { mfaCode: data.mfaCode.trim() } : {}),
         ...(data.recoveryCode ? { recoveryCode: data.recoveryCode.trim() } : {})
       })
@@ -125,13 +126,35 @@ export class AuthService {
   }
 
   /**
-   * Reset password with issued verification token
+   * Verify 8-digit email OTP to obtain single-use reset grant
+   */
+  static async verifyResetOtp(email: string, otp: string): Promise<AuthResponse> {
+    const res = await apiFetch("/api/auth/verify-reset-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: email.toLowerCase().trim(),
+        otp: otp.trim()
+      })
+    });
+
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error?.message || body?.message || "Invalid or expired verification code.");
+    }
+
+    return body as AuthResponse;
+  }
+
+  /**
+   * Reset password with issued single-use reset grant or admin recovery token
    */
   static async resetPassword(data: ResetPasswordRequest): Promise<AuthResponse> {
     const res = await apiFetch("/api/reset-password", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        grantToken: data.token.trim(),
         token: data.token.trim(),
         password: data.password,
         confirmPassword: data.confirmPassword

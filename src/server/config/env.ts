@@ -70,13 +70,29 @@ export const ENV = {
   // JWT & Security Secrets
   JWT_SECRET: getOrGenerateSecret("JWT_SECRET"),
   JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET"),
+  OTP_HMAC_SECRET: (() => {
+    const raw = process.env.OTP_HMAC_SECRET;
+    if (raw && raw.trim().length >= 16) return raw.trim();
+    return getOrGenerateSecret("JWT_SECRET");
+  })(),
   // One-time Super Admin Bootstrap & Security Policy Config
   INITIAL_SUPER_ADMIN_TOKEN: (process.env.INITIAL_SUPER_ADMIN_TOKEN || "").trim(),
   ALLOW_LEGACY_JSON_IMPORT: process.env.ALLOW_LEGACY_JSON_IMPORT === "true",
   REQUIRE_ADMIN_MFA: process.env.REQUIRE_ADMIN_MFA === "true",
   ALLOW_ADMIN_DB_RESET: process.env.ALLOW_ADMIN_DB_RESET === "true",
 
-  // SMTP Email Server (Optional)
+  // Email Provider Configuration (HTTP API primary in production, optional SMTP dev adapter)
+  EMAIL_PROVIDER: (
+    process.env.EMAIL_PROVIDER ||
+    (process.env.EMAIL_API_KEY ? "resend" : process.env.SMTP_HOST ? "smtp" : "console")
+  )
+    .trim()
+    .toLowerCase(),
+  EMAIL_API_KEY: (process.env.EMAIL_API_KEY || "").trim(),
+  EMAIL_FROM: (process.env.EMAIL_FROM || "noreply@recruiter-ai-pro.local").trim(),
+  EMAIL_FROM_NAME: (process.env.EMAIL_FROM_NAME || "Recruiter AI Pro").trim(),
+
+  // SMTP Email Server (Optional dev adapter)
   SMTP_HOST: process.env.SMTP_HOST || "",
   SMTP_PORT: parseInt(process.env.SMTP_PORT || "2525", 10),
   SMTP_USER: process.env.SMTP_USER || "",

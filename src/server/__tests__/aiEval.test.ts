@@ -422,12 +422,21 @@ describe("AI Evaluation & Deterministic ATS Harness", () => {
       companyName: "Stripe",
       questionText: "Design an idempotent ledger.",
       expectedFocus: "Consistency & idempotency",
-      persona: "architect"
+      persona: "architect",
+      interviewerCount: 1,
+      speakerName: "David Chen",
+      speakerRole: "Principal Systems Architect",
+      voiceName: "Charon"
     });
 
     assert.equal(tokenRes.token, "auth_tokens/live-ephemeral-test-token");
     assert.equal(tokenRes.model, "gemini-3.1-flash-live-preview");
+    assert.equal(tokenRes.voiceName, "Charon");
     assert.equal(capturedTokenConfig?.config?.uses, 1);
     assert.equal(capturedTokenConfig?.config?.liveConnectConstraints?.model, "gemini-3.1-flash-live-preview");
+    assert.equal(
+      capturedTokenConfig?.config?.liveConnectConstraints?.config?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName,
+      "Charon"
+    );
   });
 });

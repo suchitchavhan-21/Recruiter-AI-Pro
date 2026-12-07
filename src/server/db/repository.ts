@@ -16,6 +16,7 @@ import {
   AIUsageRecord
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
+import { ENV } from "../config/env";
 import {
   ALL_USER_ROLES,
   PermissionKey,
@@ -121,6 +122,8 @@ function mapSessionRow(row: any): UserSession {
     refreshTokenHash: row.refresh_token_hash,
     rotatedFromSessionId: row.rotated_from_session_id ?? undefined,
     revokeReason: row.revoke_reason ?? undefined,
+    mfaVerified: Boolean(row.mfa_verified),
+    authTime: typeof row.auth_time === "number" ? row.auth_time : 0,
     isActive: Boolean(row.is_active),
     expiresAt: row.expires_at
   };
@@ -409,8 +412,8 @@ export async function insertSession(session: UserSession): Promise<void> {
     INSERT INTO sessions (
       id, user_id, device, browser, operating_system, ip_address, country,
       login_time, logout_time, refresh_token_hash, rotated_from_session_id,
-      revoke_reason, is_active, expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      revoke_reason, mfa_verified, auth_time, is_active, expires_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     session.id,
     session.userId,
@@ -424,6 +427,8 @@ export async function insertSession(session: UserSession): Promise<void> {
     session.refreshTokenHash,
     session.rotatedFromSessionId ?? null,
     session.revokeReason ?? null,
+    session.mfaVerified ? 1 : 0,
+    session.authTime ?? Math.floor(Date.now() / 1000),
     session.isActive ? 1 : 0,
     session.expiresAt
   );
@@ -442,8 +447,8 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
       INSERT INTO sessions (
         id, user_id, device, browser, operating_system, ip_address, country,
         login_time, logout_time, refresh_token_hash, rotated_from_session_id,
-        revoke_reason, is_active, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        revoke_reason, mfa_verified, auth_time, is_active, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       newSession.id,
       newSession.userId,
@@ -457,6 +462,8 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
       newSession.refreshTokenHash,
       oldSessionId,
       newSession.revokeReason ?? null,
+      newSession.mfaVerified ? 1 : 0,
+      newSession.authTime ?? Math.floor(Date.now() / 1000),
       newSession.isActive ? 1 : 0,
       newSession.expiresAt
     );
@@ -1770,4 +1777,199 @@ export async function listResumesMetadataAdmin(options?: { limit?: number; offse
     })),
     total
   };
+}
+
+// ----------------------------------------------------
+// PASSWORD RESET OTP & SINGLE-USE GRANT REPOSITORY
+// ----------------------------------------------------
+
+export function computeOtpHmac(userId: string, email: string, otp: string): string {
+  const cleanEmail = email.toLowerCase().trim();
+  return crypto
+    .createHmac("sha256", ENV.OTP_HMAC_SECRET)
+    .update(`${userId}:${cleanEmail}:${otp.trim()}`)
+    .digest("hex");
+}
+
+export async function isPasswordResetOtpInCooldown(userId: string, cooldownSeconds = 60): Promise<boolean> {
+  const db = getDatabase();
+  const row = db
+    .prepare(
+      `SELECT created_at FROM password_reset_otps
+       WHERE user_id = ? AND invalidated_at IS NULL AND consumed_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(userId) as { created_at?: string } | undefined;
+
+  if (!row?.created_at) return false;
+  const ageMs = Date.now() - new Date(row.created_at).getTime();
+  return ageMs >= 0 && ageMs < cooldownSeconds * 1000;
+}
+
+export async function issuePasswordResetOtp(params: {
+  userId: string;
+  email: string;
+  otp: string;
+  ttlMinutes?: number;
+  requestIp: string;
+  userAgent?: string;
+}): Promise<{ otpId: string; expiresAt: string; resendCount: number }> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const ttlMs = Math.max(5, Math.min(10, params.ttlMinutes ?? 8)) * 60 * 1000;
+  const expiresAt = new Date(Date.now() + ttlMs).toISOString();
+  const cleanEmail = params.email.toLowerCase().trim();
+  const otpHmac = computeOtpHmac(params.userId, cleanEmail, params.otp);
+  const otpId = generateUUID();
+
+  return runInTransaction(db, () => {
+    const priorCountRow = db
+      .prepare("SELECT COUNT(*) AS count FROM password_reset_otps WHERE user_id = ? AND created_at >= ?")
+      .get(params.userId, new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()) as { count: number };
+
+    // Invalidate all outstanding OTPs & unused grants for this account
+    db.prepare(
+      "UPDATE password_reset_otps SET invalidated_at = ? WHERE user_id = ? AND consumed_at IS NULL AND invalidated_at IS NULL"
+    ).run(now, params.userId);
+    db.prepare(
+      "UPDATE password_reset_grants SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL"
+    ).run(now, params.userId);
+
+    const resendCount = (priorCountRow?.count || 0) + 1;
+    db.prepare(
+      `INSERT INTO password_reset_otps (
+         id, user_id, email, otp_hmac, created_at, expires_at,
+         attempt_count, resend_count, request_ip, user_agent
+       ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`
+    ).run(
+      otpId,
+      params.userId,
+      cleanEmail,
+      otpHmac,
+      now,
+      expiresAt,
+      resendCount,
+      params.requestIp || "unknown",
+      (params.userAgent || "").slice(0, 300)
+    );
+
+    return { otpId, expiresAt, resendCount };
+  });
+}
+
+export async function invalidatePasswordResetOtp(otpId: string): Promise<void> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  db.prepare("UPDATE password_reset_otps SET invalidated_at = ? WHERE id = ? AND consumed_at IS NULL").run(now, otpId);
+}
+
+export async function verifyAndConsumeResetOtp(params: {
+  email: string;
+  otp: string;
+  requestIp: string;
+}): Promise<{ ok: true; grantToken: string; userId: string } | { ok: false }> {
+  const db = getDatabase();
+  const cleanEmail = params.email.toLowerCase().trim();
+  const cleanOtp = params.otp.trim();
+  const now = new Date().toISOString();
+
+  if (!/^\d{8}$/.test(cleanOtp)) {
+    return { ok: false };
+  }
+
+  return runInTransaction(db, () => {
+    const row = db
+      .prepare(
+        `SELECT * FROM password_reset_otps
+         WHERE email = ? AND consumed_at IS NULL AND invalidated_at IS NULL
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(cleanEmail) as Record<string, any> | undefined;
+
+    if (!row) {
+      return { ok: false };
+    }
+
+    if (row.expires_at <= now || Number(row.attempt_count || 0) >= 5) {
+      db.prepare("UPDATE password_reset_otps SET invalidated_at = ? WHERE id = ?").run(now, row.id);
+      return { ok: false };
+    }
+
+    const expectedHmac = computeOtpHmac(row.user_id, cleanEmail, cleanOtp);
+    const storedBuf = Buffer.from(String(row.otp_hmac || ""), "hex");
+    const candidateBuf = Buffer.from(expectedHmac, "hex");
+    const matched =
+      storedBuf.length > 0 &&
+      storedBuf.length === candidateBuf.length &&
+      crypto.timingSafeEqual(storedBuf, candidateBuf);
+
+    if (!matched) {
+      const nextAttempts = Number(row.attempt_count || 0) + 1;
+      db.prepare(
+        `UPDATE password_reset_otps
+         SET attempt_count = ?, invalidated_at = CASE WHEN ? >= 5 THEN ? ELSE invalidated_at END
+         WHERE id = ?`
+      ).run(nextAttempts, nextAttempts, now, row.id);
+      return { ok: false };
+    }
+
+    const consumeRes = db
+      .prepare(
+        `UPDATE password_reset_otps
+         SET consumed_at = ?
+         WHERE id = ? AND consumed_at IS NULL AND invalidated_at IS NULL AND attempt_count < 5`
+      )
+      .run(now, row.id);
+
+    if (Number(consumeRes.changes || 0) === 0) {
+      return { ok: false };
+    }
+
+    const rawGrantToken = crypto.randomBytes(32).toString("hex");
+    const grantHash = crypto.createHash("sha256").update(rawGrantToken).digest("hex");
+    const grantExpires = new Date(Date.now() + 10 * 60 * 1000).toISOString(); // 10 min single-use grant
+
+    db.prepare(
+      `INSERT INTO password_reset_grants (
+         id, user_id, otp_id, grant_hash, created_at, expires_at, request_ip
+       ) VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(generateUUID(), row.user_id, row.id, grantHash, now, grantExpires, params.requestIp || "unknown");
+
+    return {
+      ok: true,
+      grantToken: rawGrantToken,
+      userId: row.user_id
+    };
+  });
+}
+
+export async function consumePasswordResetGrant(rawGrantToken: string): Promise<{ userId: string } | null> {
+  if (!rawGrantToken || rawGrantToken.trim().length < 16) return null;
+  const db = getDatabase();
+  const grantHash = crypto.createHash("sha256").update(rawGrantToken.trim()).digest("hex");
+  const now = new Date().toISOString();
+
+  return runInTransaction(db, () => {
+    const grant = db
+      .prepare(
+        `SELECT id, user_id FROM password_reset_grants
+         WHERE grant_hash = ? AND consumed_at IS NULL AND expires_at > ?`
+      )
+      .get(grantHash, now) as { id: string; user_id: string } | undefined;
+
+    if (!grant) return null;
+
+    const res = db
+      .prepare("UPDATE password_reset_grants SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL")
+      .run(now, grant.id);
+    if (Number(res.changes || 0) === 0) return null;
+
+    // Invalidate all remaining unconsumed grants for user
+    db.prepare("UPDATE password_reset_grants SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL").run(
+      now,
+      grant.user_id
+    );
+
+    return { userId: grant.user_id };
+  });
 }

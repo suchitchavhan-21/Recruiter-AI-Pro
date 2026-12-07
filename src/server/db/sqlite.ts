@@ -209,6 +209,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   refresh_token_hash TEXT NOT NULL,
   rotated_from_session_id TEXT,
   revoke_reason TEXT,
+  mfa_verified INTEGER NOT NULL DEFAULT 0,
+  auth_time INTEGER NOT NULL DEFAULT 0,
   is_active INTEGER NOT NULL DEFAULT 1,
   expires_at TEXT NOT NULL
 );
@@ -216,6 +218,37 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(refresh_token_hash);
 CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active, expires_at);
+
+CREATE TABLE IF NOT EXISTS password_reset_otps (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  email TEXT NOT NULL COLLATE NOCASE,
+  otp_hmac TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  resend_count INTEGER NOT NULL DEFAULT 0,
+  consumed_at TEXT,
+  invalidated_at TEXT,
+  request_ip TEXT NOT NULL DEFAULT 'unknown',
+  user_agent TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_pwd_otp_email_created ON password_reset_otps(email, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_pwd_otp_user_created ON password_reset_otps(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS password_reset_grants (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  otp_id TEXT NOT NULL REFERENCES password_reset_otps(id) ON DELETE CASCADE,
+  grant_hash TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  consumed_at TEXT,
+  request_ip TEXT NOT NULL DEFAULT 'unknown'
+);
+
+CREATE INDEX IF NOT EXISTS idx_pwd_grant_hash ON password_reset_grants(grant_hash);
 
 CREATE TABLE IF NOT EXISTS roles (
   key TEXT PRIMARY KEY,
@@ -742,6 +775,8 @@ export function getDatabase(): DatabaseSync {
 
   ensureColumnExists(db, "sessions", "rotated_from_session_id", "TEXT");
   ensureColumnExists(db, "sessions", "revoke_reason", "TEXT");
+  ensureColumnExists(db, "sessions", "mfa_verified", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "sessions", "auth_time", "INTEGER NOT NULL DEFAULT 0");
 
   if (targetPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);

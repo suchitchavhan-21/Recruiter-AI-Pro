@@ -4,6 +4,7 @@ export interface PanelSpeakerMeta {
   role: string;
   focus: string;
   avatarUrl: string;
+  liveVoiceName: "Aoede" | "Charon" | "Puck";
 }
 
 export const PANEL_SPEAKER_META: PanelSpeakerMeta[] = [
@@ -12,21 +13,24 @@ export const PANEL_SPEAKER_META: PanelSpeakerMeta[] = [
     name: "Sarah Jenkins",
     role: "VP of People & Culture",
     focus: "Behavioral & EQ",
-    avatarUrl: "/assets/sarah.png"
+    avatarUrl: "/assets/sarah.png",
+    liveVoiceName: "Aoede"
   },
   {
     id: 1,
     name: "David Chen",
     role: "Principal Systems Architect",
     focus: "Technical Architecture",
-    avatarUrl: "/assets/david.png"
+    avatarUrl: "/assets/david.png",
+    liveVoiceName: "Charon"
   },
   {
     id: 2,
     name: "Marcus Brody",
     role: "Head of Engineering",
     focus: "Executive Strategy",
-    avatarUrl: "/assets/marcus.png"
+    avatarUrl: "/assets/marcus.png",
+    liveVoiceName: "Puck"
   }
 ];
 

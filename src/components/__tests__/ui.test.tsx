@@ -382,11 +382,11 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     assert.ok(screen.getByText("Cache Stampede"));
   });
 
-  it("apiFetch deduplicates concurrent 401 refresh requests into a single /api/auth/refresh call", async () => {
+  it("apiFetch deduplicates concurrent 401 refresh requests via HttpOnly cookies without persisting JWTs in localStorage", async () => {
     let refreshCalls = 0;
     let refreshed = false;
-    dom.window.localStorage.setItem("access_token", "expired-access");
-    dom.window.localStorage.setItem("refresh_token", "valid-refresh");
+    dom.window.localStorage.setItem("access_token", "stale-leftover");
+    dom.window.localStorage.setItem("refresh_token", "stale-leftover-refresh");
 
     setMockFetch((async (input: RequestInfo | URL) => {
       const url = typeof input === "string" ? input : input.toString();
@@ -400,8 +400,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         return new Response(
           JSON.stringify({
             success: true,
-            accessToken: "fresh-access",
-            refreshToken: "fresh-refresh"
+            csrfToken: "csrf-refresh-2"
           }),
           { status: 200 }
         );
@@ -418,6 +417,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       results.map((r) => r.status),
       [200, 200, 200]
     );
+    assert.equal(dom.window.localStorage.getItem("access_token"), null);
+    assert.equal(dom.window.localStorage.getItem("refresh_token"), null);
     dom.window.localStorage.clear();
   });
 
@@ -1127,7 +1128,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     }
   });
 
-  it("ForgotPasswordForm, ResetPasswordForm, and EmailVerification handle form submission and callbacks", () => {
+  it("ForgotPasswordForm, ResetPasswordForm OTP/grant steps, and EmailVerification handle form submission", async () => {
     let forgotEmail = "";
     render(
       React.createElement(ForgotPasswordForm, {
@@ -1139,26 +1140,37 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       })
     );
     fireEvent.change(screen.getByPlaceholderText("you@example.com"), { target: { value: "reset@example.com" } });
-    fireEvent.click(screen.getByRole("button", { name: /Send reset token/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Send verification code/i }));
     assert.equal(forgotEmail, "reset@example.com");
     cleanup();
 
+    let otpChecked: { email: string; otp: string } | null = null;
     let resetSubmitted: any = null;
     render(
       React.createElement(ResetPasswordForm, {
-        initialToken: "tok-123",
-        successNotice: "Token ready",
+        recoveryEmail: "reset@example.com",
+        successNotice: "Code sent",
         isLoading: false,
+        onVerifyOtp: async (email, otp) => {
+          otpChecked = { email, otp };
+          return "grant-abc-123";
+        },
         onSubmit: (d) => {
           resetSubmitted = d;
         },
         onNavigateLogin: () => {}
       })
     );
+    fireEvent.change(screen.getByPlaceholderText("12345678"), { target: { value: "87654321" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify 8-digit code/i }));
+    await waitFor(() => {
+      assert.deepEqual(otpChecked, { email: "reset@example.com", otp: "87654321" });
+      assert.ok(screen.getByPlaceholderText("Min. 8 characters"));
+    });
     fireEvent.change(screen.getByPlaceholderText("Min. 8 characters"), { target: { value: "StrongPass123!" } });
     fireEvent.change(screen.getByPlaceholderText("Re-enter new password"), { target: { value: "StrongPass123!" } });
     fireEvent.click(screen.getByRole("button", { name: /Update password/i }));
-    assert.equal(resetSubmitted?.token, "tok-123");
+    assert.equal(resetSubmitted?.token, "grant-abc-123");
     assert.equal(resetSubmitted?.password, "StrongPass123!");
     cleanup();
 

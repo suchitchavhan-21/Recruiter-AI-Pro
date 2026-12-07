@@ -7,6 +7,7 @@ import {
   refreshTokenHandler,
   verifyEmailHandler,
   forgotPasswordHandler,
+  verifyResetOtpHandler,
   resetPasswordHandler,
   acceptAdminInvitationHandler,
   getMeHandler,
@@ -14,6 +15,7 @@ import {
   loginSchema,
   mfaVerifyLoginSchema,
   forgotPasswordSchema,
+  verifyResetOtpSchema,
   resetPasswordSchema,
   acceptInvitationSchema
 } from "../controllers/auth.controller";
@@ -40,9 +42,10 @@ export function createAuthRouter(sharedAuthLimiter?: RequestHandler): Router {
   router.post("/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   router.post("/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
   router.post("/logout", requireAuth, logoutHandler);
-  router.post("/refresh", refreshTokenHandler);
-  router.get("/verify-email", verifyEmailHandler);
+  router.post("/refresh", authLimiter, refreshTokenHandler);
+  router.get("/verify-email", authLimiter, verifyEmailHandler);
   router.post("/forgot-password", authLimiter, validateBody(forgotPasswordSchema), forgotPasswordHandler);
+  router.post("/verify-reset-otp", authLimiter, validateBody(verifyResetOtpSchema), verifyResetOtpHandler);
   router.post("/reset-password", authLimiter, validateBody(resetPasswordSchema), resetPasswordHandler);
   router.get("/me", requireAuth, getMeHandler);
 

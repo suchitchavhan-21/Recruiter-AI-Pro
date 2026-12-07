@@ -28,6 +28,8 @@ interface BackendAnalyticsPayload {
     avgScore: number;
     atsScore: number;
     matchScore?: number;
+    currentStreak?: number;
+    weakArea?: string;
     resumeCount?: number;
     latestResumeName?: string | null;
     latestResumeTargetRole?: string | null;
@@ -117,10 +119,13 @@ export default function AnalyticsView({
   const atsMatch = analyticsData?.stats?.matchScore ?? resumeScore;
   const latestResumeName = analyticsData?.stats?.latestResumeName || null;
 
-  const currentStreak = calculateStreak(sessionsHistory);
+  const currentStreak =
+    typeof analyticsData?.stats?.currentStreak === "number"
+      ? analyticsData.stats.currentStreak
+      : calculateStreak(sessionsHistory);
 
-  let weakArea = "Not assessed yet";
-  if (sessionsHistory.length > 0) {
+  let weakArea = analyticsData?.stats?.weakArea || "Not assessed yet";
+  if (!analyticsData?.stats?.weakArea && sessionsHistory.length > 0) {
     const sortedByScore = [...sessionsHistory].sort((a, b) => (a.score || 0) - (b.score || 0));
     const lowestSession = sortedByScore[0];
     if (lowestSession) {

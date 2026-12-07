@@ -27,6 +27,8 @@ export interface AuthResponse {
   verificationLink?: string;
   resetLink?: string;
   resetToken?: string;
+  resetGrant?: string;
+  expiresInSeconds?: number;
   unverifiedUser?: {
     email: string;
     verificationLink?: string;

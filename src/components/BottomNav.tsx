@@ -36,7 +36,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[var(--bg-sidebar)] border-t border-[var(--border-strong)] flex items-center overflow-x-auto snap-x px-2 z-40 gap-1"
+      className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#060a15]/92 backdrop-blur-md border-t border-[var(--border-strong)] flex items-center overflow-x-auto snap-x px-2 z-40 gap-1"
       style={{ boxShadow: "var(--shadow-float)" }}
     >
       {menuItems.map((item) => {

@@ -311,10 +311,25 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
     });
     assert.equal(selfChangeRes.status, 400);
 
+    // Refresh token rotation MUST preserve original authTime (never silently extend step-up window)
+    const { verifyAccessToken } = await import("../middleware/auth");
+    const preRefreshDecoded = verifyAccessToken(superToken);
+    await new Promise((r) => setTimeout(r, 1100));
+    const refreshedAdminRes = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: superLogin.body.refreshToken })
+    });
+    assert.equal(refreshedAdminRes.status, 200);
+    const refreshedAdminJson = (await refreshedAdminRes.json()) as any;
+    const postRefreshDecoded = verifyAccessToken(refreshedAdminJson.accessToken);
+    assert.equal(postRefreshDecoded?.authTime, preRefreshDecoded?.authTime);
+    const rotatedSuperToken = refreshedAdminJson.accessToken as string;
+
     // G. TOTP MFA Setup -> Login Challenge -> Step-Up Verification
     const mfaSetupRes = await fetch(`${baseUrl}/api/admin/me/mfa/setup`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${superToken}` }
+      headers: { Authorization: `Bearer ${rotatedSuperToken}` }
     });
     assert.equal(mfaSetupRes.status, 200);
     const mfaSetupJson = (await mfaSetupRes.json()) as any;
@@ -322,7 +337,7 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
 
     const mfaConfirmRes = await fetch(`${baseUrl}/api/admin/me/mfa/confirm`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${superToken}` },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${rotatedSuperToken}` },
       body: JSON.stringify({ code: validTotp })
     });
     assert.equal(mfaConfirmRes.status, 200);

@@ -38,6 +38,8 @@ export interface UserSession {
   refreshTokenHash: string;
   rotatedFromSessionId?: string;
   revokeReason?: string;
+  mfaVerified?: boolean;
+  authTime?: number;
   isActive: boolean;
   expiresAt: string;
 }

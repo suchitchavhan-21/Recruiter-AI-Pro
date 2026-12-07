@@ -338,7 +338,7 @@ Requirements:
   ];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
+    <div className="w-full max-w-4xl min-w-0 mx-auto space-y-6 animate-fade-in">
       {/* Step Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
@@ -376,7 +376,7 @@ Requirements:
       </div>
 
       {/* Clickable Step Breadcrumb Strip */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex items-center gap-1.5 w-full max-w-full min-w-0 overflow-x-auto pb-1">
         {stepLabels.map((label, idx) => {
           const stepNum = idx + 1;
           const isCurrent = stepNum === currentStep;

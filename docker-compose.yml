@@ -14,7 +14,13 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>=16 chars) before starting in production}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET (>=16 chars) before starting in production}
-      ADMIN_PASSCODE: ${ADMIN_PASSCODE:-}
+      OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-}
+      INITIAL_SUPER_ADMIN_TOKEN: ${INITIAL_SUPER_ADMIN_TOKEN:-}
+      REQUIRE_ADMIN_MFA: ${REQUIRE_ADMIN_MFA:-true}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-resend}
+      EMAIL_API_KEY: ${EMAIL_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@recruiter-ai-pro.local}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Recruiter AI Pro}
       AI_SERVICE_URL: http://ai-service:8000
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?Set AI_SERVICE_SECRET before starting}
       START_AI_SERVICE: "false"

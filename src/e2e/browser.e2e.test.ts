@@ -377,9 +377,10 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     // 3. Wait for authenticated workspace header
     await cdp.waitFor('document.body.innerText.includes("Candidate: Browser Tester")');
 
-    // 4. Test Light/Dark theme switch
-    await cdp.evaluate(`document.querySelector('button[aria-label="Switch to Light Mode"]').click()`);
-    await cdp.waitFor('document.querySelector(".theme-nordic-slate") !== null');
+    // 4. Verify unified Neural Obsidian dark theme is active across workspace (no broken light toggle)
+    await cdp.waitFor('document.querySelector(".theme-cosmic-dark") !== null');
+    const lightToggleCount = await cdp.evaluate(`document.querySelectorAll('button[aria-label="Switch to Light Mode"]').length`);
+    assert.equal(lightToggleCount, 0);
 
     // 5. Navigate to Roles & Tracker, test Escape closing dialog, then log real application
     await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Tracker")).click()`);

@@ -155,9 +155,16 @@ export function verifyRefreshToken(token: string): { userId: string } | null {
   }
 }
 
-export function setAuthCookies(res: Response, accessToken: string, refreshToken: string, req?: Request) {
+export function setAuthCookies(
+  res: Response,
+  accessToken: string,
+  refreshToken: string,
+  req?: Request,
+  rememberMe = true
+) {
   const isHttps = isHttpsRequest(req);
-  const sameSite: "none" | "lax" = isHttps ? "none" : "lax";
+  const sameSite: "lax" = "lax";
+  const refreshTtlMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
 
   res.cookie("access_token", accessToken, {
     httpOnly: true,
@@ -170,13 +177,13 @@ export function setAuthCookies(res: Response, accessToken: string, refreshToken:
     httpOnly: true,
     secure: isHttps,
     sameSite,
-    maxAge: 7 * 24 * 60 * 60 * 1000
+    ...(rememberMe ? { maxAge: refreshTtlMs } : {})
   });
 }
 
 export function clearAuthCookies(res: Response, req?: Request) {
   const isHttps = isHttpsRequest(req);
-  const sameSite: "none" | "lax" = isHttps ? "none" : "lax";
+  const sameSite: "lax" = "lax";
 
   res.clearCookie("access_token", {
     httpOnly: true,

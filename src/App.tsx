@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Loader, Moon, Sun } from "lucide-react";
+import { Loader } from "lucide-react";
 import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
 import { InterviewSession, isClientAdminRole } from "./types";
 import { useAuthWorkspace } from "./hooks/useAuthWorkspace";
@@ -92,9 +92,7 @@ export default function App() {
     message: string;
     type: "success" | "error" | "info";
   } | null>(null);
-  const [theme, setTheme] = useState<"cosmic-dark" | "nordic-slate">(() => {
-    return (localStorage.getItem("recruiter_theme") as "cosmic-dark" | "nordic-slate") || "cosmic-dark";
-  });
+  const theme = "cosmic-dark" as const;
   const [scannerPrefill, setScannerPrefill] = useState<{ role: string; jd: string } | null>(null);
 
   const showNotification = useCallback((message: string, type: "success" | "error" | "info") => {
@@ -102,20 +100,16 @@ export default function App() {
     setTimeout(() => setNotification(null), 4000);
   }, []);
 
-  const handleSetTheme = (newTheme: "cosmic-dark" | "nordic-slate") => {
-    setTheme(newTheme);
-    localStorage.setItem("recruiter_theme", newTheme);
-    showNotification(
-      `UI Theme switched to ${newTheme === "nordic-slate" ? "Light Mode" : "Dark Mode"}`,
-      "success"
-    );
-  };
-
   useEffect(() => {
     const root = document.documentElement;
-    root.classList.remove("theme-cosmic-dark", "theme-nordic-slate");
-    root.classList.add(`theme-${theme}`);
-  }, [theme]);
+    root.classList.remove("theme-nordic-slate");
+    root.classList.add("theme-cosmic-dark");
+    try {
+      localStorage.removeItem("recruiter_theme");
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   const navigateTo = useCallback((tab: AppTab, interviewId?: string) => {
     setActiveTab(tab);
@@ -309,7 +303,7 @@ export default function App() {
   }
 
   return (
-    <div className={`flex min-h-screen text-[var(--text-primary)] font-sans theme-${theme} bg-[var(--bg-app)]`}>
+    <div className={`flex min-h-screen overflow-x-hidden text-[var(--text-primary)] font-sans theme-${theme} neural-workspace-bg`}>
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSetTab}
@@ -318,7 +312,7 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
-        <header className="sticky top-0 z-40 h-16 bg-[var(--bg-app)]/90 backdrop-blur-md border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 h-16 bg-[#050914]/85 backdrop-blur-md border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="md:hidden w-8 h-8 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
               <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
@@ -335,39 +329,10 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-1 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full">
-              <button
-                type="button"
-                aria-label="Switch to Light Mode"
-                onClick={() => handleSetTheme("nordic-slate")}
-                title="Light Mode"
-                className={`p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer ${
-                  theme === "nordic-slate"
-                    ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Sun className="h-4 w-4" strokeWidth={1.6} />
-              </button>
-              <button
-                type="button"
-                aria-label="Switch to Dark Mode"
-                onClick={() => handleSetTheme("cosmic-dark")}
-                title="Dark Mode"
-                className={`p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer ${
-                  theme === "cosmic-dark"
-                    ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                <Moon className="h-4 w-4" strokeWidth={1.6} />
-              </button>
-            </div>
-
             <button
               type="button"
               onClick={() => handleSetTab("profile")}
-              className="flex items-center gap-2 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-2.5 sm:px-3.5 py-1.5 rounded-full cursor-pointer transition-colors"
+              className="flex items-center gap-2 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-2.5 sm:px-3.5 py-1.5 rounded-xl cursor-pointer transition-colors"
             >
               <div className="w-6 h-6 rounded-full overflow-hidden bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
                 {currentUser.profilePhoto ? (
@@ -391,7 +356,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 flex flex-col p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="flex-1 flex flex-col min-w-0 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
           <ToastBanner notification={notification} topClass="top-18" />
 
           {interviewFlow.isEvaluationLoading && <EvaluationLoadingState />}

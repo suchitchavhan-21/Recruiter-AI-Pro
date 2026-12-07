@@ -948,13 +948,16 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.ok(extracted.wordCount >= 5);
   });
 
-  it("supports forgot-password and single-use reset-password with session revocation", async () => {
+  it("supports Email OTP forgot-password, cooldown, brute-force cap, fail-safe email delivery, single-use grant, and session revocation", async () => {
+    const emailSvc = await import("../services/email.service");
     const email = "reset-flow@example.com";
     const initialPass = "InitialPass123!";
     const updatedPass = "UpdatedPass456!";
     const account = await registerAndVerifyUser(email, "+1 555-700-0001", initialPass);
 
-    // Unknown email returns 200 without revealing account existence or issuing token
+    emailSvc.clearCapturedTestEmails();
+
+    // 1. Unknown email returns 200 without revealing account existence or sending email
     const unknownRes = await fetch(`${baseUrl}/api/forgot-password`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -964,9 +967,32 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     const unknownBody = (await unknownRes.json()) as any;
     assert.equal(unknownBody.success, true);
     assert.equal(unknownBody.resetToken, undefined);
-    assert.equal(unknownBody.resetLink, undefined);
+    assert.equal(unknownBody.otp, undefined);
+    assert.equal(emailSvc.getCapturedTestEmails().filter((m) => m.to === "nobody-here@example.com").length, 0);
 
-    // Known email issues resetToken & resetLink in non-SMTP dev/test mode
+    // 2. Email delivery failure leaves zero usable OTP in DB & returns neutral 200
+    emailSvc.setEmailProviderForTesting({
+      name: "failing-test-provider",
+      send: async () => {
+        throw new Error("Upstream email HTTP 502");
+      }
+    });
+    try {
+      const failRes = await fetch(`${baseUrl}/api/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email })
+      });
+      assert.equal(failRes.status, 200);
+      const otpRowsAfterFail = getDatabase()
+        .prepare("SELECT invalidated_at FROM password_reset_otps WHERE email = ? ORDER BY created_at DESC LIMIT 1")
+        .get(email) as { invalidated_at?: string } | undefined;
+      assert.ok(otpRowsAfterFail?.invalidated_at, "Failed email delivery must invalidate OTP immediately");
+    } finally {
+      emailSvc.setEmailProviderForTesting(null);
+    }
+
+    // 3. Valid forgot-password dispatches 8-digit OTP via email provider without exposing OTP in response
     const forgotRes = await fetch(`${baseUrl}/api/forgot-password`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -975,27 +1001,97 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.equal(forgotRes.status, 200);
     const forgotBody = (await forgotRes.json()) as any;
     assert.equal(forgotBody.success, true);
-    assert.ok(typeof forgotBody.resetToken === "string" && forgotBody.resetToken.length >= 32);
-    assert.ok(typeof forgotBody.resetLink === "string" && forgotBody.resetLink.includes(forgotBody.resetToken));
+    assert.equal(forgotBody.resetToken, undefined);
+    assert.equal(forgotBody.resetLink, undefined);
 
-    // Reset password succeeds
+    const otpMail = emailSvc.getCapturedTestEmails().find((m) => m.to === email && /Verification Code/i.test(m.subject));
+    assert.ok(otpMail, "Expected 8-digit OTP recovery email");
+    const otpMatch = otpMail!.text.match(/\b(\d{8})\b/);
+    assert.ok(otpMatch, "Expected 8-digit numeric code in email body");
+    const otpCode = otpMatch![1];
+
+    // Confirm raw OTP is never stored in password_reset_otps (keyed HMAC only)
+    const storedOtpRow = getDatabase()
+      .prepare("SELECT otp_hmac FROM password_reset_otps WHERE email = ? AND invalidated_at IS NULL ORDER BY created_at DESC LIMIT 1")
+      .get(email) as { otp_hmac: string } | undefined;
+    assert.ok(storedOtpRow && !storedOtpRow.otp_hmac.includes(otpCode));
+
+    // 4. Cooldown (60s): immediate second request returns 200 without dispatching a second OTP
+    const emailCountBeforeCooldown = emailSvc.getCapturedTestEmails().length;
+    const cooldownRes = await fetch(`${baseUrl}/api/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email })
+    });
+    assert.equal(cooldownRes.status, 200);
+    assert.equal(emailSvc.getCapturedTestEmails().length, emailCountBeforeCooldown);
+
+    // 5. Wrong OTP attempts increment counter & lock after 5 attempts
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const badOtpRes = await fetch(`${baseUrl}/api/auth/verify-reset-otp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, otp: "00000000" })
+      });
+      assert.equal(badOtpRes.status, 400);
+    }
+    // Correct OTP is now locked out after 5 failed attempts
+    const lockedOtpRes = await fetch(`${baseUrl}/api/auth/verify-reset-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp: otpCode })
+    });
+    assert.equal(lockedOtpRes.status, 400);
+
+    // Clear cooldown timestamp on invalidated test rows to verify fresh OTP issuance & successful reset
+    getDatabase().prepare("UPDATE password_reset_otps SET created_at = '2020-01-01T00:00:00.000Z' WHERE email = ?").run(email);
+    emailSvc.clearCapturedTestEmails();
+
+    const forgotRes2 = await fetch(`${baseUrl}/api/forgot-password`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email })
+    });
+    assert.equal(forgotRes2.status, 200);
+    const otpMail2 = emailSvc.getCapturedTestEmails().find((m) => m.to === email && /Verification Code/i.test(m.subject));
+    const otpCode2 = otpMail2!.text.match(/\b(\d{8})\b/)![1];
+
+    // 6. Verify 8-digit OTP -> issues single-use resetGrant (not usable as auth Bearer token)
+    const verifyOtpRes = await fetch(`${baseUrl}/api/auth/verify-reset-otp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, otp: otpCode2 })
+    });
+    assert.equal(verifyOtpRes.status, 200);
+    const verifyOtpBody = (await verifyOtpRes.json()) as any;
+    assert.ok(typeof verifyOtpBody.resetGrant === "string" && verifyOtpBody.resetGrant.length >= 32);
+
+    const grantAsLoginRes = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${verifyOtpBody.resetGrant}` }
+    });
+    assert.equal(grantAsLoginRes.status, 401);
+
+    // 7. Complete password reset with grant -> revokes sessions + sends security notification email
     const resetRes = await fetch(`${baseUrl}/api/reset-password`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        token: forgotBody.resetToken,
+        grantToken: verifyOtpBody.resetGrant,
         password: updatedPass,
         confirmPassword: updatedPass
       })
     });
     assert.equal(resetRes.status, 200);
 
-    // Reusing the same reset token fails
+    const changedAlertMail = emailSvc.getCapturedTestEmails().find((m) => m.to === email && /Password Was Changed/i.test(m.subject));
+    assert.ok(changedAlertMail, "Expected password-changed security notification email");
+
+    // Reusing the same reset grant fails
     const replayRes = await fetch(`${baseUrl}/api/reset-password`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        token: forgotBody.resetToken,
+        grantToken: verifyOtpBody.resetGrant,
         password: updatedPass,
         confirmPassword: updatedPass
       })
@@ -1341,6 +1437,7 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
         })
       });
       assert.equal(prodLoginRes.status, 200);
+      const prodLoginJson = (await prodLoginRes.json()) as any;
       const setCookies = prodLoginRes.headers.getSetCookie();
       assert.ok(setCookies.length >= 2);
       for (const rawCookie of setCookies) {
@@ -1355,7 +1452,21 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
       });
       assert.equal(prodForgotRes.status, 503);
       const prodForgotBody = (await prodForgotRes.json()) as any;
-      assert.equal(prodForgotBody.error.code, "SMTP_NOT_CONFIGURED");
+      assert.equal(prodForgotBody.error.code, "EMAIL_PROVIDER_NOT_CONFIGURED");
+
+      // Also verify spoofed PDF magic bytes and empty interview evaluation are rejected
+      const spoofedPdfForm = new FormData();
+      spoofedPdfForm.append(
+        "resume",
+        new Blob(["<html><script>alert(1)</script>Not a real PDF</html>"], { type: "application/pdf" }),
+        "spoofed.pdf"
+      );
+      const spoofRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${prodLoginJson.accessToken}` },
+        body: spoofedPdfForm
+      });
+      assert.equal(spoofRes.status, 400);
     } finally {
       (ENV as any).NODE_ENV = prevEnv;
     }

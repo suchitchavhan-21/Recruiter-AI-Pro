@@ -418,7 +418,10 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
     return list;
   }, [securityHighlights, mySecurity]);
 
-  const systemHealthy = !error && (securityHighlights?.tokenReuseAlerts7d ?? 0) === 0;
+  const systemHealthy =
+    !error &&
+    (systemHealth ? systemHealth.databaseOk !== false : true) &&
+    (securityHighlights?.tokenReuseAlerts7d ?? 0) === 0;
 
   return (
     <div className="neural-admin-shell neural-ambient-canvas flex w-full">
@@ -722,15 +725,66 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
               onResultFilterChange={setAuditResultFilter}
               onExport={async (format) => {
                 try {
-                  await executeWithStepUp(
-                    (t) => adminFetch(`/api/admin/audit-logs/export?format=${format}`, {}, t),
-                    async (data) => {
-                      setNotice(
-                        `Audit logs exported (${format.toUpperCase()}) · ${data?.count ?? auditLogs.length} entries recorded.`
-                      );
-                      await loadConsoleData();
+                  const downloadExport = async (overrideToken?: string) => {
+                    const res = await adminFetch(
+                      `/api/admin/audit-logs/export?format=${format}`,
+                      {},
+                      overrideToken
+                    );
+                    if (res.status === 403) {
+                      const errPayload = await res.json().catch(() => ({}));
+                      if (errPayload?.error?.code === "STEP_UP_REQUIRED") {
+                        return { stepUpRequired: true as const, res };
+                      }
+                      throw new Error(errPayload?.error?.message || "Audit export forbidden.");
                     }
-                  );
+                    if (!res.ok) {
+                      const errPayload = await res.json().catch(() => ({}));
+                      throw new Error(errPayload?.error?.message || "Audit export failed.");
+                    }
+                    const contentType = res.headers.get("content-type") || "";
+                    if (format === "csv" || contentType.includes("text/csv")) {
+                      const csvText = await res.text();
+                      const blob = new Blob([csvText], { type: "text/csv;charset=utf-8" });
+                      const objUrl = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = objUrl;
+                      a.download = `admin-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
+                      document.body.appendChild(a);
+                      a.click();
+                      document.body.removeChild(a);
+                      URL.revokeObjectURL(objUrl);
+                      const rowCount = Math.max(0, csvText.split("\n").length - 1);
+                      return { stepUpRequired: false as const, count: rowCount };
+                    }
+                    const jsonPayload = await res.json();
+                    const blob = new Blob([JSON.stringify(jsonPayload, null, 2)], { type: "application/json" });
+                    const objUrl = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = objUrl;
+                    a.download = `admin-audit-logs-${new Date().toISOString().slice(0, 10)}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(objUrl);
+                    return { stepUpRequired: false as const, count: jsonPayload?.count ?? auditLogs.length };
+                  };
+
+                  const attempt = await downloadExport();
+                  if (attempt.stepUpRequired) {
+                    setStepUpError("");
+                    setPendingRetry(() => async (freshToken: string) => {
+                      const retried = await downloadExport(freshToken);
+                      if (!retried.stepUpRequired) {
+                        setNotice(`Audit logs downloaded (${format.toUpperCase()}) · ${retried.count} entries.`);
+                        await loadConsoleData();
+                      }
+                    });
+                    setStepUpOpen(true);
+                    return;
+                  }
+                  setNotice(`Audit logs downloaded (${format.toUpperCase()}) · ${attempt.count} entries.`);
+                  await loadConsoleData();
                 } catch (err: any) {
                   setError(err?.message || "Audit export failed.");
                 }

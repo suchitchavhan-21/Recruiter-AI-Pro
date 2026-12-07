@@ -1,7 +1,7 @@
 import { Response } from "express";
 import multer from "multer";
 import { z } from "zod";
-import { extractDocumentText } from "../services/fileParser.service";
+import { extractDocumentText, sanitizeUploadFilename } from "../services/fileParser.service";
 import { scanResumeContent } from "../services/gemini.service";
 import { extractDeterministicATSMetrics } from "../services/atsParser.service";
 import { recordAIServiceUsage } from "../middleware/aiQuota";
@@ -19,17 +19,25 @@ import { AuthenticatedRequest } from "../middleware/auth";
 import { ENV } from "../config/env";
 import { parsePaginationQuery } from "../middleware/validate";
 
+function isAcceptedResumeFile(mimeType: string, fileName: string): boolean {
+  const lower = (fileName || "").toLowerCase();
+  const mime = (mimeType || "").toLowerCase();
+  const hasAllowedExt = /\.(pdf|docx|doc|txt)$/i.test(lower);
+  const hasAllowedMime = ENV.ALLOWED_MIME_TYPES.includes(mime);
+  if (hasAllowedExt && (!mime || mime === "application/octet-stream" || hasAllowedMime)) {
+    return true;
+  }
+  return hasAllowedMime && (!lower.includes(".") || hasAllowedExt);
+}
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: ENV.MAX_FILE_SIZE_BYTES },
-  fileFilter: (req, file, cb) => {
-    if (
-      ENV.ALLOWED_MIME_TYPES.includes(file.mimetype) ||
-      file.originalname.match(/\.(pdf|docx|doc|txt)$/i)
-    ) {
+  fileFilter: (_req, file, cb) => {
+    if (isAcceptedResumeFile(file.mimetype, file.originalname)) {
       cb(null, true);
     } else {
-      const uploadErr = new Error("Invalid file format. Only PDF, DOCX, and TXT files are accepted.") as Error & {
+      const uploadErr = new Error("Invalid file format. Only PDF, DOCX, DOC, and TXT files are accepted.") as Error & {
         statusCode?: number;
         code?: string;
       };
@@ -46,13 +54,6 @@ export const updateResumeSchema = z.object({
   atsScore: z.number().min(0).max(100),
   matchScore: z.number().min(0).max(100).optional()
 });
-
-function isAcceptedResumeFile(mimeType: string, fileName: string): boolean {
-  return (
-    ENV.ALLOWED_MIME_TYPES.includes(mimeType) ||
-    /\.(pdf|docx|doc|txt)$/i.test(fileName)
-  );
-}
 
 // 1. UPLOAD & SCAN RESUME (supports multipart file, JSON base64Data, or plain resumeText)
 export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res: Response) {
@@ -74,7 +75,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   const jobDescription = rawJobDescription.trim().slice(0, 15000);
 
   if (req.file) {
-    fileName = req.file.originalname;
+    fileName = sanitizeUploadFilename(req.file.originalname, "Uploaded_Resume.pdf");
     fileSize = req.file.size;
     mimeType = req.file.mimetype;
 
@@ -97,7 +98,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
         error: { code: "EMPTY_FILE", message: "Uploaded file payload is empty." }
       });
     }
-    fileName = req.body.fileName || "Uploaded_Resume.pdf";
+    fileName = sanitizeUploadFilename(req.body.fileName, "Uploaded_Resume.pdf");
     mimeType = req.body.fileType || "application/pdf";
 
     if (!isAcceptedResumeFile(mimeType, fileName)) {
@@ -137,7 +138,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
     }
   } else if (typeof req.body?.resumeText === "string" && req.body.resumeText.trim().length > 0) {
     resumeText = req.body.resumeText;
-    fileName = req.body.fileName || "Pasted_Resume.txt";
+    fileName = sanitizeUploadFilename(req.body.fileName, "Pasted_Resume.txt");
     fileSize = Buffer.byteLength(resumeText, "utf8");
     mimeType = "text/plain";
   } else {

@@ -623,6 +623,7 @@ export default function EnterpriseResumeScanner({
               </div>
               <div className="pt-4 border-t border-[var(--border-hairline)] max-w-md mx-auto text-xs text-[var(--text-muted)] leading-relaxed space-y-1">
                 <p>Single-column linear PDF or DOCX files preserve section order cleanly.</p>
+                <p>ATS scores measure deterministic structure and keyword alignment and do not guarantee hiring decisions.</p>
                 <p className="text-[var(--warning)]">
                   Remove sensitive government IDs or confidential employer data before uploading.
                 </p>

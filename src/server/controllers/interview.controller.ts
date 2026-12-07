@@ -44,7 +44,12 @@ export const liveVoiceTokenSchema = z.object({
   companyName: z.string().max(200).optional(),
   questionText: z.string().max(2000).optional(),
   expectedFocus: z.string().max(500).optional(),
-  persona: z.string().max(50).optional()
+  persona: z.string().max(50).optional(),
+  interviewerCount: z.union([z.number(), z.string()]).optional(),
+  speakerName: z.string().max(120).optional(),
+  speakerRole: z.string().max(160).optional(),
+  speakerFocus: z.string().max(200).optional(),
+  voiceName: z.enum(["Aoede", "Charon", "Puck"]).optional()
 });
 
 export const generateDraftAnswerSchema = z.object({
@@ -156,8 +161,17 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
 
   const targetRole = role || jd || "Software Engineer";
   const targetCompany = company || companyName || "Target Company";
-  const count = parseInt(String(interviewerCount || "1"), 10);
+  const count = Math.max(1, Math.min(3, parseInt(String(interviewerCount || "1"), 10) || 1));
   const rawPairs = qaPairs || qaList || answers || [];
+  if (!Array.isArray(rawPairs) || rawPairs.length === 0) {
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "EMPTY_INTERVIEW_TRANSCRIPT",
+        message: "At least one interview question/response pair is required for evaluation."
+      }
+    });
+  }
 
   const normalizedQAPairs: Array<{
     questionId: number;
@@ -185,6 +199,7 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
       company: targetCompany,
       difficulty: difficulty || "Senior",
       interviewerCount: count,
+      persona: typeof req.body?.persona === "string" ? req.body.persona : "mentor",
       qaPairs: normalizedQAPairs
     });
 
@@ -485,13 +500,29 @@ export async function issueLiveVoiceTokenHandler(req: AuthenticatedRequest, res:
   }
 
   try {
-    const { role, companyName, questionText, expectedFocus, persona } = req.body || {};
+    const {
+      role,
+      companyName,
+      questionText,
+      expectedFocus,
+      persona,
+      interviewerCount,
+      speakerName,
+      speakerRole,
+      speakerFocus,
+      voiceName
+    } = req.body || {};
     const tokenPayload = await createLiveInterviewToken({
       role,
       companyName,
       questionText,
       expectedFocus,
-      persona
+      persona,
+      interviewerCount: interviewerCount ? Number(interviewerCount) : undefined,
+      speakerName,
+      speakerRole,
+      speakerFocus,
+      voiceName
     });
     await recordAIServiceUsage(req.user.userId, "live_voice_session", tokenPayload.model, 250);
     return res.status(200).json({

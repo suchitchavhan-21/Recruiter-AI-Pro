@@ -61,6 +61,7 @@ export default function JobsExplorer({
   const [logStatus, setLogStatus] = useState<JobApplication["status"]>("Submitted");
   const [logNotes, setLogNotes] = useState("");
   const [logError, setLogError] = useState("");
+  const [trackerActionError, setTrackerActionError] = useState("");
   const [isSavingLog, setIsSavingLog] = useState(false);
 
   useEscapeClose(isLogModalOpen, () => setIsLogModalOpen(false));
@@ -187,30 +188,38 @@ export default function JobsExplorer({
   };
 
   const handleUpdateTrackedStatus = async (appId: string, nextStatus: JobApplication["status"]) => {
+    setTrackerActionError("");
     try {
       const res = await apiFetch(`/api/applications/${encodeURIComponent(appId)}/status`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus })
       });
-      if (res.ok) {
-        onApplicationStatusChange?.(appId, nextStatus);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setTrackerActionError(err?.error?.message || "Failed to update application status.");
+        return;
       }
+      onApplicationStatusChange?.(appId, nextStatus);
     } catch {
-      // Retain existing status if offline
+      setTrackerActionError("Network error while updating application status.");
     }
   };
 
   const handleDeleteTrackedApplication = async (appId: string) => {
+    setTrackerActionError("");
     try {
       const res = await apiFetch(`/api/applications/${encodeURIComponent(appId)}`, {
         method: "DELETE"
       });
-      if (res.ok) {
-        onApplicationDeleted?.(appId);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setTrackerActionError(err?.error?.message || "Failed to delete application.");
+        return;
       }
+      onApplicationDeleted?.(appId);
     } catch {
-      // Retain existing list if offline
+      setTrackerActionError("Network error while removing application.");
     }
   };
 
@@ -223,6 +232,11 @@ export default function JobsExplorer({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
+      {trackerActionError && (
+        <div role="alert" className="p-3 rounded-xl bg-[var(--bg-card)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+          {trackerActionError}
+        </div>
+      )}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div className="space-y-1">
           <span className="text-xs font-mono text-[var(--text-muted)] block">

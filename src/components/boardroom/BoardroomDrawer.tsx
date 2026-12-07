@@ -41,6 +41,7 @@ interface BoardroomDrawerProps {
   formatTime: (sec: number) => string;
   onSubmitAnswer: (skip?: boolean) => void;
   isLastQuestion: boolean;
+  liveVoiceStatus?: "idle" | "connecting" | "live" | "disconnected";
 }
 
 export function BoardroomDrawer({
@@ -68,7 +69,8 @@ export function BoardroomDrawer({
   getDynamicCoachFeedback,
   formatTime,
   onSubmitAnswer,
-  isLastQuestion
+  isLastQuestion,
+  liveVoiceStatus = "idle"
 }: BoardroomDrawerProps) {
   if (!sidebarType) return null;
 
@@ -497,38 +499,68 @@ export function BoardroomDrawer({
                 </div>
               </div>
 
-              {/* Evaluation Grid */}
-              <div className="grid grid-cols-3 gap-2">
-                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.5)) : 0} label="Response Depth" color="var(--accent)" />
-                <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.2)) : 0} label="Technical Depth" color="var(--accent-ink)" />
-                <ProgressRing percent={Math.round(((currentQuestionIndex + 1) / totalQuestions) * 100)} label="Pacing" color="var(--text-secondary)" />
-                <ProgressRing percent={hasTypedAnswer ? 85 : 0} label="STAR Method" color="var(--positive)" />
-                <ProgressRing percent={90} label="Delivery Mode" color="var(--warning)" />
-                <ProgressRing percent={100} label="Context Match" color="var(--positive)" />
-              </div>
+              {/* Evaluation Grid (Real Measured Transcript Telemetry) */}
+              {(() => {
+                const starChecksCount = [checkSituation, checkTask, checkAction, checkResult].filter(Boolean).length;
+                const starPct = Math.round((starChecksCount / 4) * 100);
+                const focusHitRatio = (() => {
+                  const tokens = (currentQuestion.expectedFocus || "")
+                    .toLowerCase()
+                    .split(/[^a-z0-9]+/)
+                    .filter((t) => t.length >= 4);
+                  if (tokens.length === 0 || !hasTypedAnswer) return 0;
+                  const lowerAns = answerText.toLowerCase();
+                  const hits = tokens.filter((t) => lowerAns.includes(t)).length;
+                  return Math.min(100, Math.round((hits / tokens.length) * 100));
+                })();
+                const pacingPct = Math.round(((currentQuestionIndex + 1) / Math.max(1, totalQuestions)) * 100);
+                const deliveryModeLabel =
+                  liveVoiceStatus === "live"
+                    ? "Gemini Live"
+                    : isListening
+                      ? "Web Speech"
+                      : "Typed Text";
 
-              {/* Parameters review */}
-              <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 space-y-2">
-                <span className="text-xs font-mono text-[var(--text-muted)] block">Session parameters</span>
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
-                    <span className="text-[var(--text-secondary)]">Questions Completed</span>
-                    <span className="font-mono text-[var(--text-primary)] tabular-nums">{currentQuestionIndex + 1} of {totalQuestions}</span>
-                  </div>
-                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
-                    <span className="text-[var(--text-secondary)]">Elapsed Time</span>
-                    <span className="font-mono text-[var(--text-primary)] tabular-nums">{formatTime(duration)}</span>
-                  </div>
-                  <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
-                    <span className="text-[var(--text-secondary)]">Question Stage</span>
-                    <span className="text-[var(--accent-ink)] font-mono">Architecture Scale</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-[var(--text-secondary)]">Evaluation Difficulty</span>
-                    <span className="font-mono text-[var(--text-primary)]">Senior / Staff</span>
-                  </div>
-                </div>
-              </div>
+                return (
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      <ProgressRing percent={hasTypedAnswer ? Math.min(100, Math.round(currentWords * 1.5)) : 0} label="Response Depth" color="var(--accent)" />
+                      <ProgressRing percent={focusHitRatio} label="Rubric Focus" color="var(--accent-ink)" />
+                      <ProgressRing percent={pacingPct} label="Pacing" color="var(--text-secondary)" />
+                      <ProgressRing percent={starPct} label="STAR Signals" color="var(--positive)" />
+                      <ProgressRing percent={currentWords > 0 ? Math.min(100, Math.round((currentWords / 90) * 100)) : 0} label="Completeness" color="var(--warning)" />
+                      <ProgressRing percent={hasTypedAnswer ? Math.round((starPct + focusHitRatio) / 2) : 0} label="Overall Readiness" color="var(--positive)" />
+                    </div>
+
+                    {/* Parameters review */}
+                    <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 space-y-2">
+                      <span className="text-xs font-mono text-[var(--text-muted)] block">Session parameters</span>
+                      <div className="space-y-1.5 text-xs">
+                        <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                          <span className="text-[var(--text-secondary)]">Questions Completed</span>
+                          <span className="font-mono text-[var(--text-primary)] tabular-nums">{currentQuestionIndex + 1} of {totalQuestions}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                          <span className="text-[var(--text-secondary)]">Elapsed Time</span>
+                          <span className="font-mono text-[var(--text-primary)] tabular-nums">{formatTime(duration)}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                          <span className="text-[var(--text-secondary)]">Question Track</span>
+                          <span className="text-[var(--accent-ink)] font-mono capitalize">{currentQuestion.type}</span>
+                        </div>
+                        <div className="flex justify-between border-b border-[var(--border-hairline)] pb-1.5">
+                          <span className="text-[var(--text-secondary)]">Input Mode</span>
+                          <span className="font-mono text-[var(--text-primary)]">{deliveryModeLabel}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-[var(--text-secondary)]">Target Role</span>
+                          <span className="font-mono text-[var(--text-primary)] truncate max-w-[160px]">{roleName}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         );
