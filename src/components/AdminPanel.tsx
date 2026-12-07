@@ -426,7 +426,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
     (securityHighlights?.tokenReuseAlerts7d ?? 0) === 0;
 
   return (
-    <div className="neural-admin-shell neural-ambient-canvas flex w-full relative">
+    <div className="neural-admin-shell neural-ambient-canvas flex w-full overflow-x-hidden relative">
       <NeuralPathwayCanvas intensity="minimal" className="fixed inset-0 z-0 opacity-65" />
       <AdminNeuralSidebar
         items={navItems}
@@ -474,7 +474,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
           })}
         </div>
 
-        <main className="flex-1 px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-9 max-w-[1440px] w-full mx-auto space-y-8">
+        <main className="flex-1 min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-9 max-w-[1440px] w-full mx-auto space-y-8">
           {error && (
             <div className="px-4 py-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-[#F87171] text-[13px] flex items-center gap-2.5">
               <AlertCircle className="h-4 w-4 shrink-0" />

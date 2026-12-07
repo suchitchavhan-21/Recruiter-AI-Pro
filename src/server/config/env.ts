@@ -6,7 +6,7 @@ dotenv.config();
 
 const DEFAULT_LOCAL_APP_URL = "http://localhost:3000";
 
-// Use configured secret (>= 16 chars) when provided; otherwise generate a cryptographically strong 256-bit in-memory fallback.
+// Require configured secret (>= 16 chars) in strict production unless ALLOW_EPHEMERAL_SECRETS=true is explicitly set.
 function getOrGenerateSecret(envVarName: string): string {
   const value = process.env[envVarName];
   if (value && value.trim().length >= 16) {
@@ -14,9 +14,15 @@ function getOrGenerateSecret(envVarName: string): string {
   }
 
   if (process.env.NODE_ENV === "production") {
-    console.warn(
-      `[SECURITY WARN] ${envVarName} is not configured (or shorter than 16 chars) in production. Falling back to an ephemeral 256-bit in-memory signing key.`
-    );
+    if (process.env.ALLOW_EPHEMERAL_SECRETS === "true") {
+      console.warn(
+        `[SECURITY WARN] ${envVarName} is missing or <16 chars with ALLOW_EPHEMERAL_SECRETS=true; using ephemeral signing key.`
+      );
+    } else {
+      throw new Error(
+        `[SECURITY FATAL] ${envVarName} must be set to at least 16 characters when NODE_ENV=production.`
+      );
+    }
   }
 
   // Generates 256-bit cryptographic random key in memory

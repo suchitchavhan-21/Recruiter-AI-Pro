@@ -757,7 +757,15 @@ export function getDatabase(): DatabaseSync {
         fs.mkdirSync(dir, { recursive: true });
       }
       fs.accessSync(dir, fs.constants.W_OK);
-    } catch {
+      if (fs.existsSync(resolvedPath)) {
+        fs.accessSync(resolvedPath, fs.constants.R_OK | fs.constants.W_OK);
+      }
+    } catch (accessErr) {
+      if (ENV.NODE_ENV === "production" && process.env.ALLOW_EPHEMERAL_DB_FALLBACK !== "true") {
+        throw new Error(
+          `[SQLITE FATAL] Configured DATABASE_PATH (${resolvedPath}) is not writable in production: ${(accessErr as Error).message}`
+        );
+      }
       resolvedPath = path.join(os.tmpdir(), "recruiter_ai.db");
       console.warn(`[SQLITE] Data directory not writable; falling back to ${resolvedPath}`);
     }
@@ -766,7 +774,7 @@ export function getDatabase(): DatabaseSync {
   const db = new DatabaseSync(resolvedPath);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
-  if (targetPath !== ":memory:") {
+  if (resolvedPath !== ":memory:") {
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA synchronous = NORMAL;");
   }
@@ -786,7 +794,7 @@ export function getDatabase(): DatabaseSync {
   ensureColumnExists(db, "sessions", "mfa_verified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumnExists(db, "sessions", "auth_time", "INTEGER NOT NULL DEFAULT 0");
 
-  if (targetPath !== ":memory:") {
+  if (resolvedPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);
   }
 

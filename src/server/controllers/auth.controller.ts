@@ -383,6 +383,16 @@ export async function registerHandler(req: Request, res: Response) {
     });
   }
 
+  if (ENV.NODE_ENV === "production" && !isEmailDeliveryConfigured()) {
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "EMAIL_PROVIDER_NOT_CONFIGURED",
+        message: "Account registration is temporarily unavailable because outbound email verification is not configured."
+      }
+    });
+  }
+
   const passwordHash = await bcrypt.hash(password, 10);
   const rawVerificationToken = crypto.randomBytes(32).toString("hex");
   const verificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();

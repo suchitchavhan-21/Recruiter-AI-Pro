@@ -195,7 +195,7 @@ export function AdminManagersSection({
                   }
                 });
               }}
-              className="flex flex-col sm:flex-row gap-3"
+              className="flex flex-col lg:flex-row gap-3"
             >
               <input
                 type="email"
@@ -203,13 +203,13 @@ export function AdminManagersSection({
                 value={inviteEmail}
                 onChange={(e) => setInviteEmail(e.target.value)}
                 placeholder="operator@company.com"
-                className="flex-1 h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
+                className="flex-1 min-w-0 h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
               />
               <select
                 aria-label="Target admin role"
                 value={inviteRole}
                 onChange={(e) => setInviteRole(e.target.value as Exclude<UserRole, "candidate">)}
-                className="h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
+                className="h-11 min-w-0 px-3.5 rounded-xl neural-input text-[13.5px]"
               >
                 <option value="support_admin">Support Admin</option>
                 <option value="ai_ops_admin">AI / Operations Admin</option>

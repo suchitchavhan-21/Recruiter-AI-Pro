@@ -2243,4 +2243,85 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     const apiBody = (await apiRes.json()) as any;
     assert.equal(apiBody.error.code, "METHOD_NOT_ALLOWED");
   });
+
+  it("enforces fail-fast production secrets and blocks orphaned unverified registrations when email delivery is unconfigured", async () => {
+    // QA-BUG-001: Missing JWT_SECRET in NODE_ENV=production throws [SECURITY FATAL] unless ALLOW_EPHEMERAL_SECRETS=true
+    const strictFail = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "-e", "import './src/server/config/env.ts'"],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          JWT_SECRET: "",
+          JWT_REFRESH_SECRET: "",
+          ALLOW_EPHEMERAL_SECRETS: ""
+        },
+        encoding: "utf8"
+      }
+    );
+    assert.notEqual(strictFail.status, 0);
+    assert.match(`${strictFail.stderr || ""}${strictFail.stdout || ""}`, /SECURITY FATAL/);
+
+    const ephemeralOptIn = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "-e", "import './src/server/config/env.ts'; console.log('OPT_IN_OK');"],
+      {
+        cwd: process.cwd(),
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          JWT_SECRET: "",
+          JWT_REFRESH_SECRET: "",
+          ALLOW_EPHEMERAL_SECRETS: "true"
+        },
+        encoding: "utf8"
+      }
+    );
+    assert.equal(ephemeralOptIn.status, 0);
+    assert.match(ephemeralOptIn.stdout || "", /OPT_IN_OK/);
+
+    // QA-BUG-003: Registration in production without outbound email returns 503 and creates zero orphan rows
+    const { ENV } = await import("../config/env");
+    const prevEnv = ENV.NODE_ENV;
+    (ENV as any).NODE_ENV = "production";
+    const orphanEmail = `prod-no-mail-${Date.now()}@example.com`;
+    try {
+      const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: "Production No Mail User",
+          email: orphanEmail,
+          phoneNumber: "+1 555-902-1122",
+          password: "StrongPassword!2026",
+          confirmPassword: "StrongPassword!2026",
+          agreeTerms: true
+        })
+      });
+      assert.equal(regRes.status, 503);
+      const regBody = (await regRes.json()) as any;
+      assert.equal(regBody.error.code, "EMAIL_PROVIDER_NOT_CONFIGURED");
+      const created = await findUserByEmail(orphanEmail);
+      assert.equal(created, null);
+
+      // QA-BUG-002: Unwritable DATABASE_PATH in production fails loudly unless ALLOW_EPHEMERAL_DB_FALLBACK=true
+      const prevDbPath = process.env.DATABASE_PATH;
+      const blockerFile = path.join(os.tmpdir(), `qa-db-blocker-${Date.now()}.txt`);
+      fs.writeFileSync(blockerFile, "not a directory", "utf8");
+      try {
+        process.env.DATABASE_PATH = path.join(blockerFile, "sub", "prod.db");
+        closeDatabase();
+        assert.throws(() => getDatabase(), /SQLITE FATAL/);
+      } finally {
+        process.env.DATABASE_PATH = prevDbPath;
+        closeDatabase();
+        getDatabase();
+        try { fs.rmSync(blockerFile, { force: true }); } catch {}
+      }
+    } finally {
+      (ENV as any).NODE_ENV = prevEnv;
+    }
+  });
 });
