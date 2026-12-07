@@ -70,8 +70,10 @@ export const ENV = {
   // JWT & Security Secrets
   JWT_SECRET: getOrGenerateSecret("JWT_SECRET"),
   JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET"),
-  // Admin Dashboard Access Control
-  ADMIN_PASSCODE: process.env.ADMIN_PASSCODE || "",
+  // One-time Super Admin Bootstrap & Security Policy Config
+  INITIAL_SUPER_ADMIN_TOKEN: (process.env.INITIAL_SUPER_ADMIN_TOKEN || "").trim(),
+  ALLOW_LEGACY_JSON_IMPORT: process.env.ALLOW_LEGACY_JSON_IMPORT === "true",
+  REQUIRE_ADMIN_MFA: process.env.REQUIRE_ADMIN_MFA === "true",
   ALLOW_ADMIN_DB_RESET: process.env.ALLOW_ADMIN_DB_RESET === "true",
 
   // SMTP Email Server (Optional)

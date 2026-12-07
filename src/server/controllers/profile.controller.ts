@@ -25,6 +25,8 @@ import {
 } from "../middleware/auth";
 import { parsePaginationQuery, safeProfilePhotoSchema, strongPasswordSchema } from "../middleware/validate";
 import { parseClientAgent } from "./auth.controller";
+import { getPermissionsForRole } from "../db/repository";
+import { ROLE_METADATA, isAdminRole } from "../security/rbac";
 
 export const updateProfileSchema = z.object({
   fullName: z.string().min(1, "Full name must not be empty").optional().nullable(),
@@ -44,6 +46,9 @@ export async function getProfileHandler(req: AuthenticatedRequest, res: Response
     return res.status(404).json({ success: false, error: { code: "USER_NOT_FOUND", message: "User not found." } });
   }
 
+  const meta = ROLE_METADATA[user.role];
+  const permissions = isAdminRole(user.role) ? await getPermissionsForRole(user.role) : [];
+
   const userObj = {
     id: user.id,
     fullName: user.fullName,
@@ -52,7 +57,10 @@ export async function getProfileHandler(req: AuthenticatedRequest, res: Response
     phoneNumber: user.phoneNumber || "",
     profilePhoto: user.profilePhoto,
     role: user.role,
-    roleTitle: user.role === "admin" ? "System Administrator" : "Candidate Engineer",
+    roleTitle: meta.name,
+    isAdmin: meta.isAdmin,
+    permissions,
+    mfaEnabled: Boolean(user.mfaEnabled),
     emailVerified: user.emailVerified,
     createdAt: user.createdAt,
     lastLogin: user.lastLogin
@@ -148,6 +156,8 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
   });
 
   const finalUser = updatedUser || user;
+  const meta = ROLE_METADATA[finalUser.role];
+  const permissions = isAdminRole(finalUser.role) ? await getPermissionsForRole(finalUser.role) : [];
   const userObj = {
     id: finalUser.id,
     fullName: finalUser.fullName,
@@ -156,7 +166,10 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
     phoneNumber: finalUser.phoneNumber || "",
     profilePhoto: finalUser.profilePhoto,
     role: finalUser.role,
-    roleTitle: finalUser.role === "admin" ? "System Administrator" : "Candidate Engineer",
+    roleTitle: meta.name,
+    isAdmin: meta.isAdmin,
+    permissions,
+    mfaEnabled: Boolean(finalUser.mfaEnabled),
     emailVerified: finalUser.emailVerified,
     updatedAt: finalUser.updatedAt
   };

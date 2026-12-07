@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
 import { Loader, Moon, Sun } from "lucide-react";
 import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
-import { InterviewSession } from "./types";
+import { InterviewSession, isClientAdminRole } from "./types";
 import { useAuthWorkspace } from "./hooks/useAuthWorkspace";
 import { useInterviewFlow } from "./hooks/useInterviewFlow";
 
@@ -189,7 +189,8 @@ export default function App() {
 
   const handleSetTab = (tab: string) => {
     interviewFlow.clearReplayReport();
-    if (tab === "admin" && workspace.currentUser?.role !== "admin") {
+    const isAdminUser = Boolean(workspace.currentUser?.isAdmin || isClientAdminRole(workspace.currentUser?.role));
+    if (tab === "admin" && !isAdminUser) {
       navigateTo("home");
       return;
     }
@@ -197,7 +198,8 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (workspace.currentUser && activeTab === "admin" && workspace.currentUser.role !== "admin") {
+    const isAdminUser = Boolean(workspace.currentUser?.isAdmin || isClientAdminRole(workspace.currentUser?.role));
+    if (workspace.currentUser && activeTab === "admin" && !isAdminUser) {
       navigateTo("home");
     }
   }, [activeTab, workspace.currentUser, navigateTo]);
@@ -493,7 +495,9 @@ export default function App() {
 
             {!interviewFlow.isEvaluationLoading && activeTab === "rag" && <RAGKnowledgeHub />}
 
-            {!interviewFlow.isEvaluationLoading && activeTab === "admin" && currentUser?.role === "admin" && (
+            {!interviewFlow.isEvaluationLoading &&
+              activeTab === "admin" &&
+              Boolean(currentUser?.isAdmin || isClientAdminRole(currentUser?.role)) && (
               <AdminPanel currentUser={currentUser} />
             )}
             </Suspense>

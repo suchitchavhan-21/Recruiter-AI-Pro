@@ -2,17 +2,24 @@ import { Request, Response, NextFunction } from "express";
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import { ENV } from "../config/env";
-import { findSessionById, findUserById } from "../db/repository";
-import { isHttpsRequest } from "./security";
+import {
+  findSessionById,
+  findUserById,
+  getPlatformSettings,
+  getPermissionsForRole,
+  insertAuditLog
+} from "../db/repository";
+import { isHttpsRequest, resolveClientIp } from "./security";
+import { isAdminRole, PermissionKey, UserRole } from "../security/rbac";
+import { ObservedRequest } from "./observability";
 
 /**
- * Constant-time comparison for administrator passcodes using SHA-256 digests
- * to prevent timing side-channel leaks regardless of passcode length.
+ * Constant-time SHA-256 digest comparison for one-time initial Super Admin bootstrap tokens.
  */
-export function verifyAdminPasscodeSafe(candidateKey?: string): boolean {
-  const expected = ENV.ADMIN_PASSCODE.trim();
-  const provided = (candidateKey || "").trim();
-  if (!expected || !provided) {
+export function verifyBootstrapTokenSafe(candidateToken?: string): boolean {
+  const expected = ENV.INITIAL_SUPER_ADMIN_TOKEN.trim();
+  const provided = (candidateToken || "").trim();
+  if (!expected || expected.length < 16 || !provided) {
     return false;
   }
   const expectedDigest = crypto.createHash("sha256").update(expected).digest();
@@ -20,21 +27,28 @@ export function verifyAdminPasscodeSafe(candidateKey?: string): boolean {
   return crypto.timingSafeEqual(expectedDigest, providedDigest);
 }
 
-export interface AuthenticatedRequest extends Request {
+export interface AuthenticatedRequest extends ObservedRequest {
   user?: {
     userId: string;
     email: string;
-    role: "candidate" | "admin";
+    role: UserRole;
+    permissions: PermissionKey[];
     sessionId?: string;
+    mfaVerified?: boolean;
+    mfaEnabled?: boolean;
+    authTime?: number;
   };
 }
 
 export interface AccessTokenPayload {
   userId: string;
   email: string;
-  role: "candidate" | "admin";
+  role: UserRole;
   sid?: string;
   tokenVersion?: number;
+  mfaVerified?: boolean;
+  authTime?: number;
+  purpose?: "access";
   iat?: number;
   exp?: number;
 }
@@ -42,9 +56,11 @@ export interface AccessTokenPayload {
 export function signAccessToken(payload: {
   userId: string;
   email: string;
-  role: "candidate" | "admin";
+  role: UserRole;
   sid?: string;
   tokenVersion?: number;
+  mfaVerified?: boolean;
+  authTime?: number;
 }): string {
   return jwt.sign(
     {
@@ -52,11 +68,52 @@ export function signAccessToken(payload: {
       email: payload.email,
       role: payload.role,
       ...(payload.sid ? { sid: payload.sid } : {}),
-      tokenVersion: payload.tokenVersion ?? 0
+      tokenVersion: payload.tokenVersion ?? 0,
+      mfaVerified: Boolean(payload.mfaVerified),
+      authTime: payload.authTime ?? Math.floor(Date.now() / 1000),
+      purpose: "access"
     },
     ENV.JWT_SECRET,
     { expiresIn: "15m" }
   );
+}
+
+export function signMfaChallengeToken(userId: string): string {
+  return jwt.sign(
+    { userId, purpose: "mfa_login" },
+    ENV.JWT_SECRET,
+    { expiresIn: "5m", jwtid: crypto.randomUUID() }
+  );
+}
+
+export function verifyMfaChallengeToken(token: string): { userId: string } | null {
+  try {
+    const payload = jwt.verify(token, ENV.JWT_SECRET) as { userId?: string; purpose?: string };
+    if (payload?.purpose !== "mfa_login" || !payload.userId) return null;
+    return { userId: payload.userId };
+  } catch {
+    return null;
+  }
+}
+
+export function signStepUpToken(userId: string, sessionId?: string): string {
+  return jwt.sign(
+    { userId, sid: sessionId || "", purpose: "admin_step_up" },
+    ENV.JWT_SECRET,
+    { expiresIn: "10m", jwtid: crypto.randomUUID() }
+  );
+}
+
+export function verifyStepUpToken(token: string, expectedUserId: string): boolean {
+  try {
+    const payload = jwt.verify(token, ENV.JWT_SECRET) as {
+      userId?: string;
+      purpose?: string;
+    };
+    return payload?.purpose === "admin_step_up" && payload.userId === expectedUserId;
+  } catch {
+    return false;
+  }
 }
 
 export function signRefreshToken(payload: { userId: string }): string {
@@ -72,7 +129,10 @@ export type VerifyTokenResult =
 
 export function verifyAccessTokenDetailed(token: string): VerifyTokenResult {
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET) as AccessTokenPayload;
+    const payload = jwt.verify(token, ENV.JWT_SECRET) as AccessTokenPayload & { purpose?: string };
+    if (payload.purpose && payload.purpose !== "access") {
+      return { ok: false, reason: "invalid" };
+    }
     return { ok: true, payload };
   } catch (err: any) {
     if (err?.name === "TokenExpiredError") {
@@ -133,7 +193,6 @@ export function clearAuthCookies(res: Response, req?: Request) {
 export async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   let token: string | undefined = req.cookies?.access_token;
 
-  // Header fallback for programmatic clients / iframe isolation
   if (!token && req.headers.authorization) {
     const parts = req.headers.authorization.split(" ");
     if (parts.length === 2 && parts[0] === "Bearer") {
@@ -211,11 +270,18 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       }
     }
 
+    // Load live permissions from SQLite RBAC role_permissions (deny by default for candidates)
+    const permissions = isAdminRole(user.role) ? await getPermissionsForRole(user.role) : [];
+
     req.user = {
       userId: user.id,
       email: user.email,
       role: user.role,
-      sessionId: payload.sid
+      permissions,
+      sessionId: payload.sid,
+      mfaVerified: Boolean(payload.mfaVerified),
+      mfaEnabled: Boolean(user.mfaEnabled),
+      authTime: payload.authTime ?? payload.iat
     };
 
     next();
@@ -231,8 +297,33 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
   }
 }
 
+async function logAuthzDenied(
+  req: AuthenticatedRequest,
+  requiredPermissions: string[],
+  reason: string
+): Promise<void> {
+  try {
+    await insertAuditLog({
+      actorId: req.user?.userId || "anonymous",
+      actorEmail: req.user?.email || "",
+      actorRole: req.user?.role || "anonymous",
+      action: "AUTHZ_DENIED",
+      targetType: "endpoint",
+      targetId: `${req.method} ${req.baseUrl}${req.path}`,
+      result: "DENIED",
+      reason,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Authorization denied for ${req.method} ${req.originalUrl}: missing ${requiredPermissions.join(", ")}`
+    });
+  } catch (err) {
+    console.error("[AUDIT ERROR] Failed writing AUTHZ_DENIED entry:", err);
+  }
+}
+
 export function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction) {
-  if (!req.user || req.user.role !== "admin") {
+  if (!req.user || !isAdminRole(req.user.role) || !req.user.permissions.includes("admin:access")) {
+    void logAuthzDenied(req, ["admin:access"], "Non-admin user attempted admin access");
     return res.status(403).json({
       success: false,
       error: {
@@ -244,3 +335,81 @@ export function requireAdmin(req: AuthenticatedRequest, res: Response, next: Nex
   next();
 }
 
+export function requirePermission(...requiredPermissions: PermissionKey[]) {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    if (!req.user || !isAdminRole(req.user.role)) {
+      await logAuthzDenied(req, requiredPermissions, "Insufficient role for admin permission check");
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "FORBIDDEN",
+          message: "Access denied. Administrative privileges required."
+        }
+      });
+    }
+
+    const granted = new Set(req.user.permissions || []);
+    const missing = requiredPermissions.filter((perm) => !granted.has(perm));
+    if (missing.length > 0) {
+      await logAuthzDenied(req, missing, `Missing RBAC permission(s): ${missing.join(", ")}`);
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "INSUFFICIENT_PERMISSIONS",
+          message: `Access denied. Missing required permission: ${missing[0]}.`
+        }
+      });
+    }
+
+    next();
+  };
+}
+
+/**
+ * Enforces recent step-up verification (within 15 minutes of login/step-up) and MFA when required.
+ * Accepts valid X-Admin-Step-Up header token OR fresh session authentication.
+ */
+export async function requireFreshAdminAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
+  if (!req.user || !isAdminRole(req.user.role)) {
+    return res.status(403).json({
+      success: false,
+      error: { code: "FORBIDDEN", message: "Administrative access required." }
+    });
+  }
+
+  const settings = await getPlatformSettings();
+  const requireMfaPolicy = Boolean(settings.require_admin_mfa || req.user.mfaEnabled);
+
+  if (requireMfaPolicy && !req.user.mfaEnabled) {
+    await logAuthzDenied(req, ["mfa_enrolled"], "MFA enrollment required for critical admin action");
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "MFA_ENROLLMENT_REQUIRED",
+        message: "Multi-factor authentication (TOTP) must be enabled on your administrator account before performing critical operations."
+      }
+    });
+  }
+
+  const stepUpHeader = req.get("x-admin-step-up") || "";
+  if (stepUpHeader && verifyStepUpToken(stepUpHeader, req.user.userId)) {
+    return next();
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const authAgeSec = req.user.authTime ? nowSec - req.user.authTime : Infinity;
+  const freshWindowSec = 15 * 60;
+
+  if (authAgeSec <= freshWindowSec && (!requireMfaPolicy || req.user.mfaVerified)) {
+    return next();
+  }
+
+  await logAuthzDenied(req, ["fresh_auth"], "Step-up verification required for sensitive admin operation");
+  return res.status(403).json({
+    success: false,
+    error: {
+      code: "STEP_UP_REQUIRED",
+      message: "Please re-authenticate to confirm this sensitive administrative operation."
+    }
+  });
+}

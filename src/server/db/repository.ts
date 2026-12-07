@@ -9,9 +9,20 @@ import {
   JobApplicationRecord,
   SavedSTARStoryRecord,
   AdminAuditLog,
+  AdminInvitationRecord,
+  UserMfaRecord,
+  RoleRecord,
+  PlatformSettingsMap,
   AIUsageRecord
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
+import {
+  ALL_USER_ROLES,
+  PermissionKey,
+  UserRole,
+  isValidUserRole,
+  normalizeStoredRole
+} from "../security/rbac";
 
 export function generateUUID(): string {
   return crypto.randomUUID ? crypto.randomUUID() : "id-" + crypto.randomBytes(16).toString("hex");
@@ -77,15 +88,20 @@ function mapUserRow(row: any): User {
     phoneNumber: row.phone_number || "",
     passwordHash: row.password_hash,
     profilePhoto: row.profile_photo,
-    role: row.role === "admin" ? "admin" : "candidate",
+    role: normalizeStoredRole(row.role),
     provider: row.provider || "local",
     emailVerified: Boolean(row.email_verified),
     verificationToken: row.verification_token ?? undefined,
+    verificationTokenExpires: row.verification_token_expires ?? undefined,
     resetPasswordToken: row.reset_password_token ?? undefined,
     resetPasswordExpires: row.reset_password_expires ?? undefined,
     lastLogin: row.last_login ?? undefined,
     accountStatus: row.account_status,
     tokenVersion: typeof row.token_version === "number" ? row.token_version : 0,
+    failedLoginAttempts: typeof row.failed_login_attempts === "number" ? row.failed_login_attempts : 0,
+    lockedUntil: row.locked_until ?? undefined,
+    passwordResetRequired: Boolean(row.password_reset_required),
+    mfaEnabled: Boolean(row.mfa_enabled),
     createdAt: row.created_at,
     updatedAt: row.updated_at
   };
@@ -103,6 +119,8 @@ function mapSessionRow(row: any): UserSession {
     loginTime: row.login_time,
     logoutTime: row.logout_time ?? undefined,
     refreshTokenHash: row.refresh_token_hash,
+    rotatedFromSessionId: row.rotated_from_session_id ?? undefined,
+    revokeReason: row.revoke_reason ?? undefined,
     isActive: Boolean(row.is_active),
     expiresAt: row.expires_at
   };
@@ -204,12 +222,18 @@ function mapSTARStoryRow(row: any): SavedSTARStoryRecord {
 function mapAuditLogRow(row: any): AdminAuditLog {
   return {
     id: row.id,
-    adminUserId: row.admin_user_id,
-    adminEmail: row.admin_email,
+    actorId: row.actor_id,
+    actorEmail: row.actor_email,
+    actorRole: row.actor_role,
     action: row.action,
-    targetUserId: row.target_user_id ?? undefined,
-    details: row.details,
-    ipAddress: row.ip_address,
+    targetType: row.target_type,
+    targetId: row.target_id ?? undefined,
+    result: row.result || "SUCCESS",
+    reason: row.reason ?? undefined,
+    requestId: row.request_id || "",
+    ipAddress: row.ip_address || "unknown",
+    details: row.details || "",
+    metadata: row.metadata_json ? parseJsonSafe<Record<string, any> | undefined>(row.metadata_json, undefined) : undefined,
     timestamp: row.timestamp
   };
 }
@@ -224,15 +248,20 @@ const USER_UPDATE_MAP = {
   phoneNumber: { column: "phone_number" },
   passwordHash: { column: "password_hash" },
   profilePhoto: { column: "profile_photo" },
-  role: { column: "role" },
+  role: { column: "role", serialize: (v: unknown) => normalizeStoredRole(v) },
   provider: { column: "provider" },
   emailVerified: { column: "email_verified", serialize: (v: boolean) => (v ? 1 : 0) },
   verificationToken: { column: "verification_token" },
+  verificationTokenExpires: { column: "verification_token_expires" },
   resetPasswordToken: { column: "reset_password_token" },
   resetPasswordExpires: { column: "reset_password_expires" },
   lastLogin: { column: "last_login" },
   accountStatus: { column: "account_status" },
-  tokenVersion: { column: "token_version" }
+  tokenVersion: { column: "token_version" },
+  failedLoginAttempts: { column: "failed_login_attempts" },
+  lockedUntil: { column: "locked_until" },
+  passwordResetRequired: { column: "password_reset_required", serialize: (v: boolean) => (v ? 1 : 0) },
+  mfaEnabled: { column: "mfa_enabled", serialize: (v: boolean) => (v ? 1 : 0) }
 };
 
 export async function findUserById(id: string): Promise<User | null> {
@@ -262,6 +291,17 @@ export async function findUserByVerificationToken(token: string): Promise<User |
   return row ? mapUserRow(row) : null;
 }
 
+export async function findValidUserByVerificationToken(tokenHash: string): Promise<User | null> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const row = db
+    .prepare(
+      "SELECT * FROM users WHERE verification_token = ? AND (verification_token_expires IS NULL OR verification_token_expires > ?)"
+    )
+    .get(tokenHash, now);
+  return row ? mapUserRow(row) : null;
+}
+
 export async function findUserByResetToken(token: string): Promise<User | null> {
   const db = getDatabase();
   const now = new Date().toISOString();
@@ -273,12 +313,15 @@ export async function findUserByResetToken(token: string): Promise<User | null> 
 
 export async function insertUser(user: User): Promise<User> {
   const db = getDatabase();
+  const normalizedRole = normalizeStoredRole(user.role);
   db.prepare(`
     INSERT INTO users (
       id, full_name, email, phone_number, password_hash, profile_photo,
-      role, provider, email_verified, verification_token, reset_password_token,
-      reset_password_expires, last_login, account_status, token_version, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      role, provider, email_verified, verification_token, verification_token_expires,
+      reset_password_token, reset_password_expires, last_login, account_status,
+      token_version, failed_login_attempts, locked_until, password_reset_required,
+      mfa_enabled, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     user.id,
     user.fullName,
@@ -286,19 +329,29 @@ export async function insertUser(user: User): Promise<User> {
     user.phoneNumber || "",
     user.passwordHash,
     user.profilePhoto,
-    user.role,
+    normalizedRole,
     user.provider,
     user.emailVerified ? 1 : 0,
     user.verificationToken ?? null,
+    user.verificationTokenExpires ?? null,
     user.resetPasswordToken ?? null,
     user.resetPasswordExpires ?? null,
     user.lastLogin ?? null,
     user.accountStatus,
     user.tokenVersion ?? 0,
+    user.failedLoginAttempts ?? 0,
+    user.lockedUntil ?? null,
+    user.passwordResetRequired ? 1 : 0,
+    user.mfaEnabled ? 1 : 0,
     user.createdAt,
     user.updatedAt
   );
-  return user;
+  if (normalizedRole !== "candidate") {
+    db.prepare(
+      "INSERT OR IGNORE INTO user_roles (user_id, role_key, assigned_by, assigned_at) VALUES (?, ?, 'system', ?)"
+    ).run(user.id, normalizedRole, user.createdAt);
+  }
+  return { ...user, role: normalizedRole };
 }
 
 export async function incrementUserTokenVersion(id: string): Promise<number> {
@@ -355,8 +408,9 @@ export async function insertSession(session: UserSession): Promise<void> {
   db.prepare(`
     INSERT INTO sessions (
       id, user_id, device, browser, operating_system, ip_address, country,
-      login_time, logout_time, refresh_token_hash, is_active, expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      login_time, logout_time, refresh_token_hash, rotated_from_session_id,
+      revoke_reason, is_active, expires_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     session.id,
     session.userId,
@@ -368,6 +422,8 @@ export async function insertSession(session: UserSession): Promise<void> {
     session.loginTime,
     session.logoutTime ?? null,
     session.refreshTokenHash,
+    session.rotatedFromSessionId ?? null,
+    session.revokeReason ?? null,
     session.isActive ? 1 : 0,
     session.expiresAt
   );
@@ -377,7 +433,7 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
   const db = getDatabase();
   return runInTransaction(db, () => {
     const revRes = db
-      .prepare("UPDATE sessions SET is_active = 0, logout_time = ? WHERE id = ? AND is_active = 1")
+      .prepare("UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = 'ROTATED' WHERE id = ? AND is_active = 1")
       .run(new Date().toISOString(), oldSessionId);
     if (Number(revRes.changes || 0) === 0) {
       return false;
@@ -385,8 +441,9 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
     db.prepare(`
       INSERT INTO sessions (
         id, user_id, device, browser, operating_system, ip_address, country,
-        login_time, logout_time, refresh_token_hash, is_active, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        login_time, logout_time, refresh_token_hash, rotated_from_session_id,
+        revoke_reason, is_active, expires_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       newSession.id,
       newSession.userId,
@@ -398,6 +455,8 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
       newSession.loginTime,
       newSession.logoutTime ?? null,
       newSession.refreshTokenHash,
+      oldSessionId,
+      newSession.revokeReason ?? null,
       newSession.isActive ? 1 : 0,
       newSession.expiresAt
     );
@@ -420,25 +479,34 @@ export async function findSessionByTokenHash(tokenHash: string): Promise<UserSes
   return row ? mapSessionRow(row) : null;
 }
 
-export async function revokeSessionById(id: string): Promise<void> {
+export async function findSessionByTokenHashAny(tokenHash: string): Promise<UserSession | null> {
   const db = getDatabase();
-  db.prepare("UPDATE sessions SET is_active = 0, logout_time = ? WHERE id = ?").run(new Date().toISOString(), id);
+  const row = db.prepare("SELECT * FROM sessions WHERE refresh_token_hash = ?").get(tokenHash);
+  return row ? mapSessionRow(row) : null;
+}
+
+export async function revokeSessionById(id: string, reason = "REVOKED"): Promise<void> {
+  const db = getDatabase();
+  db.prepare("UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = ? WHERE id = ?").run(
+    new Date().toISOString(),
+    reason,
+    id
+  );
 }
 
 export async function revokeSessionByIdForUser(id: string, userId: string): Promise<boolean> {
   const db = getDatabase();
-  const res = db.prepare("UPDATE sessions SET is_active = 0, logout_time = ? WHERE id = ? AND user_id = ?").run(
-    new Date().toISOString(),
-    id,
-    userId
-  );
+  const res = db
+    .prepare("UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = 'USER_REVOKED' WHERE id = ? AND user_id = ?")
+    .run(new Date().toISOString(), id, userId);
   return res.changes > 0;
 }
 
-export async function revokeAllUserSessions(userId: string): Promise<void> {
+export async function revokeAllUserSessions(userId: string, reason = "SESSION_RESET"): Promise<void> {
   const db = getDatabase();
-  db.prepare("UPDATE sessions SET is_active = 0, logout_time = ? WHERE user_id = ? AND is_active = 1").run(
+  db.prepare("UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = ? WHERE user_id = ? AND is_active = 1").run(
     new Date().toISOString(),
+    reason,
     userId
   );
 }
@@ -844,39 +912,145 @@ export async function deleteSTARStoryById(id: string, userId: string): Promise<b
 }
 
 // ----------------------------------------------------
-// ADMIN AUDIT LOG REPOSITORY
+// ADMIN AUDIT LOG REPOSITORY (APPEND-ONLY)
 // ----------------------------------------------------
 
-export async function insertAuditLog(log: Omit<AdminAuditLog, "id" | "timestamp">): Promise<AdminAuditLog> {
+export interface InsertAdminAuditInput {
+  actorId: string;
+  actorEmail: string;
+  actorRole?: string;
+  action: string;
+  targetType?: string;
+  targetId?: string;
+  result?: "SUCCESS" | "DENIED" | "FAILURE";
+  reason?: string;
+  requestId?: string;
+  ipAddress: string;
+  details: string;
+  metadata?: Record<string, any>;
+}
+
+export async function insertAuditLog(log: InsertAdminAuditInput): Promise<AdminAuditLog> {
   const db = getDatabase();
   const entry: AdminAuditLog = {
     id: generateUUID(),
-    ...log,
+    actorId: log.actorId || "anonymous",
+    actorEmail: log.actorEmail || "",
+    actorRole: log.actorRole || "anonymous",
+    action: log.action,
+    targetType: log.targetType || "system",
+    targetId: log.targetId,
+    result: log.result || "SUCCESS",
+    reason: log.reason,
+    requestId: log.requestId || "",
+    ipAddress: log.ipAddress || "unknown",
+    details: log.details,
+    metadata: log.metadata,
     timestamp: new Date().toISOString()
   };
 
   db.prepare(`
-    INSERT INTO audit_logs (
-      id, admin_user_id, admin_email, action, target_user_id, details, ip_address, timestamp
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO admin_audit_logs (
+      id, actor_id, actor_email, actor_role, action, target_type, target_id,
+      result, reason, request_id, ip_address, details, metadata_json, timestamp
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     entry.id,
-    entry.adminUserId,
-    entry.adminEmail,
+    entry.actorId,
+    entry.actorEmail,
+    entry.actorRole,
     entry.action,
-    entry.targetUserId ?? null,
-    entry.details,
+    entry.targetType,
+    entry.targetId ?? null,
+    entry.result,
+    entry.reason ?? null,
+    entry.requestId,
     entry.ipAddress,
+    entry.details,
+    entry.metadata ? JSON.stringify(entry.metadata) : null,
     entry.timestamp
   );
 
   return entry;
 }
 
-export async function listAuditLogs(): Promise<AdminAuditLog[]> {
+export interface AuditLogFilterOptions {
+  limit?: number;
+  offset?: number;
+  action?: string;
+  actorId?: string;
+  targetType?: string;
+  result?: "SUCCESS" | "DENIED" | "FAILURE";
+  search?: string;
+}
+
+export async function listAuditLogs(options?: AuditLogFilterOptions): Promise<AdminAuditLog[]> {
   const db = getDatabase();
-  const rows = db.prepare("SELECT * FROM audit_logs ORDER BY timestamp DESC").all();
+  const conditions: string[] = [];
+  const params: SQLInputValue[] = [];
+
+  if (options?.action) {
+    conditions.push("action = ?");
+    params.push(options.action);
+  }
+  if (options?.actorId) {
+    conditions.push("actor_id = ?");
+    params.push(options.actorId);
+  }
+  if (options?.targetType) {
+    conditions.push("target_type = ?");
+    params.push(options.targetType);
+  }
+  if (options?.result) {
+    conditions.push("result = ?");
+    params.push(options.result);
+  }
+  if (options?.search) {
+    conditions.push("(actor_email LIKE ? OR action LIKE ? OR details LIKE ? OR target_id LIKE ?)");
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like, like, like);
+  }
+
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const limit = Math.max(1, Math.min(500, Math.floor(options?.limit ?? 100)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+
+  const rows = db
+    .prepare(`SELECT * FROM admin_audit_logs ${whereSql} ORDER BY timestamp DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
   return rows.map(mapAuditLogRow);
+}
+
+export async function countAuditLogs(options?: Omit<AuditLogFilterOptions, "limit" | "offset">): Promise<number> {
+  const db = getDatabase();
+  const conditions: string[] = [];
+  const params: SQLInputValue[] = [];
+
+  if (options?.action) {
+    conditions.push("action = ?");
+    params.push(options.action);
+  }
+  if (options?.actorId) {
+    conditions.push("actor_id = ?");
+    params.push(options.actorId);
+  }
+  if (options?.targetType) {
+    conditions.push("target_type = ?");
+    params.push(options.targetType);
+  }
+  if (options?.result) {
+    conditions.push("result = ?");
+    params.push(options.result);
+  }
+  if (options?.search) {
+    conditions.push("(actor_email LIKE ? OR action LIKE ? OR details LIKE ? OR target_id LIKE ?)");
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like, like, like);
+  }
+
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const row = db.prepare(`SELECT COUNT(*) AS count FROM admin_audit_logs ${whereSql}`).get(...params) as { count: number };
+  return row.count;
 }
 
 export async function insertAIUsageLog(entry: Omit<AIUsageRecord, "id" | "createdAt">): Promise<AIUsageRecord> {
@@ -904,7 +1078,7 @@ export async function countAIUsageLast24Hours(userId: string): Promise<number> {
   return row.count;
 }
 
-// Reset database utility (Admin only)
+// Reset database utility (Super Admin non-production utility; preserves immutable admin_audit_logs!)
 export async function resetDatabaseState(preserveAdminId?: string): Promise<void> {
   const db = getDatabase();
   runInTransaction(db, () => {
@@ -915,11 +1089,644 @@ export async function resetDatabaseState(preserveAdminId?: string): Promise<void
     db.exec("DELETE FROM resumes;");
     db.exec("DELETE FROM applications;");
     db.exec("DELETE FROM star_stories;");
-    db.exec("DELETE FROM audit_logs;");
     if (preserveAdminId) {
-      db.prepare("DELETE FROM users WHERE NOT (role = 'admin' AND id = ?)").run(preserveAdminId);
+      db.prepare("DELETE FROM users WHERE id != ? AND role != 'super_admin'").run(preserveAdminId);
     } else {
-      db.exec("DELETE FROM users WHERE role != 'admin';");
+      db.exec("DELETE FROM users WHERE role != 'super_admin';");
     }
   });
+}
+
+// ----------------------------------------------------
+// RBAC, MFA, INVITATIONS, SETTINGS & ADMIN QUERIES
+// ----------------------------------------------------
+
+export async function getPermissionsForRole(roleKey: UserRole): Promise<PermissionKey[]> {
+  const db = getDatabase();
+  const rows = db
+    .prepare("SELECT permission_key FROM role_permissions WHERE role_key = ?")
+    .all(roleKey) as Array<{ permission_key: PermissionKey }>;
+  return rows.map((r) => r.permission_key);
+}
+
+export async function listRolesWithPermissions(): Promise<RoleRecord[]> {
+  const db = getDatabase();
+  const roles = db.prepare("SELECT * FROM roles ORDER BY rank DESC").all() as Array<any>;
+  const mappings = db.prepare("SELECT role_key, permission_key FROM role_permissions").all() as Array<{
+    role_key: UserRole;
+    permission_key: PermissionKey;
+  }>;
+  const byRole = new Map<string, PermissionKey[]>();
+  for (const m of mappings) {
+    const arr = byRole.get(m.role_key) || [];
+    arr.push(m.permission_key);
+    byRole.set(m.role_key, arr);
+  }
+  return roles.map((r) => ({
+    key: r.key as UserRole,
+    name: r.name,
+    description: r.description,
+    rank: r.rank,
+    isSystem: Boolean(r.is_system),
+    permissions: byRole.get(r.key) || []
+  }));
+}
+
+export async function setPermissionsForRole(roleKey: UserRole, permissions: PermissionKey[]): Promise<PermissionKey[]> {
+  if (roleKey === "candidate") {
+    throw new Error("Cannot assign administrative permissions to candidate role.");
+  }
+  if (roleKey === "super_admin") {
+    throw new Error("Super Admin permissions cannot be reduced or altered.");
+  }
+  const db = getDatabase();
+  runInTransaction(db, () => {
+    db.prepare("DELETE FROM role_permissions WHERE role_key = ?").run(roleKey);
+    const ins = db.prepare("INSERT OR IGNORE INTO role_permissions (role_key, permission_key) VALUES (?, ?)");
+    const unique = Array.from(new Set<PermissionKey>(["admin:access", ...permissions]));
+    for (const perm of unique) {
+      ins.run(roleKey, perm);
+    }
+  });
+  return getPermissionsForRole(roleKey);
+}
+
+export async function assignUserRole(userId: string, roleKey: UserRole, assignedBy: string): Promise<User | null> {
+  if (!isValidUserRole(roleKey)) {
+    throw new Error("Invalid target role.");
+  }
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  runInTransaction(db, () => {
+    db.prepare(
+      "UPDATE users SET role = ?, token_version = COALESCE(token_version, 0) + 1, updated_at = ? WHERE id = ?"
+    ).run(roleKey, now, userId);
+    db.prepare("UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = 'ROLE_CHANGED' WHERE user_id = ? AND is_active = 1").run(
+      now,
+      userId
+    );
+    db.prepare("DELETE FROM user_roles WHERE user_id = ?").run(userId);
+    if (roleKey !== "candidate") {
+      db.prepare(
+        "INSERT INTO user_roles (user_id, role_key, assigned_by, assigned_at) VALUES (?, ?, ?, ?)"
+      ).run(userId, roleKey, assignedBy, now);
+    }
+  });
+  return findUserById(userId);
+}
+
+export async function countActiveSuperAdmins(): Promise<number> {
+  const db = getDatabase();
+  const row = db
+    .prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'super_admin' AND account_status = 'active'")
+    .get() as { count: number };
+  return row.count;
+}
+
+export async function getPlatformSettings(): Promise<PlatformSettingsMap> {
+  const db = getDatabase();
+  const rows = db.prepare("SELECT key, value_json, updated_at, updated_by FROM platform_settings").all() as Array<{
+    key: string;
+    value_json: string;
+    updated_at: string;
+    updated_by: string | null;
+  }>;
+  const map: Record<string, any> = {
+    initial_setup_completed: false,
+    maintenance_mode: false,
+    allow_registration: true,
+    require_admin_mfa: false,
+    max_failed_logins: 5,
+    lockout_minutes: 15,
+    ai_daily_user_limit: 100,
+    default_ai_model: "gemini-3.5-flash-lite"
+  };
+  let latestUpdated = "";
+  let latestBy = "system";
+  for (const r of rows) {
+    map[r.key] = parseJsonSafe(r.value_json, map[r.key]);
+    if (r.updated_at > latestUpdated) {
+      latestUpdated = r.updated_at;
+      latestBy = r.updated_by || "system";
+    }
+  }
+  return {
+    ...(map as PlatformSettingsMap),
+    updatedAt: latestUpdated || undefined,
+    updatedBy: latestBy
+  };
+}
+
+export async function updatePlatformSettings(
+  updates: Partial<Omit<PlatformSettingsMap, "initial_setup_completed" | "updatedAt" | "updatedBy">> & {
+    initial_setup_completed?: boolean;
+  },
+  updatedBy: string
+): Promise<PlatformSettingsMap> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const allowedKeys = new Set([
+    "initial_setup_completed",
+    "maintenance_mode",
+    "allow_registration",
+    "require_admin_mfa",
+    "max_failed_logins",
+    "lockout_minutes",
+    "ai_daily_user_limit",
+    "default_ai_model"
+  ]);
+  const stmt = db.prepare(`
+    INSERT INTO platform_settings (key, value_json, updated_at, updated_by)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET
+      value_json = excluded.value_json,
+      updated_at = excluded.updated_at,
+      updated_by = excluded.updated_by
+  `);
+  runInTransaction(db, () => {
+    for (const [k, v] of Object.entries(updates)) {
+      if (!allowedKeys.has(k) || v === undefined) continue;
+      stmt.run(k, JSON.stringify(v), now, updatedBy);
+    }
+  });
+  return getPlatformSettings();
+}
+
+export async function getUserMfa(userId: string): Promise<UserMfaRecord | null> {
+  const db = getDatabase();
+  const row = db.prepare("SELECT * FROM user_mfa WHERE user_id = ?").get(userId) as any;
+  if (!row) return null;
+  return {
+    userId: row.user_id,
+    secretEncrypted: row.secret_encrypted,
+    recoveryCodesHash: parseJsonSafe<string[]>(row.recovery_codes_hash_json, []),
+    enabled: Boolean(row.enabled),
+    verifiedAt: row.verified_at ?? undefined,
+    updatedAt: row.updated_at
+  };
+}
+
+export async function upsertUserMfa(record: UserMfaRecord): Promise<void> {
+  const db = getDatabase();
+  runInTransaction(db, () => {
+    db.prepare(`
+      INSERT INTO user_mfa (user_id, secret_encrypted, recovery_codes_hash_json, enabled, verified_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        secret_encrypted = excluded.secret_encrypted,
+        recovery_codes_hash_json = excluded.recovery_codes_hash_json,
+        enabled = excluded.enabled,
+        verified_at = excluded.verified_at,
+        updated_at = excluded.updated_at
+    `).run(
+      record.userId,
+      record.secretEncrypted,
+      JSON.stringify(record.recoveryCodesHash || []),
+      record.enabled ? 1 : 0,
+      record.verifiedAt ?? null,
+      record.updatedAt
+    );
+    db.prepare("UPDATE users SET mfa_enabled = ?, updated_at = ? WHERE id = ?").run(
+      record.enabled ? 1 : 0,
+      record.updatedAt,
+      record.userId
+    );
+  });
+}
+
+export async function insertAdminInvitation(inv: AdminInvitationRecord): Promise<AdminInvitationRecord> {
+  const db = getDatabase();
+  db.prepare(`
+    INSERT INTO admin_invitations (
+      id, email, target_role, token_hash, invited_by, invited_by_email,
+      status, expires_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    inv.id,
+    inv.email.toLowerCase().trim(),
+    inv.targetRole,
+    inv.tokenHash,
+    inv.invitedBy,
+    inv.invitedByEmail,
+    inv.status,
+    inv.expiresAt,
+    inv.createdAt
+  );
+  return inv;
+}
+
+export async function findValidInvitationByTokenHash(tokenHash: string): Promise<AdminInvitationRecord | null> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const row = db
+    .prepare("SELECT * FROM admin_invitations WHERE token_hash = ? AND status = 'pending' AND expires_at > ?")
+    .get(tokenHash, now) as any;
+  if (!row) return null;
+  return {
+    id: row.id,
+    email: row.email,
+    targetRole: row.target_role,
+    tokenHash: row.token_hash,
+    invitedBy: row.invited_by,
+    invitedByEmail: row.invited_by_email,
+    status: row.status,
+    expiresAt: row.expires_at,
+    acceptedAt: row.accepted_at ?? undefined,
+    acceptedUserId: row.accepted_user_id ?? undefined,
+    revokedAt: row.revoked_at ?? undefined,
+    createdAt: row.created_at
+  };
+}
+
+export async function listAdminInvitations(): Promise<AdminInvitationRecord[]> {
+  const db = getDatabase();
+  const rows = db.prepare("SELECT * FROM admin_invitations ORDER BY created_at DESC LIMIT 100").all() as any[];
+  const now = new Date().toISOString();
+  return rows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    targetRole: row.target_role,
+    tokenHash: "", // never expose stored token hash in lists
+    invitedBy: row.invited_by,
+    invitedByEmail: row.invited_by_email,
+    status: row.status === "pending" && row.expires_at <= now ? "expired" : row.status,
+    expiresAt: row.expires_at,
+    acceptedAt: row.accepted_at ?? undefined,
+    acceptedUserId: row.accepted_user_id ?? undefined,
+    revokedAt: row.revoked_at ?? undefined,
+    createdAt: row.created_at
+  }));
+}
+
+export async function markInvitationAccepted(id: string, acceptedUserId: string): Promise<void> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  db.prepare("UPDATE admin_invitations SET status = 'accepted', accepted_at = ?, accepted_user_id = ? WHERE id = ?").run(
+    now,
+    acceptedUserId,
+    id
+  );
+}
+
+export async function revokeAdminInvitation(id: string): Promise<boolean> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const res = db
+    .prepare("UPDATE admin_invitations SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = 'pending'")
+    .run(now, id);
+  return res.changes > 0;
+}
+
+export async function listUsersAdmin(options: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  role?: string;
+  status?: string;
+}): Promise<{ users: User[]; total: number }> {
+  const db = getDatabase();
+  const conditions: string[] = [];
+  const params: SQLInputValue[] = [];
+  if (options.search) {
+    conditions.push("(email LIKE ? OR full_name LIKE ?)");
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like);
+  }
+  if (options.role && ALL_USER_ROLES.includes(options.role as UserRole)) {
+    conditions.push("role = ?");
+    params.push(options.role);
+  }
+  if (options.status && ["active", "inactive", "blocked"].includes(options.status)) {
+    conditions.push("account_status = ?");
+    params.push(options.status);
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 50)));
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+
+  const rows = db
+    .prepare(`SELECT * FROM users ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset);
+  const countRow = db.prepare(`SELECT COUNT(*) AS count FROM users ${whereSql}`).get(...params) as { count: number };
+  return { users: rows.map(mapUserRow), total: countRow.count };
+}
+
+export async function listSessionsAdmin(options?: {
+  limit?: number;
+  offset?: number;
+  activeOnly?: boolean;
+  userId?: string;
+}): Promise<{
+  sessions: Array<UserSession & { userEmail: string; userRole: UserRole; userName: string }>;
+  total: number;
+}> {
+  const db = getDatabase();
+  const conditions: string[] = [];
+  const params: SQLInputValue[] = [];
+  if (options?.activeOnly) {
+    conditions.push("s.is_active = 1 AND s.expires_at > ?");
+    params.push(new Date().toISOString());
+  }
+  if (options?.userId) {
+    conditions.push("s.user_id = ?");
+    params.push(options.userId);
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+
+  const rows = db
+    .prepare(
+      `SELECT s.*, u.email AS user_email, u.role AS user_role, u.full_name AS user_name
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       ${whereSql}
+       ORDER BY s.login_time DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, limit, offset) as any[];
+  const countRow = db
+    .prepare(`SELECT COUNT(*) AS count FROM sessions s ${whereSql}`)
+    .get(...params) as { count: number };
+
+  return {
+    sessions: rows.map((row) => ({
+      ...mapSessionRow(row),
+      refreshTokenHash: "",
+      userEmail: row.user_email,
+      userRole: normalizeStoredRole(row.user_role),
+      userName: row.user_name
+    })),
+    total: countRow.count
+  };
+}
+
+export async function getAdminOverviewStats() {
+  const db = getDatabase();
+  const nowIso = new Date().toISOString();
+  const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+
+  const totalUsers = (db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count;
+  const activeAdmins = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE role != 'candidate' AND account_status = 'active'").get() as {
+      count: number;
+    }
+  ).count;
+  const suspendedUsers = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE account_status != 'active'").get() as { count: number }
+  ).count;
+  const activeSessions = (
+    db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE is_active = 1 AND expires_at > ?").get(nowIso) as {
+      count: number;
+    }
+  ).count;
+  const interviewsCount = (db.prepare("SELECT COUNT(*) AS count FROM interviews").get() as { count: number }).count;
+  const resumesCount = (db.prepare("SELECT COUNT(*) AS count FROM resumes").get() as { count: number }).count;
+  const aiCalls24h = (
+    db.prepare("SELECT COUNT(*) AS count FROM ai_usage_logs WHERE created_at > ?").get(dayAgoIso) as { count: number }
+  ).count;
+  const ragDocsCount = (db.prepare("SELECT COUNT(*) AS count FROM rag_documents").get() as { count: number }).count;
+  const denied24h = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM admin_audit_logs WHERE result IN ('DENIED', 'FAILURE') AND timestamp > ?")
+      .get(dayAgoIso) as { count: number }
+  ).count;
+
+  const roleBreakdown = db
+    .prepare("SELECT role, COUNT(*) AS count FROM users GROUP BY role")
+    .all() as Array<{ role: string; count: number }>;
+
+  return {
+    totalUsers,
+    activeAdmins,
+    suspendedUsers,
+    activeSessions,
+    interviewsCount,
+    resumesCount,
+    aiCalls24h,
+    ragDocsCount,
+    deniedOrFailed24h: denied24h,
+    roleBreakdown
+  };
+}
+
+export async function getSecurityPostureSummary() {
+  const db = getDatabase();
+  const nowIso = new Date().toISOString();
+  const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+
+  const totalAdmins = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE role != 'candidate'").get() as { count: number }
+  ).count;
+  const adminsWithMfa = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE role != 'candidate' AND mfa_enabled = 1").get() as {
+      count: number;
+    }
+  ).count;
+  const lockedAccounts = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE locked_until IS NOT NULL AND locked_until > ?").get(nowIso) as {
+      count: number;
+    }
+  ).count;
+  const passwordResetPending = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE password_reset_required = 1").get() as { count: number }
+  ).count;
+  const failedLogins24h = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM admin_audit_logs WHERE action IN ('LOGIN_FAILED', 'ADMIN_LOGIN_FAILED', 'MFA_FAILED') AND timestamp > ?")
+      .get(dayAgoIso) as { count: number }
+  ).count;
+  const deniedAuthz24h = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM admin_audit_logs WHERE action = 'AUTHZ_DENIED' AND timestamp > ?")
+      .get(dayAgoIso) as { count: number }
+  ).count;
+  const tokenReuseAlerts7d = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM admin_audit_logs WHERE action = 'REFRESH_TOKEN_REUSE_DETECTED' AND timestamp > ?")
+      .get(weekAgoIso) as { count: number }
+  ).count;
+  const pendingInvitations = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM admin_invitations WHERE status = 'pending' AND expires_at > ?")
+      .get(nowIso) as { count: number }
+  ).count;
+
+  return {
+    totalAdmins,
+    adminsWithMfa,
+    lockedAccounts,
+    passwordResetPending,
+    failedLogins24h,
+    deniedAuthz24h,
+    tokenReuseAlerts7d,
+    pendingInvitations
+  };
+}
+
+export async function getAIUsageSummary(days = 7) {
+  const db = getDatabase();
+  const clampedDays = Math.max(1, Math.min(90, Math.floor(days)));
+  const cutoffIso = new Date(Date.now() - clampedDays * 24 * 60 * 60 * 1000).toISOString();
+
+  const totals = db
+    .prepare(
+      "SELECT COUNT(*) AS totalCalls, COALESCE(SUM(estimated_tokens), 0) AS totalTokens FROM ai_usage_logs WHERE created_at > ?"
+    )
+    .get(cutoffIso) as { totalCalls: number; totalTokens: number };
+
+  const byAction = db
+    .prepare(
+      "SELECT action, COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ? GROUP BY action ORDER BY calls DESC"
+    )
+    .all(cutoffIso) as Array<{ action: string; calls: number; tokens: number }>;
+
+  const byModel = db
+    .prepare(
+      "SELECT model, COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ? GROUP BY model ORDER BY calls DESC"
+    )
+    .all(cutoffIso) as Array<{ model: string; calls: number; tokens: number }>;
+
+  const topUsers = db
+    .prepare(
+      `SELECT l.user_id AS userId, u.email AS email, COUNT(*) AS calls, COALESCE(SUM(l.estimated_tokens), 0) AS tokens
+       FROM ai_usage_logs l
+       JOIN users u ON u.id = l.user_id
+       WHERE l.created_at > ?
+       GROUP BY l.user_id
+       ORDER BY calls DESC LIMIT 10`
+    )
+    .all(cutoffIso) as Array<{ userId: string; email: string; calls: number; tokens: number }>;
+
+  return {
+    windowDays: clampedDays,
+    totalCalls: totals.totalCalls,
+    totalTokens: totals.totalTokens,
+    byAction,
+    byModel,
+    topUsers
+  };
+}
+
+export async function listRagDocumentsAdmin(options?: { limit?: number; offset?: number }) {
+  const db = getDatabase();
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+
+  const rows = db
+    .prepare(
+      `SELECT d.id, d.owner_id, u.email AS owner_email, d.title, d.character_count, d.chunk_count, d.metadata_json, d.created_at
+       FROM rag_documents d
+       LEFT JOIN users u ON u.id = d.owner_id
+       ORDER BY d.created_at DESC LIMIT ? OFFSET ?`
+    )
+    .all(limit, offset) as any[];
+
+  const totals = db
+    .prepare(
+      "SELECT COUNT(*) AS docCount, COALESCE(SUM(chunk_count), 0) AS chunkCount FROM rag_documents"
+    )
+    .get() as { docCount: number; chunkCount: number };
+
+  return {
+    documents: rows.map((r) => ({
+      id: r.id,
+      ownerId: r.owner_id,
+      ownerEmail: r.owner_email || "global",
+      title: r.title,
+      characterCount: r.character_count,
+      chunkCount: r.chunk_count,
+      metadata: parseJsonSafe(r.metadata_json, {}),
+      createdAt: r.created_at
+    })),
+    totalDocuments: totals.docCount,
+    totalChunks: totals.chunkCount
+  };
+}
+
+export async function listInterviewsMetadataAdmin(options?: { limit?: number; offset?: number; search?: string }) {
+  const db = getDatabase();
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const params: SQLInputValue[] = [];
+  let whereSql = "";
+  if (options?.search) {
+    whereSql = "WHERE i.company LIKE ? OR i.role LIKE ? OR u.email LIKE ?";
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like, like);
+  }
+  const rows = db
+    .prepare(
+      `SELECT i.id, i.user_id, u.email AS user_email, i.company, i.role, i.difficulty, i.persona, i.state, i.score, i.time_taken, i.created_at
+       FROM interviews i
+       JOIN users u ON u.id = i.user_id
+       ${whereSql}
+       ORDER BY i.created_at DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, limit, offset) as any[];
+  const total = (
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM interviews i JOIN users u ON u.id = i.user_id ${whereSql}`)
+      .get(...params) as { count: number }
+  ).count;
+
+  return {
+    interviews: rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      userEmail: r.user_email,
+      company: r.company,
+      role: r.role,
+      difficulty: r.difficulty,
+      persona: r.persona,
+      state: r.state,
+      score: r.score,
+      timeTaken: r.time_taken,
+      createdAt: r.created_at
+    })),
+    total
+  };
+}
+
+export async function listResumesMetadataAdmin(options?: { limit?: number; offset?: number; search?: string }) {
+  const db = getDatabase();
+  const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
+  const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const params: SQLInputValue[] = [];
+  let whereSql = "";
+  if (options?.search) {
+    whereSql = "WHERE r.resume_name LIKE ? OR r.target_role LIKE ? OR u.email LIKE ?";
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like, like);
+  }
+  const rows = db
+    .prepare(
+      `SELECT r.id, r.user_id, u.email AS user_email, r.resume_name, r.file_size, r.file_mime_type, r.ats_score, r.match_score, r.target_role, r.created_at
+       FROM resumes r
+       JOIN users u ON u.id = r.user_id
+       ${whereSql}
+       ORDER BY r.created_at DESC LIMIT ? OFFSET ?`
+    )
+    .all(...params, limit, offset) as any[];
+  const total = (
+    db
+      .prepare(`SELECT COUNT(*) AS count FROM resumes r JOIN users u ON u.id = r.user_id ${whereSql}`)
+      .get(...params) as { count: number }
+  ).count;
+
+  return {
+    resumes: rows.map((r) => ({
+      id: r.id,
+      userId: r.user_id,
+      userEmail: r.user_email,
+      resumeName: r.resume_name,
+      fileSize: r.file_size,
+      fileMimeType: r.file_mime_type,
+      atsScore: r.ats_score,
+      matchScore: r.match_score ?? undefined,
+      targetRole: r.target_role ?? undefined,
+      createdAt: r.created_at
+    })),
+    total
+  };
 }

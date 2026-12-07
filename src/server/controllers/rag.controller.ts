@@ -20,6 +20,7 @@ import {
 } from "../services/ragLocal.service";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { recordAIServiceUsage } from "../middleware/aiQuota";
+import { ENV } from "../config/env";
 import multer from "multer";
 
 export const ragSearchSchema = z.object({
@@ -40,9 +41,10 @@ function sendRagProxyError(res: Response, error: unknown, fallbackMessage: strin
       error: error.message
     });
   }
+  const safeMsg = ENV.NODE_ENV === "production" ? fallbackMessage : (error as any)?.message || fallbackMessage;
   return res.status(503).json({
     success: false,
-    error: (error as any)?.message || fallbackMessage
+    error: safeMsg
   });
 }
 

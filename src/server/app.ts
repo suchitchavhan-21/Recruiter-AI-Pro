@@ -17,17 +17,24 @@ import { adminRouter } from "./routes/admin.routes";
 import { createRagRouter } from "./routes/rag.routes";
 
 // Import legacy handler bridges for 100% backward compatibility with all client components
-import { 
-  registerHandler, 
-  loginHandler, 
-  logoutHandler, 
-  refreshTokenHandler, 
-  verifyEmailHandler, 
-  forgotPasswordHandler, 
-  resetPasswordHandler, 
+import {
+  registerHandler,
+  loginHandler,
+  verifyMfaLoginHandler,
+  logoutHandler,
+  refreshTokenHandler,
+  verifyEmailHandler,
+  forgotPasswordHandler,
+  resetPasswordHandler,
+  getBootstrapStatusHandler,
+  bootstrapSuperAdminHandler,
+  acceptAdminInvitationHandler,
   getMeHandler,
   registerSchema,
   loginSchema,
+  mfaVerifyLoginSchema,
+  bootstrapSuperAdminSchema,
+  acceptInvitationSchema,
   forgotPasswordSchema,
   resetPasswordSchema
 } from "./controllers/auth.controller";
@@ -172,9 +179,13 @@ export function createExpressApp(): express.Application {
   // DIRECT BACKWARD-COMPATIBLE API BRIDGES
   // (Guarantees every frontend button & fetch url continues working instantly)
   // ----------------------------------------------------
-  // Auth Bridges
+  // Auth & Controlled Bootstrap Bridges
+  app.get("/api/bootstrap/status", getBootstrapStatusHandler);
+  app.post("/api/bootstrap/super-admin", authLimiter, validateBody(bootstrapSuperAdminSchema), bootstrapSuperAdminHandler);
   app.post("/api/register", authLimiter, validateBody(registerSchema), registerHandler);
   app.post("/api/login", authLimiter, validateBody(loginSchema), loginHandler);
+  app.post("/api/auth/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
+  app.post("/api/auth/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
   app.post("/api/logout", requireAuth, logoutHandler);
   app.post("/api/refresh-token", refreshTokenHandler);
   app.get("/api/verify-email", verifyEmailHandler);

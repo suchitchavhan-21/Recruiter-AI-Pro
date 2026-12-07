@@ -1,15 +1,16 @@
 import { apiFetch } from "../../lib/api";
-import { 
-  AuthResponse, 
-  LoginRequest, 
-  RegisterRequest, 
-  ForgotPasswordRequest, 
-  ResetPasswordRequest 
+import {
+  AcceptInvitationRequest,
+  AuthResponse,
+  LoginRequest,
+  RegisterRequest,
+  ForgotPasswordRequest,
+  ResetPasswordRequest
 } from "./authTypes";
 
 export class AuthService {
   /**
-   * Log in user with email & password (optional adminKey)
+   * Log in user with email & password (plus optional MFA code)
    */
   static async login(data: LoginRequest): Promise<AuthResponse> {
     const res = await apiFetch("/api/login", {
@@ -18,7 +19,8 @@ export class AuthService {
       body: JSON.stringify({
         email: data.email.trim(),
         password: data.password,
-        adminKey: data.adminKey?.trim() || undefined
+        ...(data.mfaCode ? { mfaCode: data.mfaCode.trim() } : {}),
+        ...(data.recoveryCode ? { recoveryCode: data.recoveryCode.trim() } : {})
       })
     });
 
@@ -37,7 +39,43 @@ export class AuthService {
   }
 
   /**
-   * Register candidate or administrator account
+   * Complete second-step MFA challenge during sign-in
+   */
+  static async verifyMfaLogin(payload: {
+    mfaChallengeToken: string;
+    code?: string;
+    recoveryCode?: string;
+  }): Promise<AuthResponse> {
+    const res = await apiFetch("/api/auth/mfa/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error?.message || body?.message || "Invalid MFA verification code.");
+    }
+    return body as AuthResponse;
+  }
+
+  /**
+   * Accept single-use administrator invitation token
+   */
+  static async acceptInvitation(data: AcceptInvitationRequest): Promise<AuthResponse> {
+    const res = await apiFetch("/api/auth/accept-invitation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data)
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error?.message || body?.message || "Failed to accept administrator invitation.");
+    }
+    return body as AuthResponse;
+  }
+
+  /**
+   * Register candidate account
    */
   static async register(data: RegisterRequest): Promise<AuthResponse> {
     const res = await apiFetch("/api/register", {
@@ -50,8 +88,7 @@ export class AuthService {
         password: data.password,
         confirmPassword: data.confirmPassword,
         profilePhoto: data.profilePhoto,
-        agreeTerms: data.agreeTerms,
-        adminKey: data.adminKey?.trim() || undefined
+        agreeTerms: data.agreeTerms
       })
     });
 

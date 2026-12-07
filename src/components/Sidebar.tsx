@@ -11,7 +11,7 @@ import {
   Database,
   ShieldAlert
 } from "lucide-react";
-import { UserProfile } from "../types";
+import { UserProfile, isClientAdminRole } from "../types";
 
 interface SidebarProps {
   activeTab: string;
@@ -35,7 +35,7 @@ export default function Sidebar({
     { id: "dashboard", label: "Dashboard", icon: BarChart3 },
     { id: "study", label: "Study Hub", icon: BookOpen },
     { id: "profile", label: "Profile", icon: User },
-    ...(currentUser?.role === "admin"
+    ...(isClientAdminRole(currentUser?.role) || currentUser?.isAdmin
       ? [{ id: "admin", label: "Admin Console", icon: ShieldAlert }]
       : [])
   ];
@@ -140,7 +140,7 @@ export default function Sidebar({
               {currentUser?.name || "Candidate"}
             </h4>
             <p className="text-[11px] text-[var(--text-muted)] truncate font-mono">
-              {currentUser?.role === "admin" ? "Administrator" : currentUser?.roleTitle || "Candidate Engineer"}
+              {currentUser?.roleTitle || (isClientAdminRole(currentUser?.role) ? "Administrator" : "Candidate Engineer")}
             </p>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />

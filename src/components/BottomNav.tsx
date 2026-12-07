@@ -10,7 +10,7 @@ import {
   Database,
   ShieldAlert
 } from "lucide-react";
-import { UserProfile } from "../types";
+import { UserProfile, isClientAdminRole } from "../types";
 
 interface BottomNavProps {
   activeTab: string;
@@ -28,7 +28,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
     { id: "dashboard", label: "Analytics", icon: BarChart3 },
     { id: "study", label: "Study", icon: BookOpen },
     { id: "profile", label: "Profile", icon: User },
-    ...(currentUser?.role === "admin"
+    ...(isClientAdminRole(currentUser?.role) || currentUser?.isAdmin
       ? [{ id: "admin", label: "Admin", icon: ShieldAlert }]
       : [])
   ];

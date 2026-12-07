@@ -127,14 +127,34 @@ export interface JobApplication {
   department?: string;
 }
 
+export type UserRole =
+  | "candidate"
+  | "support_admin"
+  | "ai_ops_admin"
+  | "security_auditor"
+  | "platform_admin"
+  | "super_admin";
+
+export function isClientAdminRole(role?: string | null): boolean {
+  return Boolean(
+    role &&
+      role !== "candidate" &&
+      ["support_admin", "ai_ops_admin", "security_auditor", "platform_admin", "super_admin", "admin"].includes(role)
+  );
+}
+
 export interface UserProfile {
   id: string;
   name: string;
+  fullName?: string;
   email: string;
   roleTitle: string;
   joinedAt: string;
   avatarEmoji: string;
-  role?: "candidate" | "admin";
+  role?: UserRole;
+  isAdmin?: boolean;
+  permissions?: string[];
+  mfaEnabled?: boolean;
   profilePhoto?: string;
   phoneNumber?: string;
 }

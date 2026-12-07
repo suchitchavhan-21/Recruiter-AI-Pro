@@ -1,4 +1,4 @@
-import { UserProfile } from "../../types";
+import { UserRole } from "../../types";
 
 export interface User {
   id: string;
@@ -6,7 +6,11 @@ export interface User {
   email: string;
   phoneNumber?: string;
   profilePhoto?: string;
-  role: "candidate" | "admin";
+  role: UserRole;
+  roleTitle?: string;
+  isAdmin?: boolean;
+  permissions?: string[];
+  mfaEnabled?: boolean;
   emailVerified: boolean;
   createdAt?: string;
   lastLogin?: string;
@@ -15,6 +19,8 @@ export interface User {
 export interface AuthResponse {
   success: boolean;
   message?: string;
+  requiresMfa?: boolean;
+  mfaChallengeToken?: string;
   accessToken?: string;
   refreshToken?: string;
   user?: User;
@@ -34,7 +40,8 @@ export interface AuthResponse {
 export interface LoginRequest {
   email: string;
   password: string;
-  adminKey?: string;
+  mfaCode?: string;
+  recoveryCode?: string;
   rememberMe?: boolean;
 }
 
@@ -46,7 +53,14 @@ export interface RegisterRequest {
   confirmPassword: string;
   profilePhoto?: string;
   agreeTerms: boolean;
-  adminKey?: string;
+}
+
+export interface AcceptInvitationRequest {
+  token: string;
+  fullName?: string;
+  phoneNumber?: string;
+  password: string;
+  confirmPassword: string;
 }
 
 export interface ForgotPasswordRequest {
@@ -64,4 +78,4 @@ export interface AuthError {
   message: string;
 }
 
-export type AuthView = "login" | "register" | "forgot" | "reset" | "admin";
+export type AuthView = "login" | "register" | "forgot" | "reset" | "mfa" | "invite";

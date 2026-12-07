@@ -56,11 +56,30 @@ export function AuthPage({
   const [forgotError, setForgotError] = useState("");
   const [resetError, setResetError] = useState("");
   
-  // Recovery & verification state
+  // Recovery, verification, MFA & invitation state
   const [resetToken, setResetToken] = useState(initialResetToken);
   const [forgotSuccessNotice, setForgotSuccessNotice] = useState("");
   const [unverifiedUser, setUnverifiedUser] = useState<{ email: string; verificationLink?: string } | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [mfaChallengeToken, setMfaChallengeToken] = useState("");
+  const [mfaCodeInput, setMfaCodeInput] = useState("");
+  const [mfaError, setMfaError] = useState("");
+  const [inviteToken, setInviteToken] = useState("");
+  const [inviteFullName, setInviteFullName] = useState("");
+  const [invitePassword, setInvitePassword] = useState("");
+  const [inviteConfirmPassword, setInviteConfirmPassword] = useState("");
+  const [inviteError, setInviteError] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const inv = params.get("invite");
+      if (inv) {
+        setInviteToken(inv);
+        setView("invite");
+      }
+    }
+  }, []);
 
   useEffect(() => {
     setView(initialView);
@@ -75,9 +94,16 @@ export function AuthPage({
   // 1. Handle Login
   const handleLogin = async (data: LoginRequest) => {
     setLoginError("");
+    setMfaError("");
     setIsLoading(true);
     try {
       const res = await AuthService.login(data);
+      if (res.requiresMfa && res.mfaChallengeToken) {
+        setMfaChallengeToken(res.mfaChallengeToken);
+        setMfaCodeInput("");
+        setView("mfa");
+        return;
+      }
       if (res.user) {
         showNotification(`Welcome back, ${res.user.fullName}!`, "success");
         onLoginSuccess(res.user);
@@ -88,6 +114,63 @@ export function AuthPage({
         setTemporaryPassword(data.password);
       }
       setLoginError(err.message || "Failed to sign in. Please verify your credentials.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 1b. Handle MFA Challenge Submit
+  const handleVerifyMfa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfaChallengeToken || !mfaCodeInput.trim()) return;
+    setMfaError("");
+    setIsLoading(true);
+    try {
+      const cleaned = mfaCodeInput.trim();
+      const res = await AuthService.verifyMfaLogin({
+        mfaChallengeToken,
+        ...(cleaned.includes("-") ? { recoveryCode: cleaned } : { code: cleaned })
+      });
+      if (res.user) {
+        showNotification(`MFA verified. Welcome, ${res.user.fullName}!`, "success");
+        setMfaChallengeToken("");
+        setMfaCodeInput("");
+        onLoginSuccess(res.user);
+      }
+    } catch (err: any) {
+      setMfaError(err.message || "Invalid verification code.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  // 1c. Handle Admin Invitation Acceptance
+  const handleAcceptInvitation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteError("");
+    if (invitePassword !== inviteConfirmPassword) {
+      setInviteError("Passwords do not match.");
+      return;
+    }
+    setIsLoading(true);
+    try {
+      const res = await AuthService.acceptInvitation({
+        token: inviteToken.trim(),
+        fullName: inviteFullName.trim() || undefined,
+        password: invitePassword,
+        confirmPassword: inviteConfirmPassword
+      });
+      showNotification(res.message || "Administrator invitation accepted.", "success");
+      setLoginSuccess("Invitation accepted. Sign in with your email and new password.");
+      setInviteToken("");
+      setInvitePassword("");
+      setInviteConfirmPassword("");
+      if (typeof window !== "undefined" && window.location.search.includes("invite=")) {
+        window.history.replaceState({}, "", "/");
+      }
+      setView("login");
+    } catch (err: any) {
+      setInviteError(err.message || "Failed to accept administrator invitation.");
     } finally {
       setIsLoading(false);
     }
@@ -313,6 +396,117 @@ export function AuthPage({
                   setView("login");
                 }}
               />
+            )}
+
+            {/* View 5: Second-Step MFA Verification */}
+            {view === "mfa" && (
+              <form onSubmit={handleVerifyMfa} className="w-full max-w-[420px] mx-auto space-y-5 text-left">
+                <div className="space-y-1">
+                  <h2 className="text-[26px] font-medium text-[var(--text-primary)] tracking-tight">
+                    Two-Factor Verification
+                  </h2>
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Enter your 6-digit authenticator code or one-time recovery code.
+                  </p>
+                </div>
+                {mfaError && (
+                  <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+                    {mfaError}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  <label htmlFor="mfa-login-code" className="text-xs font-medium text-[var(--text-secondary)]">
+                    Authenticator / Recovery Code
+                  </label>
+                  <input
+                    id="mfa-login-code"
+                    type="text"
+                    required
+                    autoComplete="one-time-code"
+                    placeholder="123456 or ABCDEF-123456"
+                    value={mfaCodeInput}
+                    onChange={(e) => setMfaCodeInput(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+                  />
+                </div>
+                <div className="flex items-center gap-3">
+                  <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
+                    {isLoading ? "Verifying..." : "Verify & Sign in"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMfaChallengeToken("");
+                      setView("login");
+                    }}
+                    className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
+                  >
+                    Back
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* View 6: Administrator Invitation Acceptance */}
+            {view === "invite" && (
+              <form onSubmit={handleAcceptInvitation} className="w-full max-w-[420px] mx-auto space-y-4 text-left">
+                <div className="space-y-1">
+                  <h2 className="text-[26px] font-medium text-[var(--text-primary)] tracking-tight">
+                    Accept Admin Invitation
+                  </h2>
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    Activate your assigned administrator role with a strong password.
+                  </p>
+                </div>
+                {inviteError && (
+                  <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+                    {inviteError}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  required
+                  placeholder="Invitation token"
+                  value={inviteToken}
+                  onChange={(e) => setInviteToken(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs font-mono text-[var(--text-primary)]"
+                />
+                <input
+                  type="text"
+                  placeholder="Full name (optional for existing user)"
+                  value={inviteFullName}
+                  onChange={(e) => setInviteFullName(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
+                />
+                <input
+                  type="password"
+                  required
+                  placeholder="New strong password (min 8 chars, upper/lower/digit/symbol)"
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
+                />
+                <input
+                  type="password"
+                  required
+                  placeholder="Confirm password"
+                  value={inviteConfirmPassword}
+                  onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
+                />
+                <div className="flex items-center gap-3">
+                  <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
+                    {isLoading ? "Activating..." : "Activate Role"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setView("login")}
+                    className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
+                  >
+                    Sign in
+                  </button>
+                </div>
+              </form>
             )}
 
           </div>

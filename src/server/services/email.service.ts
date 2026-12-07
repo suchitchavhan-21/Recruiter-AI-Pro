@@ -84,3 +84,29 @@ export async function sendPasswordResetEmail(email: string, token: string, appUr
     `
   });
 }
+
+export async function sendAdminInvitationEmail(
+  email: string,
+  roleName: string,
+  token: string,
+  appUrl: string
+): Promise<void> {
+  const carrier = getEmailTransporter();
+  const inviteLink = `${appUrl}/?invite=${encodeURIComponent(token)}`;
+
+  await carrier.sendMail({
+    from: '"Recruiter AI Security" <noreply@recruiter-ai-pro.local>',
+    to: email,
+    subject: `Administrator Invitation (${roleName}) - Recruiter AI Pro`,
+    text: `You have been invited as ${roleName} on Recruiter AI Pro.\n\nAccept your invitation within 24 hours:\n${inviteLink}\n\nIf you did not expect this invitation, please ignore this email.`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 24px; border: 1px solid #334155; border-radius: 16px; background-color: #0f172a; color: #f8fafc;">
+        <h2 style="color: #6366f1; margin-bottom: 12px;">Administrator Invitation</h2>
+        <p style="color: #94a3b8; font-size: 14px; line-height: 1.6;">You have been invited to join Recruiter AI Pro with role <strong>${roleName}</strong>. This single-use invitation expires in 24 hours.</p>
+        <div style="margin: 24px 0;">
+          <a href="${inviteLink}" style="background-color: #6366f1; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Accept Invitation</a>
+        </div>
+      </div>
+    `
+  });
+}

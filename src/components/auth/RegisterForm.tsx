@@ -48,8 +48,6 @@ export function RegisterForm({
   const [profilePhoto, setProfilePhoto] = useState(PRESET_AVATARS[0]);
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [adminKey, setAdminKey] = useState("");
-  const [showAdminField, setShowAdminField] = useState(false);
   const [localErrors, setLocalErrors] = useState<string[]>([]);
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -100,8 +98,7 @@ export function RegisterForm({
       password,
       confirmPassword,
       profilePhoto,
-      agreeTerms,
-      adminKey: showAdminField ? adminKey : undefined
+      agreeTerms
     });
   };
 
@@ -252,45 +249,6 @@ export function RegisterForm({
               </button>
             }
           />
-        </div>
-
-        {/* Optional Admin Key */}
-        <div className="pt-0.5">
-          {!showAdminField ? (
-            <button
-              type="button"
-              onClick={() => setShowAdminField(true)}
-              className="text-xs text-[var(--text-muted)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
-            >
-              + Add administrator access key (optional)
-            </button>
-          ) : (
-            <div className="p-3 glass-sub-panel space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label htmlFor="reg-admin-key" className="text-xs font-medium text-[var(--text-secondary)]">
-                  Administrator Key
-                </label>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAdminField(false);
-                    setAdminKey("");
-                  }}
-                  className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
-                >
-                  Remove
-                </button>
-              </div>
-              <input
-                id="reg-admin-key"
-                type="password"
-                placeholder="Enter admin passkey"
-                className="w-full h-[40px] bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-[8px] px-3 text-xs text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none focus:border-[var(--accent)]"
-                value={adminKey}
-                onChange={(e) => setAdminKey(e.target.value)}
-              />
-            </div>
-          )}
         </div>
 
         {/* Agree Terms */}

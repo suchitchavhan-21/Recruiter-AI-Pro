@@ -4,8 +4,14 @@ import crypto from "crypto";
 import { DatabaseSync } from "node:sqlite";
 import { ENV } from "../config/env";
 import { DatabaseState } from "./schema";
+import {
+  ALL_USER_ROLES,
+  DEFAULT_ROLE_PERMISSIONS,
+  PERMISSION_CATALOG,
+  ROLE_METADATA,
+  normalizeStoredRole
+} from "../security/rbac";
 
-const LEGACY_PROD_JSON = path.join(process.cwd(), "data", "recruiter_ai_prod.json");
 const LEGACY_ROOT_JSON = path.join(process.cwd(), "local_database.json");
 
 let dbInstance: DatabaseSync | null = null;
@@ -39,11 +45,11 @@ function normalizeLegacyJson(rawData: any): DatabaseState {
       phoneNumber: u.phoneNumber || "",
       passwordHash: u.passwordHash || "",
       profilePhoto: u.profilePhoto || "/assets/avatar-candidate.svg",
-      role: u.role === "admin" ? "admin" : "candidate",
+      role: normalizeStoredRole(u.role),
       provider: u.provider || "local",
       emailVerified: u.emailVerified ?? true,
-      verificationToken: u.verificationToken,
-      resetPasswordToken: u.resetPasswordToken,
+      verificationToken: u.verificationToken ? hashLegacyToken(String(u.verificationToken)) : undefined,
+      resetPasswordToken: u.resetPasswordToken ? hashLegacyToken(String(u.resetPasswordToken)) : undefined,
       resetPasswordExpires: u.resetPasswordExpires,
       lastLogin: u.lastLogin,
       accountStatus: u.accountStatus || "active",
@@ -136,11 +142,28 @@ function normalizeLegacyJson(rawData: any): DatabaseState {
   }
 
   if (Array.isArray(rawData?.auditLogs)) {
-    state.auditLogs = rawData.auditLogs;
+    state.auditLogs = rawData.auditLogs.map((l: any) => ({
+      id: l.id || generateFallbackUUID(),
+      actorId: l.actorId || l.adminUserId || "system",
+      actorEmail: l.actorEmail || l.adminEmail || "",
+      actorRole: l.actorRole || "platform_admin",
+      action: l.action || "LEGACY_EVENT",
+      targetType: l.targetType || "user",
+      targetId: l.targetId ?? l.targetUserId ?? undefined,
+      result: l.result || "SUCCESS",
+      reason: l.reason,
+      requestId: l.requestId || "",
+      ipAddress: l.ipAddress || "unknown",
+      details: l.details || "",
+      timestamp: l.timestamp || new Date().toISOString()
+    }));
   }
 
   return state;
 }
+
+const ROLE_CHECK_SQL =
+  "role IN ('candidate', 'support_admin', 'ai_ops_admin', 'security_auditor', 'platform_admin', 'super_admin')";
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS users (
@@ -150,20 +173,26 @@ CREATE TABLE IF NOT EXISTS users (
   phone_number TEXT NOT NULL DEFAULT '',
   password_hash TEXT NOT NULL,
   profile_photo TEXT NOT NULL DEFAULT '',
-  role TEXT NOT NULL CHECK(role IN ('candidate', 'admin')) DEFAULT 'candidate',
+  role TEXT NOT NULL CHECK(${ROLE_CHECK_SQL}) DEFAULT 'candidate',
   provider TEXT NOT NULL DEFAULT 'local',
   email_verified INTEGER NOT NULL DEFAULT 0,
   verification_token TEXT,
+  verification_token_expires TEXT,
   reset_password_token TEXT,
   reset_password_expires TEXT,
   last_login TEXT,
   account_status TEXT NOT NULL CHECK(account_status IN ('active', 'inactive', 'blocked')) DEFAULT 'active',
   token_version INTEGER NOT NULL DEFAULT 0,
+  failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+  locked_until TEXT,
+  password_reset_required INTEGER NOT NULL DEFAULT 0,
+  mfa_enabled INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone_number);
+CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 CREATE INDEX IF NOT EXISTS idx_users_verification_token ON users(verification_token);
 CREATE INDEX IF NOT EXISTS idx_users_reset_token ON users(reset_password_token);
 
@@ -178,12 +207,77 @@ CREATE TABLE IF NOT EXISTS sessions (
   login_time TEXT NOT NULL,
   logout_time TEXT,
   refresh_token_hash TEXT NOT NULL,
+  rotated_from_session_id TEXT,
+  revoke_reason TEXT,
   is_active INTEGER NOT NULL DEFAULT 1,
   expires_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_token_hash ON sessions(refresh_token_hash);
+CREATE INDEX IF NOT EXISTS idx_sessions_active ON sessions(is_active, expires_at);
+
+CREATE TABLE IF NOT EXISTS roles (
+  key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  rank INTEGER NOT NULL DEFAULT 0,
+  is_system INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS permissions (
+  key TEXT PRIMARY KEY,
+  module TEXT NOT NULL,
+  description TEXT NOT NULL,
+  critical INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS role_permissions (
+  role_key TEXT NOT NULL REFERENCES roles(key) ON DELETE CASCADE,
+  permission_key TEXT NOT NULL REFERENCES permissions(key) ON DELETE CASCADE,
+  PRIMARY KEY (role_key, permission_key)
+);
+
+CREATE TABLE IF NOT EXISTS user_roles (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role_key TEXT NOT NULL REFERENCES roles(key) ON DELETE CASCADE,
+  assigned_by TEXT,
+  assigned_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, role_key)
+);
+
+CREATE TABLE IF NOT EXISTS admin_invitations (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL COLLATE NOCASE,
+  target_role TEXT NOT NULL REFERENCES roles(key),
+  token_hash TEXT NOT NULL UNIQUE,
+  invited_by TEXT NOT NULL,
+  invited_by_email TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending', 'accepted', 'revoked', 'expired')) DEFAULT 'pending',
+  expires_at TEXT NOT NULL,
+  accepted_at TEXT,
+  accepted_user_id TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_inv_email ON admin_invitations(email, status);
+
+CREATE TABLE IF NOT EXISTS user_mfa (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  secret_encrypted TEXT NOT NULL,
+  recovery_codes_hash_json TEXT NOT NULL DEFAULT '[]',
+  enabled INTEGER NOT NULL DEFAULT 0,
+  verified_at TEXT,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS platform_settings (
+  key TEXT PRIMARY KEY,
+  value_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT
+);
 
 CREATE TABLE IF NOT EXISTS activities (
   id TEXT PRIMARY KEY,
@@ -274,6 +368,7 @@ CREATE TABLE IF NOT EXISTS star_stories (
 
 CREATE INDEX IF NOT EXISTS idx_star_stories_user_created ON star_stories(user_id, created_at DESC);
 
+-- Legacy compatible audit_logs kept read-only / migrated to admin_audit_logs
 CREATE TABLE IF NOT EXISTS audit_logs (
   id TEXT PRIMARY KEY,
   admin_user_id TEXT NOT NULL,
@@ -287,6 +382,40 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_ts ON audit_logs(timestamp DESC);
 
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_id TEXT NOT NULL,
+  actor_email TEXT NOT NULL DEFAULT '',
+  actor_role TEXT NOT NULL DEFAULT 'anonymous',
+  action TEXT NOT NULL,
+  target_type TEXT NOT NULL DEFAULT 'system',
+  target_id TEXT,
+  result TEXT NOT NULL CHECK(result IN ('SUCCESS', 'DENIED', 'FAILURE')) DEFAULT 'SUCCESS',
+  reason TEXT,
+  request_id TEXT NOT NULL DEFAULT '',
+  ip_address TEXT NOT NULL DEFAULT 'unknown',
+  details TEXT NOT NULL DEFAULT '',
+  metadata_json TEXT,
+  timestamp TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_audit_ts ON admin_audit_logs(timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_actor ON admin_audit_logs(actor_id, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_action ON admin_audit_logs(action, timestamp DESC);
+CREATE INDEX IF NOT EXISTS idx_admin_audit_result ON admin_audit_logs(result, timestamp DESC);
+
+CREATE TRIGGER IF NOT EXISTS trg_admin_audit_no_update
+BEFORE UPDATE ON admin_audit_logs
+BEGIN
+  SELECT RAISE(ABORT, 'admin_audit_logs is append-only');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_admin_audit_no_delete
+BEFORE DELETE ON admin_audit_logs
+BEGIN
+  SELECT RAISE(ABORT, 'admin_audit_logs cannot be deleted');
+END;
+
 CREATE TABLE IF NOT EXISTS ai_usage_logs (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -297,6 +426,7 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_usage_user_ts ON ai_usage_logs(user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_ts ON ai_usage_logs(created_at DESC);
 
 CREATE TABLE IF NOT EXISTS rag_documents (
   id TEXT PRIMARY KEY,
@@ -351,14 +481,169 @@ export function runInTransaction<T>(db: DatabaseSync, fn: () => T): T {
   }
 }
 
+function migrateLegacyUsersRoleConstraint(db: DatabaseSync): void {
+  const tableRow = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'")
+    .get() as { sql?: string } | undefined;
+
+  if (!tableRow?.sql) return;
+  if (tableRow.sql.includes("super_admin")) return;
+
+  db.exec("PRAGMA foreign_keys = OFF;");
+  try {
+    runInTransaction(db, () => {
+      db.exec(`
+        CREATE TABLE users_new (
+          id TEXT PRIMARY KEY,
+          full_name TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+          phone_number TEXT NOT NULL DEFAULT '',
+          password_hash TEXT NOT NULL,
+          profile_photo TEXT NOT NULL DEFAULT '',
+          role TEXT NOT NULL CHECK(${ROLE_CHECK_SQL}) DEFAULT 'candidate',
+          provider TEXT NOT NULL DEFAULT 'local',
+          email_verified INTEGER NOT NULL DEFAULT 0,
+          verification_token TEXT,
+          verification_token_expires TEXT,
+          reset_password_token TEXT,
+          reset_password_expires TEXT,
+          last_login TEXT,
+          account_status TEXT NOT NULL CHECK(account_status IN ('active', 'inactive', 'blocked')) DEFAULT 'active',
+          token_version INTEGER NOT NULL DEFAULT 0,
+          failed_login_attempts INTEGER NOT NULL DEFAULT 0,
+          locked_until TEXT,
+          password_reset_required INTEGER NOT NULL DEFAULT 0,
+          mfa_enabled INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+      `);
+
+      db.exec(`
+        INSERT INTO users_new (
+          id, full_name, email, phone_number, password_hash, profile_photo,
+          role, provider, email_verified, verification_token, verification_token_expires,
+          reset_password_token, reset_password_expires, last_login, account_status,
+          token_version, failed_login_attempts, locked_until, password_reset_required, mfa_enabled,
+          created_at, updated_at
+        )
+        SELECT
+          id, full_name, email, phone_number, password_hash, profile_photo,
+          CASE WHEN role = 'admin' THEN 'platform_admin' WHEN role IN ('candidate','support_admin','ai_ops_admin','security_auditor','platform_admin','super_admin') THEN role ELSE 'candidate' END,
+          provider, email_verified, verification_token, NULL,
+          reset_password_token, reset_password_expires, last_login, account_status,
+          COALESCE(token_version, 0), 0, NULL, 0, 0,
+          created_at, updated_at
+        FROM users;
+      `);
+
+      db.exec("DROP TABLE users;");
+      db.exec("ALTER TABLE users_new RENAME TO users;");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone_number);");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_users_verification_token ON users(verification_token);");
+      db.exec("CREATE INDEX IF NOT EXISTS idx_users_reset_token ON users(reset_password_token);");
+    });
+  } finally {
+    db.exec("PRAGMA foreign_keys = ON;");
+  }
+}
+
+function seedRbacCatalog(db: DatabaseSync): void {
+  const now = new Date().toISOString();
+
+  runInTransaction(db, () => {
+    const upsertRoleStmt = db.prepare(`
+      INSERT INTO roles (key, name, description, rank, is_system)
+      VALUES (?, ?, ?, ?, 1)
+      ON CONFLICT(key) DO UPDATE SET
+        name = excluded.name,
+        description = excluded.description,
+        rank = excluded.rank
+    `);
+    for (const roleKey of ALL_USER_ROLES) {
+      const meta = ROLE_METADATA[roleKey];
+      upsertRoleStmt.run(roleKey, meta.name, meta.description, meta.rank);
+    }
+
+    const upsertPermStmt = db.prepare(`
+      INSERT INTO permissions (key, module, description, critical)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET
+        module = excluded.module,
+        description = excluded.description,
+        critical = excluded.critical
+    `);
+    for (const perm of PERMISSION_CATALOG) {
+      upsertPermStmt.run(perm.key, perm.module, perm.description, perm.critical ? 1 : 0);
+    }
+
+    // Seed default permissions only when a role currently has zero mapped rows (allows super_admin customizations to persist)
+    const countRolePerms = db.prepare("SELECT COUNT(*) AS count FROM role_permissions WHERE role_key = ?");
+    const insertRolePerm = db.prepare("INSERT OR IGNORE INTO role_permissions (role_key, permission_key) VALUES (?, ?)");
+    for (const roleKey of ALL_USER_ROLES) {
+      const existing = (countRolePerms.get(roleKey) as { count: number }).count;
+      if (existing === 0) {
+        for (const permKey of DEFAULT_ROLE_PERMISSIONS[roleKey]) {
+          insertRolePerm.run(roleKey, permKey);
+        }
+      }
+    }
+
+    // Ensure super_admin always holds every permission
+    for (const perm of PERMISSION_CATALOG) {
+      insertRolePerm.run("super_admin", perm.key);
+    }
+
+    // Backfill user_roles mapping from users.role
+    db.exec(`
+      INSERT OR IGNORE INTO user_roles (user_id, role_key, assigned_by, assigned_at)
+      SELECT id, role, 'system_migration', '${now}' FROM users WHERE role != 'candidate';
+    `);
+
+    // Initialize platform_settings defaults
+    const superAdminExists = (
+      db.prepare("SELECT COUNT(*) AS count FROM users WHERE role = 'super_admin'").get() as { count: number }
+    ).count > 0;
+
+    const defaults: Record<string, unknown> = {
+      initial_setup_completed: superAdminExists,
+      maintenance_mode: false,
+      allow_registration: true,
+      require_admin_mfa: ENV.REQUIRE_ADMIN_MFA,
+      max_failed_logins: 5,
+      lockout_minutes: 15,
+      ai_daily_user_limit: ENV.AI_DAILY_USER_LIMIT,
+      default_ai_model: "gemini-3.5-flash-lite"
+    };
+
+    const insertSetting = db.prepare(`
+      INSERT OR IGNORE INTO platform_settings (key, value_json, updated_at, updated_by)
+      VALUES (?, ?, ?, 'system')
+    `);
+    for (const [k, v] of Object.entries(defaults)) {
+      insertSetting.run(k, JSON.stringify(v), now);
+    }
+    if (superAdminExists) {
+      db.prepare(
+        "UPDATE platform_settings SET value_json = 'true', updated_at = ? WHERE key = 'initial_setup_completed' AND value_json != 'true'"
+      ).run(now);
+    }
+  });
+}
+
 function importLegacyJsonIfEmpty(db: DatabaseSync): void {
+  const allowImport = ENV.ALLOW_LEGACY_JSON_IMPORT || Boolean(process.env.LEGACY_JSON_PATH);
+  if (ENV.NODE_ENV === "production" || !allowImport) {
+    return;
+  }
+
   const row = db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
   if (row.count > 0) return;
 
-  const candidates = [
-    process.env.LEGACY_JSON_PATH,
-    LEGACY_ROOT_JSON
-  ].filter((p): p is string => Boolean(p && fs.existsSync(p)));
+  const candidates = [process.env.LEGACY_JSON_PATH, LEGACY_ROOT_JSON].filter(
+    (p): p is string => Boolean(p && fs.existsSync(p))
+  );
 
   for (const sourcePath of candidates) {
     try {
@@ -401,105 +686,19 @@ function importLegacyJsonIfEmpty(db: DatabaseSync): void {
             s.loginTime, s.logoutTime ?? null, s.refreshTokenHash, s.isActive ? 1 : 0, s.expiresAt
           );
         }
-
-        const insertActivityStmt = db.prepare(`
-          INSERT OR IGNORE INTO activities (
-            id, user_id, activity_type, activity_name, description, timestamp, metadata_json
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const a of data.activities) {
-          if (!validUserIds.has(a.userId)) continue;
-          insertActivityStmt.run(
-            a.id || generateFallbackUUID(), a.userId, a.activityType, a.activityName,
-            a.description, a.timestamp, a.metadata ? JSON.stringify(a.metadata) : null
-          );
-        }
-
-        const insertInterviewStmt = db.prepare(`
-          INSERT OR IGNORE INTO interviews (
-            id, user_id, company, role, difficulty, interviewer_count, persona, state,
-            score, time_taken, questions_json, answers_json, evaluation_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const i of data.interviews) {
-          if (!validUserIds.has(i.userId)) continue;
-          insertInterviewStmt.run(
-            i.id, i.userId, i.company, i.role, i.difficulty, i.interviewerCount, i.persona,
-            i.state, i.score, i.timeTaken, JSON.stringify(i.questions || []),
-            JSON.stringify(i.answers || []), JSON.stringify(i.evaluation || {}), i.createdAt, i.updatedAt
-          );
-        }
-
-        const insertResumeStmt = db.prepare(`
-          INSERT OR IGNORE INTO resumes (
-            id, user_id, resume_name, file_size, file_mime_type, ats_score, match_score,
-            target_role, parsed_content, analysis_json, suggestions_json, file_url, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const r of data.resumes) {
-          if (!validUserIds.has(r.userId)) continue;
-          insertResumeStmt.run(
-            r.id, r.userId, r.resumeName, r.fileSize, r.fileMimeType, r.atsScore,
-            r.matchScore ?? null, r.targetRole ?? null, r.parsedContent ?? null,
-            r.analysis ? JSON.stringify(r.analysis) : null,
-            r.suggestions ? JSON.stringify(r.suggestions) : null,
-            r.fileUrl ?? null, r.createdAt, r.updatedAt
-          );
-        }
-
-        const insertAppStmt = db.prepare(`
-          INSERT OR IGNORE INTO applications (
-            id, user_id, company, role, role_category, applicant_name, applicant_email,
-            status, cover_letter, match_score, notes, interview_date, applied_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const a of data.applications) {
-          if (!validUserIds.has(a.userId)) continue;
-          insertAppStmt.run(
-            a.id, a.userId, a.company, a.role, a.roleCategory, a.applicantName, a.applicantEmail,
-            a.status, a.coverLetter ?? null, a.matchScore ?? null, a.notes ?? null,
-            a.interviewDate ?? null, a.appliedAt, a.updatedAt
-          );
-        }
-
-        const insertStoryStmt = db.prepare(`
-          INSERT OR IGNORE INTO star_stories (
-            id, user_id, role, company, situation, task, action, result, expert_story,
-            title, coaching_notes, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const s of data.starStories) {
-          if (!validUserIds.has(s.userId)) continue;
-          insertStoryStmt.run(
-            s.id, s.userId, s.role, s.company, s.situation, s.task, s.action, s.result,
-            s.expertStory, s.title ?? null, s.coachingNotes ?? null, s.createdAt, s.updatedAt
-          );
-        }
-
-        const insertAuditStmt = db.prepare(`
-          INSERT OR IGNORE INTO audit_logs (
-            id, admin_user_id, admin_email, action, target_user_id, details, ip_address, timestamp
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `);
-        for (const l of data.auditLogs) {
-          insertAuditStmt.run(
-            l.id, l.adminUserId, l.adminEmail, l.action, l.targetUserId ?? null,
-            l.details, l.ipAddress, l.timestamp
-          );
-        }
       });
 
-      console.log(`[SQLITE MIGRATION] Imported ${data.users.length} users from ${path.basename(sourcePath)} into SQLite.`);
+      console.log(`[SQLITE MIGRATION] Imported ${data.users.length} users from ${path.basename(sourcePath)}.`);
       return;
     } catch (err) {
-      console.warn(`[SQLITE MIGRATION WARN] Could not import legacy JSON from ${path.basename(sourcePath)}, trying next source:`, (err as Error).message);
+      console.warn(`[SQLITE MIGRATION WARN] Could not import legacy JSON from ${path.basename(sourcePath)}:`, (err as Error).message);
     }
   }
 }
 
 /**
  * Returns the active SQLite connection, initializing tables, WAL mode, indexes,
- * and performing one-time migration from legacy JSON stores when empty.
+ * RBAC catalog, and idempotent schema migrations.
  */
 export function getDatabase(): DatabaseSync {
   const targetPath = process.env.DATABASE_PATH || ENV.DATABASE_PATH;
@@ -532,11 +731,23 @@ export function getDatabase(): DatabaseSync {
   }
 
   db.exec(SCHEMA_SQL);
+  migrateLegacyUsersRoleConstraint(db);
+
   ensureColumnExists(db, "users", "token_version", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "users", "verification_token_expires", "TEXT");
+  ensureColumnExists(db, "users", "failed_login_attempts", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "users", "locked_until", "TEXT");
+  ensureColumnExists(db, "users", "password_reset_required", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "users", "mfa_enabled", "INTEGER NOT NULL DEFAULT 0");
+
+  ensureColumnExists(db, "sessions", "rotated_from_session_id", "TEXT");
+  ensureColumnExists(db, "sessions", "revoke_reason", "TEXT");
 
   if (targetPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);
   }
+
+  seedRbacCatalog(db);
 
   dbInstance = db;
   activeDbPath = targetPath;

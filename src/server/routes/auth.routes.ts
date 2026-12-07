@@ -1,17 +1,21 @@
 import { Router, type RequestHandler } from "express";
-import { 
-  registerHandler, 
-  loginHandler, 
-  logoutHandler, 
-  refreshTokenHandler, 
-  verifyEmailHandler, 
-  forgotPasswordHandler, 
-  resetPasswordHandler, 
+import {
+  registerHandler,
+  loginHandler,
+  verifyMfaLoginHandler,
+  logoutHandler,
+  refreshTokenHandler,
+  verifyEmailHandler,
+  forgotPasswordHandler,
+  resetPasswordHandler,
+  acceptAdminInvitationHandler,
   getMeHandler,
   registerSchema,
   loginSchema,
+  mfaVerifyLoginSchema,
   forgotPasswordSchema,
-  resetPasswordSchema
+  resetPasswordSchema,
+  acceptInvitationSchema
 } from "../controllers/auth.controller";
 import { requireAuth } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
@@ -33,6 +37,8 @@ export function createAuthRouter(sharedAuthLimiter?: RequestHandler): Router {
   // Modular /api/auth routes
   router.post("/register", authLimiter, validateBody(registerSchema), registerHandler);
   router.post("/login", authLimiter, validateBody(loginSchema), loginHandler);
+  router.post("/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
+  router.post("/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
   router.post("/logout", requireAuth, logoutHandler);
   router.post("/refresh", refreshTokenHandler);
   router.get("/verify-email", verifyEmailHandler);
@@ -42,5 +48,3 @@ export function createAuthRouter(sharedAuthLimiter?: RequestHandler): Router {
 
   return router;
 }
-
-export const authRouter = createAuthRouter();

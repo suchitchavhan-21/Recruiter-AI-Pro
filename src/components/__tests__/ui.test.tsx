@@ -650,10 +650,11 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
           id: "u-adm",
           name: "Admin",
           email: "a@example.com",
-          roleTitle: "System Administrator",
+          roleTitle: "Super Admin",
           joinedAt: "2026-01-01T00:00:00Z",
           avatarEmoji: "🛡️",
-          role: "admin"
+          role: "super_admin",
+          isAdmin: true
         }
       })
     );
@@ -691,16 +692,62 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     }
   });
 
-  it("AdminPanel loads users/activities and executes status toggle and deletion", async () => {
+  it("AdminPanel loads users/overview and executes status toggle and audited deletion", async () => {
     let statusPayload: any = null;
-    let deletedUserId = "";
+    let deletedPayload: any = null;
 
     setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/admin/me/security")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            security: {
+              userId: "u-admin-1",
+              email: "admin@example.com",
+              role: "super_admin",
+              roleTitle: "Super Admin",
+              permissions: ["admin:access", "overview:read", "users:read", "users:suspend", "users:delete", "audit:read"],
+              mfaEnabled: false,
+              recoveryCodesRemaining: 0,
+              freshAuthRemainingSeconds: 600
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/overview")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            overview: {
+              totalUsers: 2,
+              activeAdmins: 1,
+              suspendedUsers: 0,
+              activeSessions: 1,
+              interviewsCount: 0,
+              resumesCount: 0,
+              aiCalls24h: 0,
+              ragDocsCount: 0,
+              deniedOrFailed24h: 0,
+              roleBreakdown: [{ role: "super_admin", count: 1 }, { role: "candidate", count: 1 }]
+            },
+            securityHighlights: {
+              lockedAccounts: 0,
+              deniedAuthz24h: 0,
+              tokenReuseAlerts7d: 0,
+              mfaAdoption: { enabled: 0, totalAdmins: 1 }
+            }
+          }),
+          { status: 200 }
+        );
+      }
       if (url.startsWith("/api/admin/users?") && (!init?.method || init.method === "GET")) {
         return new Response(
           JSON.stringify({
             success: true,
+            total: 1,
+            piiUnmasked: true,
             users: [
               {
                 id: "u-target-1",
@@ -716,15 +763,15 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
           { status: 200 }
         );
       }
-      if (url.startsWith("/api/admin/activities?")) {
-        return new Response(JSON.stringify({ success: true, activities: [] }), { status: 200 });
+      if (url.startsWith("/api/admin/activities?") || url.startsWith("/api/admin/audit-logs?")) {
+        return new Response(JSON.stringify({ success: true, total: 0, activities: [], logs: [] }), { status: 200 });
       }
       if (url.endsWith("/api/admin/users/u-target-1/status") && init?.method === "POST") {
         statusPayload = JSON.parse(String(init.body || "{}"));
         return new Response(JSON.stringify({ success: true, message: "Account status updated to blocked." }), { status: 200 });
       }
       if (url.endsWith("/api/admin/users/u-target-1") && init?.method === "DELETE") {
-        deletedUserId = "u-target-1";
+        deletedPayload = JSON.parse(String(init.body || "{}"));
         return new Response(JSON.stringify({ success: true }), { status: 200 });
       }
       return new Response("{}", { status: 404 });
@@ -736,14 +783,17 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
           id: "u-admin-1",
           name: "Root Admin",
           email: "admin@example.com",
-          roleTitle: "System Administrator",
+          roleTitle: "Super Admin",
           joinedAt: new Date().toISOString(),
           avatarEmoji: "🛡️",
-          role: "admin"
+          role: "super_admin",
+          isAdmin: true,
+          permissions: ["admin:access", "overview:read", "users:read", "users:suspend", "users:delete", "audit:read"]
         }
       })
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /^Users$/i }));
     await waitFor(() => {
       assert.ok(screen.getByText("Target Candidate"));
     });
@@ -755,8 +805,11 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Delete user target@example.com" }));
+    const reasonBox = await waitFor(() => screen.getByLabelText(/Audit Justification Reason/i));
+    fireEvent.change(reasonBox, { target: { value: "Account removal requested" } });
+    fireEvent.click(screen.getByRole("button", { name: /Delete Permanently/i }));
     await waitFor(() => {
-      assert.equal(deletedUserId, "u-target-1");
+      assert.deepEqual(deletedPayload, { reason: "Account removal requested" });
       assert.ok(screen.queryByText("Target Candidate") === null, "Deleted user should disappear");
     });
   });
@@ -951,10 +1004,11 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
           id: "u2",
           name: "Root",
           email: "a@example.com",
-          roleTitle: "System Administrator",
+          roleTitle: "Platform Admin",
           joinedAt: "2026-01-01T00:00:00Z",
           avatarEmoji: "🛡️",
-          role: "admin"
+          role: "platform_admin",
+          isAdmin: true
         },
         onOpenProfile: () => {}
       })
@@ -1453,8 +1507,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     assert.ok(auditedRole.length > 0);
   });
 
-  it("verifies AuthPage wrapper + AdminLogin passkey panel + Scanner audit/comparison/export subtabs + AudioSettings Mic Check + BoardroomDrawer notes/board + Live Audio CTA", async () => {
-    // 1. Root AuthPage wrapper + LoginForm -> AdminLogin passkey toggle
+  it("verifies AuthPage removes shared-passcode UI + Scanner audit/comparison/export subtabs + AudioSettings Mic Check + BoardroomDrawer notes/board + Live Audio CTA", async () => {
+    // 1. Root AuthPage wrapper never renders shared administrator passkey field
     const RootAuthPage = (await import("../AuthPage")).default;
     render(
       React.createElement(RootAuthPage, {
@@ -1462,10 +1516,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         showNotification: () => {}
       })
     );
-    fireEvent.click(screen.getByRole("button", { name: /Administrator access/i }));
-    assert.ok(screen.getByPlaceholderText(/Enter administrator passkey/i));
-    fireEvent.click(screen.getByRole("button", { name: /^Hide$/i }));
     assert.ok(screen.queryByPlaceholderText(/Enter administrator passkey/i) === null);
+    assert.ok(screen.queryByRole("button", { name: /Administrator access/i }) === null);
     cleanup();
 
     // 2. EnterpriseResumeScanner + ScannerSummaryPanels + ScannerAuditTabs + ScannerComparisonAndExportTabs

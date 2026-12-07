@@ -1,7 +1,8 @@
 import { Response, NextFunction } from "express";
 import { ENV } from "../config/env";
 import { AuthenticatedRequest } from "./auth";
-import { countAIUsageLast24Hours, insertAIUsageLog } from "../db/repository";
+import { countAIUsageLast24Hours, getPlatformSettings, insertAIUsageLog } from "../db/repository";
+import { logServerEvent } from "./observability";
 
 export function enforceAiQuota(actionName: string) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -13,12 +14,15 @@ export function enforceAiQuota(actionName: string) {
       });
     }
 
-    const dailyLimit = ENV.AI_DAILY_USER_LIMIT;
-    if (dailyLimit <= 0) {
-      return next();
-    }
-
     try {
+      const settings = await getPlatformSettings();
+      const configuredLimit = Number(settings.ai_daily_user_limit);
+      const dailyLimit = Number.isFinite(configuredLimit) ? configuredLimit : ENV.AI_DAILY_USER_LIMIT;
+
+      if (dailyLimit <= 0) {
+        return next();
+      }
+
       const usedToday = await countAIUsageLast24Hours(userId);
       if (usedToday >= dailyLimit) {
         return res.status(429).json({
@@ -52,7 +56,12 @@ export async function recordAIServiceUsage(
       model,
       estimatedTokens: Math.max(0, Math.round(estimatedTokens))
     });
-  } catch {
-    // Telemetry logging must not fail primary request flow
+  } catch (err) {
+    logServerEvent("warn", "ai_usage_telemetry_failed", {
+      userId,
+      action,
+      model,
+      error: err instanceof Error ? err.message : "unknown"
+    });
   }
 }

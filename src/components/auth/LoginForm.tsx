@@ -1,7 +1,6 @@
 import React, { useState } from "react";
 import { Mail, Lock, Eye, EyeOff, Loader2, Shield, AlertCircle, CheckCircle2 } from "lucide-react";
 import { AuthInput } from "./AuthInput";
-import { AdminLogin } from "./AdminLogin";
 import { LoginRequest } from "../../features/auth/authTypes";
 
 export interface LoginFormProps {
@@ -25,8 +24,6 @@ export function LoginForm({
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [adminKey, setAdminKey] = useState("");
-  const [showAdminLogin, setShowAdminLogin] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -34,7 +31,6 @@ export function LoginForm({
     onSubmit({
       email,
       password,
-      adminKey: showAdminLogin ? adminKey : undefined,
       rememberMe
     });
   };
@@ -123,27 +119,8 @@ export function LoginForm({
             />
             <span className="text-xs text-[var(--text-secondary)]">Remember me</span>
           </label>
-
-          <button
-            type="button"
-            onClick={() => setShowAdminLogin(!showAdminLogin)}
-            className="text-xs text-[var(--text-muted)] hover:text-[var(--accent-ink)] cursor-pointer transition-colors"
-          >
-            {showAdminLogin ? "Candidate access" : "Administrator access"}
-          </button>
+          <span className="text-[11px] font-mono text-[var(--text-muted)]">RBAC &amp; Session Guard</span>
         </div>
-
-        {/* Conditional Admin Key Entry */}
-        {showAdminLogin && (
-          <AdminLogin
-            adminKey={adminKey}
-            onAdminKeyChange={setAdminKey}
-            onClose={() => {
-              setShowAdminLogin(false);
-              setAdminKey("");
-            }}
-          />
-        )}
 
         {/* Primary CTA Button */}
         <button

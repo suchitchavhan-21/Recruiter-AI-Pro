@@ -6,7 +6,8 @@ import {
   JobApplication,
   QAHistory,
   SavedSTARStory,
-  UserProfile
+  UserProfile,
+  isClientAdminRole
 } from "../types";
 
 export const DEFAULT_CANDIDATE_AVATAR = "/assets/avatar-candidate.svg";
@@ -169,14 +170,19 @@ export function useAuthWorkspace({
           const data = await res.json();
           const userObj = data.user || data;
           if (userObj && (userObj.id || userObj.email || userObj.fullName || userObj.name)) {
+            const isAdmin = Boolean(userObj.isAdmin || isClientAdminRole(userObj.role));
             const mappedUser: UserProfile = {
               id: userObj.id,
               name: userObj.fullName || userObj.name || "Candidate",
+              fullName: userObj.fullName || userObj.name,
               email: userObj.email || "",
-              roleTitle: userObj.role === "admin" ? "System Administrator" : "Candidate Engineer",
+              roleTitle: userObj.roleTitle || (isAdmin ? "Administrator" : "Candidate Engineer"),
               joinedAt: userObj.createdAt || userObj.joinedAt || new Date().toISOString(),
-              avatarEmoji: userObj.role === "admin" ? "🛡️" : "🦊",
+              avatarEmoji: isAdmin ? "🛡️" : "🦊",
               role: userObj.role || "candidate",
+              isAdmin,
+              permissions: Array.isArray(userObj.permissions) ? userObj.permissions : [],
+              mfaEnabled: Boolean(userObj.mfaEnabled),
               profilePhoto: userObj.profilePhoto || DEFAULT_CANDIDATE_AVATAR,
               phoneNumber: userObj.phoneNumber || ""
             };

@@ -85,6 +85,7 @@ export function ingestLocalRAGDocument(params: {
   title: string;
   content: string;
   metadata?: Record<string, any>;
+  scope?: "private" | "global";
 }) {
   const db = getDatabase();
   const docId = generateUUID();
@@ -92,7 +93,7 @@ export function ingestLocalRAGDocument(params: {
   const chunks = chunkMarkdownText(params.content);
   const metadata = {
     ...(params.metadata || {}),
-    scope: "private",
+    scope: params.scope === "global" ? "global" : "private",
     owner_id: params.ownerId
   };
 
@@ -223,5 +224,14 @@ export function deleteLocalRAGDocument(docId: string, ownerId?: string): { statu
     return { status: 403, message: "Cannot delete another user's private document." };
   }
   db.prepare("DELETE FROM rag_documents WHERE id = ? AND owner_id = ?").run(docId, ownerId);
+  return { status: 200, message: "Document removed from local SQLite knowledge store." };
+}
+
+export function deleteLocalRAGDocumentAdmin(docId: string): { status: 200 | 404; message: string } {
+  const db = getDatabase();
+  const res = db.prepare("DELETE FROM rag_documents WHERE id = ?").run(docId);
+  if (res.changes === 0) {
+    return { status: 404, message: "Document not found." };
+  }
   return { status: 200, message: "Document removed from local SQLite knowledge store." };
 }

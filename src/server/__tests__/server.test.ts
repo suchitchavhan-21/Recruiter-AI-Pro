@@ -13,7 +13,7 @@ process.env.NODE_ENV = "test";
 process.env.DATABASE_PATH = ":memory:";
 process.env.JWT_SECRET = "test-jwt-secret-key-at-least-32-chars-long";
 process.env.JWT_REFRESH_SECRET = "test-refresh-secret-key-at-least-32-chars";
-process.env.ADMIN_PASSCODE = "TestAdminPasscode2026!";
+process.env.INITIAL_SUPER_ADMIN_TOKEN = "Test-Bootstrap-SuperAdmin-Token-2026!";
 process.env.GEMINI_API_KEY = "";
 process.env.AI_DAILY_USER_LIMIT = "4";
 process.env.RATE_LIMIT_MAX_AUTH = "200";
@@ -320,42 +320,101 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.equal(bearerRes.status, 201);
   });
 
-  it("enforces admin passcode audit logging, rate limits, reset confirmation, and sanitized user payloads", async () => {
+  it("blocks passcode self-promotion, enforces single-use bootstrap, and logs admin audit trails", async () => {
     const candidate = await registerAndVerifyUser("admin-test@example.com", "+1 555-300-0001");
     const target = await registerAndVerifyUser("target-user@example.com", "+1 555-300-0002");
 
-    // Failed passcode attempt returns 403 and writes audit log
-    const badPassRes = await fetch(`${baseUrl}/api/admin/passcode`, {
+    // 1. Old passcode self-promotion route must fail closed (404/403) and candidates stay candidate
+    const legacyPasscodeRes = await fetch(`${baseUrl}/api/admin/passcode`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${candidate.accessToken}`
       },
-      body: JSON.stringify({ passcode: "wrong-passcode" })
+      body: JSON.stringify({ passcode: "anything" })
     });
-    assert.equal(badPassRes.status, 403);
+    assert.ok(legacyPasscodeRes.status === 403 || legacyPasscodeRes.status === 404);
 
-    // Valid passcode elevates role and writes audit log
-    const goodPassRes = await fetch(`${baseUrl}/api/admin/passcode`, {
+    // 2. Spoofed role/adminKey in registration never grants admin privileges
+    const spoofReg = await fetch(`${baseUrl}/api/register`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${candidate.accessToken}`
-      },
-      body: JSON.stringify({ passcode: process.env.ADMIN_PASSCODE })
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Spoof Attempt",
+        email: "spoof-reg@example.com",
+        phoneNumber: "+1 555-300-0099",
+        password: "StrongPass123!",
+        confirmPassword: "StrongPass123!",
+        agreeTerms: true,
+        role: "super_admin",
+        adminKey: process.env.INITIAL_SUPER_ADMIN_TOKEN
+      })
     });
-    assert.equal(goodPassRes.status, 200);
+    assert.equal(spoofReg.status, 201);
+    assert.equal(((await spoofReg.json()) as any).user.role, "candidate");
+
+    // 3. Controlled initial Super Admin bootstrap requires setup token and permanently disables itself after 1st use
+    const badBootstrap = await fetch(`${baseUrl}/api/bootstrap/super-admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bootstrapToken: "wrong-bootstrap-token-value",
+        fullName: "Root Admin",
+        email: "root-superadmin@example.com",
+        password: "SuperStrongPassword!2026",
+        confirmPassword: "SuperStrongPassword!2026"
+      })
+    });
+    assert.equal(badBootstrap.status, 403);
+
+    const goodBootstrap = await fetch(`${baseUrl}/api/bootstrap/super-admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bootstrapToken: process.env.INITIAL_SUPER_ADMIN_TOKEN,
+        fullName: "Root Super Admin",
+        email: "root-superadmin@example.com",
+        password: "SuperStrongPassword!2026",
+        confirmPassword: "SuperStrongPassword!2026"
+      })
+    });
+    assert.equal(goodBootstrap.status, 201);
+
+    // Second bootstrap attempt is permanently rejected
+    const secondBootstrap = await fetch(`${baseUrl}/api/bootstrap/super-admin`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bootstrapToken: process.env.INITIAL_SUPER_ADMIN_TOKEN,
+        fullName: "Second Super Admin",
+        email: "second-superadmin@example.com",
+        password: "SuperStrongPassword!2026",
+        confirmPassword: "SuperStrongPassword!2026"
+      })
+    });
+    assert.equal(secondBootstrap.status, 403);
+
+    const rootLogin = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "root-superadmin@example.com",
+        password: "SuperStrongPassword!2026"
+      })
+    });
+    assert.equal(rootLogin.status, 200);
+    const rootToken = ((await rootLogin.json()) as any).accessToken as string;
 
     const logs = await listAuditLogs();
-    assert.ok(logs.some((l) => l.action === "ADMIN_PASSCODE_FAILED"));
-    assert.ok(logs.some((l) => l.action === "ADMIN_ROLE_ELEVATED"));
+    assert.ok(logs.some((l) => l.action === "SUPER_ADMIN_BOOTSTRAP_FAILED"));
+    assert.ok(logs.some((l) => l.action === "SUPER_ADMIN_BOOTSTRAPPED"));
 
-    // Status toggle validates enum and omits passwordHash
+    // Status toggle validates enum, revokes sessions, and omits passwordHash
     const badStatusRes = await fetch(`${baseUrl}/api/admin/users/${target.user.id}/status`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${candidate.accessToken}`
+        Authorization: `Bearer ${rootToken}`
       },
       body: JSON.stringify({ status: "superuser" })
     });
@@ -365,48 +424,27 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${candidate.accessToken}`
+        Authorization: `Bearer ${rootToken}`
       },
-      body: JSON.stringify({ status: "inactive" })
+      body: JSON.stringify({ status: "inactive", reason: "Policy review" })
     });
     assert.equal(goodStatusRes.status, 200);
     const statusBody = (await goodStatusRes.json()) as any;
     assert.equal(statusBody.user.accountStatus, "inactive");
     assert.equal(statusBody.user.passwordHash, undefined);
 
-    // Admin DB reset requires explicit confirmation string
+    // Admin DB reset is denied by default (403 ADMIN_RESET_DISABLED) unless ALLOW_ADMIN_DB_RESET=true
     const unconfirmedResetRes = await fetch(`${baseUrl}/api/admin/reset`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${candidate.accessToken}`
+        Authorization: `Bearer ${rootToken}`
       },
       body: JSON.stringify({})
     });
-    assert.equal(unconfirmedResetRes.status, 400);
+    assert.equal(unconfirmedResetRes.status, 403);
     const unconfirmedData = (await unconfirmedResetRes.json()) as any;
-    assert.equal(unconfirmedData.error.code, "CONFIRMATION_REQUIRED");
-
-    // Rate limit kicks in after 5 attempts on /api/admin/passcode
-    for (let i = 0; i < 4; i++) {
-      await fetch(`${baseUrl}/api/admin/passcode`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${candidate.accessToken}`
-        },
-        body: JSON.stringify({ passcode: "wrong" })
-      });
-    }
-    const throttledRes = await fetch(`${baseUrl}/api/admin/passcode`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${candidate.accessToken}`
-      },
-      body: JSON.stringify({ passcode: "wrong" })
-    });
-    assert.equal(throttledRes.status, 429);
+    assert.equal(unconfirmedData.error.code, "ADMIN_RESET_DISABLED");
   });
 
   it("blocks unauthenticated RAG access and refuses to fabricate resume scan scores when AI is unavailable", async () => {
@@ -462,21 +500,49 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     assert.equal(badFormatBody.error.code, "INVALID_FILE_FORMAT");
   });
 
-  it("enables WAL mode and migrates legacy JSON data when opening a file-backed SQLite database", async () => {
+  it("enables WAL mode and migrates explicit LEGACY_JSON_PATH with safe role/token normalization", async () => {
     const tempDbPath = path.join(os.tmpdir(), `recruiter-ai-wal-test-${Date.now()}.db`);
+    const tempJsonPath = path.join(os.tmpdir(), `recruiter-ai-legacy-${Date.now()}.json`);
     const prevDbPath = process.env.DATABASE_PATH;
+    const prevLegacyPath = process.env.LEGACY_JSON_PATH;
     try {
+      const syntheticPassHash = await bcrypt.hash("SyntheticWalPass!2026", 10);
+      fs.writeFileSync(
+        tempJsonPath,
+        JSON.stringify({
+          users: [
+            {
+              id: "legacy-wal-1",
+              fullName: "Legacy Upgrade User",
+              email: "legacy-wal@example.com",
+              phoneNumber: "+1 555-999-0001",
+              passwordHash: syntheticPassHash,
+              role: "admin",
+              emailVerified: true,
+              accountStatus: "active"
+            }
+          ],
+          sessions: []
+        })
+      );
       closeDatabase();
       process.env.DATABASE_PATH = tempDbPath;
+      process.env.LEGACY_JSON_PATH = tempJsonPath;
       const fileDb = getDatabase();
       const modeRow = fileDb.prepare("PRAGMA journal_mode;").get() as { journal_mode: string };
       assert.equal(modeRow.journal_mode.toLowerCase(), "wal");
 
-      const usersRow = fileDb.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number };
-      assert.ok(usersRow.count >= 1, "Expected legacy JSON users to migrate into empty file-backed SQLite DB");
+      const migratedRow = fileDb
+        .prepare("SELECT role FROM users WHERE email = 'legacy-wal@example.com'")
+        .get() as { role: string } | undefined;
+      assert.ok(migratedRow, "Expected explicit LEGACY_JSON_PATH user to migrate into empty file-backed SQLite DB");
+      assert.equal(migratedRow.role, "platform_admin", "Legacy admin must upgrade to platform_admin, never super_admin");
     } finally {
       closeDatabase();
       process.env.DATABASE_PATH = prevDbPath;
+      if (prevLegacyPath === undefined) delete process.env.LEGACY_JSON_PATH;
+      else process.env.LEGACY_JSON_PATH = prevLegacyPath;
+      fs.rmSync(tempJsonPath, { force: true });
       fs.rmSync(tempDbPath, { force: true });
       fs.rmSync(`${tempDbPath}-wal`, { force: true });
       fs.rmSync(`${tempDbPath}-shm`, { force: true });
@@ -1297,7 +1363,7 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
 
   it("handles multipart upload rejections with 400, enforces 404/403 REST deletes, health/404 metadata, and FastAPI error formatting", async () => {
     const admin = await registerAndVerifyUser("qa-rest-admin@example.com", "+1 555-850-0001");
-    await updateUserById(admin.user.id, { role: "admin" });
+    await updateUserById(admin.user.id, { role: "super_admin" });
     const other = await registerAndVerifyUser("qa-rest-other@example.com", "+1 555-850-0002");
 
     // Re-login as admin to capture role=admin token

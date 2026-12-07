@@ -1,3 +1,5 @@
+import type { PermissionKey, UserRole } from "../security/rbac";
+
 export interface User {
   id: string; // UUID primary key
   fullName: string;
@@ -5,15 +7,20 @@ export interface User {
   phoneNumber: string;
   passwordHash: string;
   profilePhoto: string;
-  role: "candidate" | "admin";
+  role: UserRole;
   provider: "local" | "google" | "github" | "linkedin";
   emailVerified: boolean;
-  verificationToken?: string;
-  resetPasswordToken?: string;
+  verificationToken?: string; // SHA-256 hash of raw verification token
+  verificationTokenExpires?: string;
+  resetPasswordToken?: string; // SHA-256 hash of raw reset token
   resetPasswordExpires?: string;
   lastLogin?: string;
   accountStatus: "active" | "inactive" | "blocked";
   tokenVersion?: number;
+  failedLoginAttempts?: number;
+  lockedUntil?: string;
+  passwordResetRequired?: boolean;
+  mfaEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -29,6 +36,8 @@ export interface UserSession {
   loginTime: string;
   logoutTime?: string;
   refreshTokenHash: string;
+  rotatedFromSessionId?: string;
+  revokeReason?: string;
   isActive: boolean;
   expiresAt: string;
 }
@@ -146,15 +155,69 @@ export interface SavedSTARStoryRecord {
   updatedAt: string;
 }
 
+export type AuditResult = "SUCCESS" | "DENIED" | "FAILURE";
+
 export interface AdminAuditLog {
   id: string;
-  adminUserId: string;
-  adminEmail: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: string;
   action: string;
-  targetUserId?: string;
-  details: string;
+  targetType: string;
+  targetId?: string;
+  result: AuditResult;
+  reason?: string;
+  requestId: string;
   ipAddress: string;
+  details: string;
+  metadata?: Record<string, any>;
   timestamp: string;
+}
+
+export interface AdminInvitationRecord {
+  id: string;
+  email: string;
+  targetRole: Exclude<UserRole, "candidate">;
+  tokenHash: string;
+  invitedBy: string;
+  invitedByEmail: string;
+  status: "pending" | "accepted" | "revoked" | "expired";
+  expiresAt: string;
+  acceptedAt?: string;
+  acceptedUserId?: string;
+  revokedAt?: string;
+  createdAt: string;
+}
+
+export interface UserMfaRecord {
+  userId: string;
+  secretEncrypted: string;
+  recoveryCodesHash: string[];
+  enabled: boolean;
+  verifiedAt?: string;
+  updatedAt: string;
+}
+
+export interface RoleRecord {
+  key: UserRole;
+  name: string;
+  description: string;
+  rank: number;
+  isSystem: boolean;
+  permissions: PermissionKey[];
+}
+
+export interface PlatformSettingsMap {
+  initial_setup_completed: boolean;
+  maintenance_mode: boolean;
+  allow_registration: boolean;
+  require_admin_mfa: boolean;
+  max_failed_logins: number;
+  lockout_minutes: number;
+  ai_daily_user_limit: number;
+  default_ai_model: string;
+  updatedAt?: string;
+  updatedBy?: string;
 }
 
 export interface AIUsageRecord {

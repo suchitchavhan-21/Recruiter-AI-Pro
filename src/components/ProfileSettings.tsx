@@ -347,7 +347,7 @@ export default function ProfileSettings({
                   <span>
                     Track:{" "}
                     <strong className="font-medium text-[var(--accent-ink)]">
-                      {currentUser.role === "admin" ? "System Administrator" : "Candidate Engineer"}
+                      {currentUser.roleTitle || (currentUser.role && currentUser.role !== "candidate" ? "Administrator" : "Candidate Engineer")}
                     </strong>
                   </span>
                 </p>
