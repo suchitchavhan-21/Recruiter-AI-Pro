@@ -2133,4 +2133,90 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     });
     assert.equal(delARes.status, 200);
   });
+
+  it("dispatches transactional email via Google Gmail OAuth2 REST API and detects Gmail SMTP fallback", async () => {
+    const { ENV } = await import("../config/env");
+    const emailSvc = await import("../services/email.service");
+
+    const origFetch = globalThis.fetch;
+    const prevSnapshot = {
+      EMAIL_PROVIDER: ENV.EMAIL_PROVIDER,
+      EMAIL_FROM: ENV.EMAIL_FROM,
+      GMAIL_CLIENT_ID: ENV.GMAIL_CLIENT_ID,
+      GMAIL_CLIENT_SECRET: ENV.GMAIL_CLIENT_SECRET,
+      GMAIL_REFRESH_TOKEN: ENV.GMAIL_REFRESH_TOKEN,
+      GMAIL_APP_PASSWORD: ENV.GMAIL_APP_PASSWORD
+    };
+
+    const requests: Array<{ url: string; headers: Record<string, string>; body: string }> = [];
+    try {
+      (ENV as any).EMAIL_PROVIDER = "gmail";
+      (ENV as any).EMAIL_FROM = "recruiter-noreply@gmail.com";
+      (ENV as any).GMAIL_CLIENT_ID = "";
+      (ENV as any).GMAIL_CLIENT_SECRET = "";
+      (ENV as any).GMAIL_REFRESH_TOKEN = "";
+      (ENV as any).GMAIL_APP_PASSWORD = "abcd-efgh-ijkl-mnop";
+
+      const smtpStatus = emailSvc.getEmailProviderStatus();
+      assert.equal(smtpStatus.provider, "gmail_smtp");
+      assert.equal(smtpStatus.configured, true);
+      assert.equal(smtpStatus.mode, "smtp");
+
+      (ENV as any).EMAIL_PROVIDER = "gmail_api";
+      (ENV as any).GMAIL_CLIENT_ID = "test-gmail-client-id.apps.googleusercontent.com";
+      (ENV as any).GMAIL_CLIENT_SECRET = "test-gmail-client-secret";
+      (ENV as any).GMAIL_REFRESH_TOKEN = "1//04test-refresh-token";
+      (ENV as any).GMAIL_APP_PASSWORD = "";
+
+      const apiStatus = emailSvc.getEmailProviderStatus();
+      assert.equal(apiStatus.provider, "gmail_api");
+      assert.equal(apiStatus.configured, true);
+      assert.equal(apiStatus.mode, "http_api");
+
+      globalThis.fetch = (async (input: any, init?: RequestInit) => {
+        const url = typeof input === "string" ? input : String(input);
+        requests.push({
+          url,
+          headers: (init?.headers as Record<string, string>) || {},
+          body: String(init?.body || "")
+        });
+        if (url === "https://oauth2.googleapis.com/token") {
+          return new Response(JSON.stringify({ access_token: "ya29.mock-access-token", expires_in: 3600 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        if (url === "https://gmail.googleapis.com/gmail/v1/users/me/messages/send") {
+          return new Response(JSON.stringify({ id: "gmail-msg-12345", threadId: "thread-1" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        throw new Error(`Unexpected external fetch URL: ${url}`);
+      }) as typeof fetch;
+
+      const result = await emailSvc.dispatchEmail({
+        to: "candidate@example.com",
+        subject: "Password Recovery Verification Code - Recruiter AI Pro",
+        text: "Your code is 84920134",
+        html: "<p>Your code is <strong>84920134</strong></p>"
+      });
+
+      assert.equal(result.provider, "gmail_api");
+      assert.equal(result.messageId, "gmail-msg-12345");
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].url, "https://oauth2.googleapis.com/token");
+      assert.equal(requests[1].url, "https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
+      assert.equal(requests[1].headers.Authorization, "Bearer ya29.mock-access-token");
+
+      const sentPayload = JSON.parse(requests[1].body) as { raw: string };
+      const decodedMime = Buffer.from(sentPayload.raw, "base64url").toString("utf8");
+      assert.match(decodedMime, /From: Recruiter AI Pro <recruiter-noreply@gmail\.com>/);
+      assert.match(decodedMime, /To: candidate@example\.com/);
+      assert.match(decodedMime, /Content-Type: multipart\/alternative;/);
+    } finally {
+      globalThis.fetch = origFetch;
+      Object.assign(ENV, prevSnapshot);
+    }
+  });
 });

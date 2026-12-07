@@ -81,18 +81,32 @@ export const ENV = {
   REQUIRE_ADMIN_MFA: process.env.REQUIRE_ADMIN_MFA === "true",
   ALLOW_ADMIN_DB_RESET: process.env.ALLOW_ADMIN_DB_RESET === "true",
 
-  // Email Provider Configuration (HTTP API primary in production, optional SMTP dev adapter)
+  // Email Provider Configuration (Google Gmail HTTP API / Resend HTTP API primary; Gmail/SMTP adapter supported)
   EMAIL_PROVIDER: (
     process.env.EMAIL_PROVIDER ||
-    (process.env.EMAIL_API_KEY ? "resend" : process.env.SMTP_HOST ? "smtp" : "console")
+    (process.env.GMAIL_CLIENT_ID && process.env.GMAIL_CLIENT_SECRET && process.env.GMAIL_REFRESH_TOKEN
+      ? "gmail_api"
+      : process.env.GMAIL_APP_PASSWORD
+      ? "gmail_smtp"
+      : process.env.EMAIL_API_KEY
+      ? "resend"
+      : process.env.SMTP_HOST
+      ? "smtp"
+      : "console")
   )
     .trim()
     .toLowerCase(),
   EMAIL_API_KEY: (process.env.EMAIL_API_KEY || "").trim(),
-  EMAIL_FROM: (process.env.EMAIL_FROM || "noreply@recruiter-ai-pro.local").trim(),
+  EMAIL_FROM: (process.env.EMAIL_FROM || process.env.SMTP_USER || "noreply@recruiter-ai-pro.local").trim(),
   EMAIL_FROM_NAME: (process.env.EMAIL_FROM_NAME || "Recruiter AI Pro").trim(),
 
-  // SMTP Email Server (Optional dev adapter)
+  // Google Gmail HTTP API (OAuth2 HTTPS REST) & Gmail App Password Config
+  GMAIL_CLIENT_ID: (process.env.GMAIL_CLIENT_ID || "").trim(),
+  GMAIL_CLIENT_SECRET: (process.env.GMAIL_CLIENT_SECRET || "").trim(),
+  GMAIL_REFRESH_TOKEN: (process.env.GMAIL_REFRESH_TOKEN || "").trim(),
+  GMAIL_APP_PASSWORD: (process.env.GMAIL_APP_PASSWORD || "").trim(),
+
+  // SMTP Email Server (Optional adapter)
   SMTP_HOST: process.env.SMTP_HOST || "",
   SMTP_PORT: parseInt(process.env.SMTP_PORT || "2525", 10),
   SMTP_USER: process.env.SMTP_USER || "",

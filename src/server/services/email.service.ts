@@ -1,3 +1,4 @@
+import crypto from "crypto";
 import nodemailer, { type Transporter } from "nodemailer";
 import { ENV } from "../config/env";
 
@@ -19,14 +20,33 @@ export interface EmailProviderAdapter {
 }
 
 let smtpTransporter: Transporter | null = null;
+let smtpTransportSignature = "";
 let providerOverride: EmailProviderAdapter | null = null;
+let gmailCachedAccessToken: { token: string; expiresAtMs: number; refreshTokenHash: string } | null = null;
 const testCapturedOutbox: Array<EmailMessagePayload & { timestamp: string }> = [];
 
-export function isSmtpConfigured(): boolean {
-  return Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
+function getGmailSmtpUser(): string {
+  const user = (ENV.SMTP_USER || "").trim();
+  if (user) return user;
+  const from = (ENV.EMAIL_FROM || "").trim();
+  if (from && !from.endsWith(".local")) return from;
+  return "";
 }
 
-export function isHttpEmailConfigured(): boolean {
+export function isGmailHttpConfigured(): boolean {
+  const provider = (ENV.EMAIL_PROVIDER || "").toLowerCase();
+  if (provider !== "gmail_api" && provider !== "gmail") return false;
+  return Boolean(ENV.GMAIL_CLIENT_ID && ENV.GMAIL_CLIENT_SECRET && ENV.GMAIL_REFRESH_TOKEN);
+}
+
+export function isGmailSmtpConfigured(): boolean {
+  const provider = (ENV.EMAIL_PROVIDER || "").toLowerCase();
+  if (provider !== "gmail_smtp" && provider !== "gmail") return false;
+  const pass = (ENV.GMAIL_APP_PASSWORD || ENV.SMTP_PASS || "").trim();
+  return Boolean(pass && getGmailSmtpUser());
+}
+
+export function isResendConfigured(): boolean {
   return Boolean(
     ENV.EMAIL_PROVIDER === "resend" &&
       ENV.EMAIL_API_KEY &&
@@ -35,13 +55,30 @@ export function isHttpEmailConfigured(): boolean {
   );
 }
 
+export function isSmtpConfigured(): boolean {
+  return isGmailSmtpConfigured() || Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
+}
+
+export function isHttpEmailConfigured(): boolean {
+  return isGmailHttpConfigured() || isResendConfigured();
+}
+
 export function isEmailDeliveryConfigured(): boolean {
   if (providerOverride) return true;
+  if (ENV.EMAIL_PROVIDER === "gmail_api") {
+    return isGmailHttpConfigured();
+  }
+  if (ENV.EMAIL_PROVIDER === "gmail_smtp") {
+    return isGmailSmtpConfigured();
+  }
+  if (ENV.EMAIL_PROVIDER === "gmail") {
+    return isGmailHttpConfigured() || isGmailSmtpConfigured();
+  }
   if (ENV.EMAIL_PROVIDER === "resend") {
-    return isHttpEmailConfigured();
+    return isResendConfigured();
   }
   if (ENV.EMAIL_PROVIDER === "smtp") {
-    return isSmtpConfigured();
+    return Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS);
   }
   return isHttpEmailConfigured() || isSmtpConfigured();
 }
@@ -54,10 +91,16 @@ export function getEmailProviderStatus(): {
   if (providerOverride) {
     return { provider: providerOverride.name, configured: true, mode: "custom_test" };
   }
-  if (isHttpEmailConfigured()) {
+  if (isGmailHttpConfigured()) {
+    return { provider: "gmail_api", configured: true, mode: "http_api" };
+  }
+  if (isResendConfigured()) {
     return { provider: "resend", configured: true, mode: "http_api" };
   }
-  if (isSmtpConfigured()) {
+  if (isGmailSmtpConfigured()) {
+    return { provider: "gmail_smtp", configured: true, mode: "smtp" };
+  }
+  if (Boolean(ENV.SMTP_HOST && ENV.SMTP_USER && ENV.SMTP_PASS)) {
     return { provider: "smtp", configured: true, mode: "smtp" };
   }
   return {
@@ -123,16 +166,147 @@ async function sendViaResendHttpApi(message: EmailMessagePayload): Promise<Email
   }
 }
 
-async function sendViaSmtp(message: EmailMessagePayload): Promise<EmailProviderResult> {
-  if (!smtpTransporter) {
-    smtpTransporter = nodemailer.createTransport({
-      host: ENV.SMTP_HOST,
-      port: ENV.SMTP_PORT,
-      auth: {
-        user: ENV.SMTP_USER,
-        pass: ENV.SMTP_PASS
-      }
+function sanitizeHeaderValue(value: string): string {
+  return String(value || "").replace(/[\r\n]+/g, " ").trim();
+}
+
+function encodeMimeSubject(subject: string): string {
+  const safe = sanitizeHeaderValue(subject);
+  if (/^[\x20-\x7e]*$/.test(safe)) return safe;
+  return `=?UTF-8?B?${Buffer.from(safe, "utf8").toString("base64")}?=`;
+}
+
+function buildRawMimeMessage(message: EmailMessagePayload): string {
+  const boundary = `=_NeuralMime_${crypto.randomBytes(12).toString("hex")}`;
+  const fromHeader = formatFromHeader();
+  const toHeader = sanitizeHeaderValue(message.to).replace(/[<>]/g, "");
+  const subjectHeader = encodeMimeSubject(message.subject);
+
+  return [
+    `From: ${fromHeader}`,
+    `To: ${toHeader}`,
+    `Subject: ${subjectHeader}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
+    "",
+    `--${boundary}`,
+    'Content-Type: text/plain; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from(message.text || "", "utf8").toString("base64"),
+    "",
+    `--${boundary}`,
+    'Content-Type: text/html; charset="UTF-8"',
+    "Content-Transfer-Encoding: base64",
+    "",
+    Buffer.from(message.html || "", "utf8").toString("base64"),
+    "",
+    `--${boundary}--`
+  ].join("\r\n");
+}
+
+async function getGmailOAuthAccessToken(): Promise<string> {
+  if (!ENV.GMAIL_CLIENT_ID || !ENV.GMAIL_CLIENT_SECRET || !ENV.GMAIL_REFRESH_TOKEN) {
+    throw new Error("Gmail HTTP API is missing GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, or GMAIL_REFRESH_TOKEN.");
+  }
+
+  const refreshHash = crypto.createHash("sha256").update(ENV.GMAIL_REFRESH_TOKEN).digest("hex");
+  if (
+    gmailCachedAccessToken &&
+    gmailCachedAccessToken.refreshTokenHash === refreshHash &&
+    gmailCachedAccessToken.expiresAtMs - 60_000 > Date.now()
+  ) {
+    return gmailCachedAccessToken.token;
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const body = new URLSearchParams({
+      client_id: ENV.GMAIL_CLIENT_ID,
+      client_secret: ENV.GMAIL_CLIENT_SECRET,
+      refresh_token: ENV.GMAIL_REFRESH_TOKEN,
+      grant_type: "refresh_token"
     });
+    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+      signal: controller.signal
+    });
+    const tokenData = (await tokenRes.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      error_description?: string;
+      error?: string;
+    };
+    if (!tokenRes.ok || !tokenData.access_token) {
+      throw new Error(tokenData.error_description || tokenData.error || `Gmail OAuth failed (${tokenRes.status}).`);
+    }
+
+    const expiresInSec = Number(tokenData.expires_in) > 0 ? Number(tokenData.expires_in) : 3600;
+    gmailCachedAccessToken = {
+      token: tokenData.access_token,
+      expiresAtMs: Date.now() + expiresInSec * 1000,
+      refreshTokenHash: refreshHash
+    };
+    return tokenData.access_token;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaGmailHttpApi(message: EmailMessagePayload): Promise<EmailProviderResult> {
+  const accessToken = await getGmailOAuthAccessToken();
+  const raw = Buffer.from(buildRawMimeMessage(message), "utf8").toString("base64url");
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ raw }),
+      signal: controller.signal
+    });
+
+    const data = (await res.json().catch(() => ({}))) as { id?: string; error?: { message?: string } };
+    if (!res.ok) {
+      if (res.status === 401) {
+        gmailCachedAccessToken = null;
+      }
+      throw new Error(data?.error?.message || `Gmail API returned HTTP ${res.status}.`);
+    }
+
+    return {
+      provider: "gmail_api",
+      messageId: data?.id || `gmail-${Date.now()}`
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendViaSmtp(message: EmailMessagePayload): Promise<EmailProviderResult> {
+  const useGmailSmtp = isGmailSmtpConfigured();
+  const host = useGmailSmtp ? "smtp.gmail.com" : ENV.SMTP_HOST;
+  const port = useGmailSmtp ? 465 : ENV.SMTP_PORT;
+  const user = useGmailSmtp ? getGmailSmtpUser() : ENV.SMTP_USER;
+  const pass = useGmailSmtp ? (ENV.GMAIL_APP_PASSWORD || ENV.SMTP_PASS || "").trim() : ENV.SMTP_PASS;
+  const secure = port === 465;
+  const signature = `${host}:${port}:${user}:${pass.length}`;
+
+  if (!smtpTransporter || smtpTransportSignature !== signature) {
+    smtpTransporter = nodemailer.createTransport({
+      host,
+      port,
+      secure,
+      auth: { user, pass }
+    });
+    smtpTransportSignature = signature;
   }
   const info = await smtpTransporter.sendMail({
     from: formatFromHeader(),
@@ -142,8 +316,8 @@ async function sendViaSmtp(message: EmailMessagePayload): Promise<EmailProviderR
     html: message.html
   });
   return {
-    provider: "smtp",
-    messageId: info?.messageId || `smtp-${Date.now()}`
+    provider: useGmailSmtp ? "gmail_smtp" : "smtp",
+    messageId: info?.messageId || `${useGmailSmtp ? "gmail-smtp" : "smtp"}-${Date.now()}`
   };
 }
 
@@ -152,7 +326,14 @@ function getActiveEmailAdapter(): EmailProviderAdapter {
     return providerOverride;
   }
 
-  if (isHttpEmailConfigured()) {
+  if (isGmailHttpConfigured()) {
+    return {
+      name: "gmail_api",
+      send: sendViaGmailHttpApi
+    };
+  }
+
+  if (isResendConfigured()) {
     return {
       name: "resend",
       send: sendViaResendHttpApi
@@ -161,7 +342,7 @@ function getActiveEmailAdapter(): EmailProviderAdapter {
 
   if (isSmtpConfigured()) {
     return {
-      name: "smtp",
+      name: isGmailSmtpConfigured() ? "gmail_smtp" : "smtp",
       send: sendViaSmtp
     };
   }
