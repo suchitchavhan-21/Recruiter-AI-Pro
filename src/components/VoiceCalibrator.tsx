@@ -350,6 +350,11 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
     if (durationSeconds > 0.5) {
       const wpm = Math.round((wordCount / durationSeconds) * 60);
       setSpeakingWPM(wpm);
+      try {
+        localStorage.setItem("voice_calibrated_wpm", String(wpm));
+      } catch {
+        // Ignore storage quota / private mode restrictions
+      }
 
       if (wpm < 100) {
         setPaceLabel("Too Slow");

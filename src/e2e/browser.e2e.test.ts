@@ -416,7 +416,9 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     // 7. Navigate through EVERY remaining workspace route to verify real rendering & zero runtime errors:
     // Home -> Interview Wizard -> RAG Knowledge (live SQLite fallback ingest/search/delete) -> Resume Scanner -> Study Hub -> Profile -> Analytics Dashboard
     await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Home").click()`);
-    await cdp.waitFor('document.body.innerText.includes("Structured mock interviews and ATS resume audits")');
+    await cdp.waitFor('document.body.innerText.includes("Your next interview, engineered for success.") && document.body.innerText.includes("No sessions yet")');
+    const homeOverflow = await cdp.evaluate(`document.documentElement.scrollWidth > window.innerWidth`);
+    assert.equal(homeOverflow, false, "Expected zero horizontal overflow on Home Dashboard");
 
     await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Interview").click()`);
     await cdp.waitFor('document.body.innerText.includes("Step 1 of")');

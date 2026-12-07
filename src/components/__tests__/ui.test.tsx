@@ -135,12 +135,13 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     dom?.window.close();
   });
 
-  it("HomeDashboard displays 'No sessions yet' when empty and real session average when sessions exist", () => {
+  it("HomeDashboard displays honest empty state, accurate latest vs average benchmarks, and real calibration status", () => {
+    dom.window.localStorage.clear();
     const emptyRender = render(
       React.createElement(HomeDashboard, {
         currentUser: {
           id: "u1",
-          name: "Alex",
+          name: "Alex Rivera",
           email: "alex@example.com",
           roleTitle: "Candidate Engineer",
           joinedAt: "2026-01-01",
@@ -150,11 +151,25 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         onStartInterview: () => {}
       })
     );
-    assert.ok(emptyRender.getByText("No sessions yet"));
+    assert.ok(emptyRender.getByText(/Welcome back,/i));
+    assert.ok(emptyRender.getByText("Alex"));
+    assert.ok(emptyRender.getAllByText("No sessions yet").length >= 1);
+    assert.equal(emptyRender.getByTestId("latest-benchmark-value").textContent, "—");
+    assert.equal(emptyRender.getByTestId("active-track-value").textContent, "Not assessed");
     assert.ok(emptyRender.queryByText(/84% Match/i) === null, "Expected no fabricated 84% Match text");
+    assert.ok(
+      emptyRender.queryByText(/Voice & whiteboard ready/i) === null,
+      "Expected no unconditional static Voice & whiteboard ready claim"
+    );
+    assert.ok(
+      emptyRender.queryByText(/General engineering/i) === null,
+      "Expected no fake General engineering active track on empty state"
+    );
+    assert.ok(emptyRender.getByText("Not calibrated"));
     emptyRender.unmount();
 
-    const populatedRender = render(
+    // Single-session grammar & values
+    const singleRender = render(
       React.createElement(HomeDashboard, {
         sessionsHistory: [
           {
@@ -178,7 +193,188 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         onStartInterview: () => {}
       })
     );
-    assert.ok(populatedRender.getByText("91% Avg (1 runs)"));
+    assert.ok(singleRender.getByText("91% Avg (1 run)"));
+    assert.equal(singleRender.getByTestId("latest-benchmark-value").textContent, "91%");
+    assert.equal(singleRender.getByTestId("active-track-value").textContent, "Stripe · Backend Engineer");
+    singleRender.unmount();
+
+    // Multi-session: latest benchmark MUST reflect latest session (94%), distinct from average (82%)
+    dom.window.localStorage.setItem("voice_calibrated_active", "true");
+    dom.window.localStorage.setItem("voice_calibrated_wpm", "142");
+    const multiRender = render(
+      React.createElement(HomeDashboard, {
+        sessionsHistory: [
+          {
+            id: "s-old",
+            timestamp: "2026-01-10T10:00:00Z",
+            company: "Amazon",
+            role: "SDE II",
+            persona: "architect",
+            analysis: { difficulty: "Mid", skills: [], companyTrends: "", questions: [] },
+            answers: [],
+            evaluation: {
+              overallRating: "Lean Hire",
+              overallFeedback: "Good",
+              strengths: [],
+              improvements: [],
+              questionBreakdown: []
+            },
+            score: 70
+          },
+          {
+            id: "s-new",
+            timestamp: "2026-02-15T10:00:00Z",
+            company: "Stripe",
+            role: "Staff Backend Engineer",
+            persona: "architect",
+            analysis: { difficulty: "Staff", skills: [], companyTrends: "", questions: [] },
+            answers: [],
+            evaluation: {
+              overallRating: "Strong Hire",
+              overallFeedback: "Excellent",
+              strengths: [],
+              improvements: [],
+              questionBreakdown: []
+            },
+            score: 94
+          }
+        ],
+        onStartInterview: () => {}
+      })
+    );
+    assert.ok(multiRender.getByText("82% Avg (2 runs)"));
+    assert.equal(multiRender.getByTestId("latest-benchmark-value").textContent, "94%");
+    assert.equal(multiRender.getByTestId("active-track-value").textContent, "Stripe · Staff Backend Engineer");
+    assert.ok(multiRender.getByText("142 WPM"));
+    assert.ok(multiRender.getByText("Calibrated"));
+    assert.ok(multiRender.getByText("Audio profile calibrated"));
+    dom.window.localStorage.clear();
+  });
+
+  it("HomeDashboard wires every primary CTA, telemetry action, preparation tool, and role pattern to its callback", () => {
+    const calls = {
+      interview: 0,
+      resume: 0,
+      companies: 0,
+      study: 0,
+      calibrate: 0
+    };
+
+    render(
+      React.createElement(HomeDashboard, {
+        currentUser: null,
+        sessionsHistory: [],
+        onStartInterview: () => {
+          calls.interview += 1;
+        },
+        onNavigateToResume: () => {
+          calls.resume += 1;
+        },
+        onExploreCompanies: () => {
+          calls.companies += 1;
+        },
+        onNavigateToStudy: () => {
+          calls.study += 1;
+        },
+        onNavigateToCalibrate: () => {
+          calls.calibrate += 1;
+        }
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Start mock interview/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Audit resume$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Explore roles/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Audio check/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Open boardroom/i }));
+
+    // All 4 Preparation Tools cards
+    fireEvent.click(screen.getByRole("button", { name: /Mock interview boardroom/i }));
+    fireEvent.click(screen.getByRole("button", { name: /ATS resume audit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Roles & application tracker/i }));
+    fireEvent.click(screen.getByRole("button", { name: /STAR story bank & study hub/i }));
+
+    // Role pattern templates + browse all
+    fireEvent.click(screen.getByRole("button", { name: /Explore Google practice template/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Explore Netflix practice template/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Browse all role templates/i }));
+
+    assert.equal(calls.interview, 3, "Expected Start mock interview + Open boardroom + Mock interview boardroom");
+    assert.equal(calls.resume, 2, "Expected Audit resume + ATS resume audit");
+    assert.equal(calls.companies, 5, "Expected Explore roles + Tracker + Google + Netflix + Browse all");
+    assert.equal(calls.study, 1, "Expected STAR story bank & study hub");
+    assert.equal(calls.calibrate, 1, "Expected Audio check");
+  });
+
+  it("HomeDashboard truthfully reflects real microphone readiness, active live meter, cleanup, and permission denial", async () => {
+    let trackStopped = false;
+    const origMediaDevices = dom.window.navigator.mediaDevices;
+
+    Object.defineProperty(dom.window.navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => ({
+          getTracks: () => [
+            {
+              stop: () => {
+                trackStopped = true;
+              }
+            }
+          ]
+        })
+      }
+    });
+
+    try {
+      render(
+        React.createElement(HomeDashboard, {
+          currentUser: null,
+          sessionsHistory: [],
+          onStartInterview: () => {}
+        })
+      );
+
+      assert.equal(screen.getByTestId("mic-status-label").textContent, "Microphone not connected");
+      assert.equal(screen.queryByRole("meter"), null);
+
+      fireEvent.click(screen.getByRole("button", { name: /Test mic/i }));
+      await waitFor(() => {
+        assert.equal(screen.getByTestId("mic-status-label").textContent, "Microphone active");
+        assert.ok(screen.getByRole("meter", { name: /Live microphone input level/i }));
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /Stop mic/i }));
+      assert.equal(trackStopped, true, "Expected active MediaStream track to stop on Stop mic");
+      assert.equal(screen.getByTestId("mic-status-label").textContent, "Microphone not connected");
+      cleanup();
+
+      // Permission denied flow
+      Object.defineProperty(dom.window.navigator, "mediaDevices", {
+        configurable: true,
+        value: {
+          getUserMedia: async () => {
+            throw new Error("NotAllowedError");
+          }
+        }
+      });
+
+      render(
+        React.createElement(HomeDashboard, {
+          currentUser: null,
+          sessionsHistory: [],
+          onStartInterview: () => {}
+        })
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Test mic/i }));
+      await waitFor(() => {
+        assert.equal(screen.getByTestId("mic-status-label").textContent, "Microphone permission denied");
+      });
+    } finally {
+      Object.defineProperty(dom.window.navigator, "mediaDevices", {
+        configurable: true,
+        value: origMediaDevices
+      });
+    }
   });
 
   it("BottomNav renders RAG tab and marks active button with aria-current='page'", () => {
