@@ -292,9 +292,9 @@ export default function App() {
         <ToastBanner notification={notification} topClass="top-4" />
         <Suspense
           fallback={
-            <div className="min-h-screen bg-[#050914] text-[#F4F7FC] flex flex-col items-center justify-center gap-3">
-              <Loader className="h-6 w-6 text-[#60A5FA] animate-spin" strokeWidth={1.5} />
-              <p className="text-xs font-mono text-[#A2AEC1]">Initializing NEURAL Admin Console</p>
+            <div className="min-h-screen bg-[#050914] text-[#F5F7FB] flex flex-col items-center justify-center gap-3">
+              <Loader className="h-6 w-6 text-[#7BB0FF] animate-spin" strokeWidth={1.5} />
+              <p className="text-sm text-[#A6B4CB]">Loading Admin Console…</p>
             </div>
           }
         >
@@ -323,18 +323,18 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6 relative z-10">
-        <header className="sticky top-0 z-40 h-16 bg-[#050914]/82 backdrop-blur-xl border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 h-16 bg-[#050914]/84 backdrop-blur-xl border-b border-[var(--border-hairline)] px-5 sm:px-8 lg:px-10 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="md:hidden w-8 h-8 rounded-xl bg-[#0b1327] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
               <NeuralBrandMark size={16} />
             </div>
-            <div className="flex items-center gap-2 text-xs min-w-0">
-              <span className="hidden sm:inline text-[var(--text-muted)] font-mono whitespace-nowrap">
+            <div className="flex items-center gap-2 text-[13px] min-w-0">
+              <span className="hidden sm:inline text-[var(--text-muted)] whitespace-nowrap">
                 Workspace
               </span>
-              <span className="hidden sm:inline text-[var(--text-muted)]/60" aria-hidden="true">/</span>
+              <span className="hidden sm:inline text-[var(--text-muted)]/50" aria-hidden="true">/</span>
               <span
-                className="text-[13.5px] font-medium text-[var(--text-primary)] truncate whitespace-nowrap"
+                className="text-[14px] font-medium text-[var(--text-primary)] truncate whitespace-nowrap"
                 style={{ fontFamily: "var(--font-display)" }}
               >
                 {tabTitleMap[activeTab] || "Workspace"}
@@ -370,7 +370,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="flex-1 flex flex-col min-w-0 p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="flex-1 flex flex-col min-w-0 px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-9 max-w-[1400px] w-full mx-auto space-y-8">
           <ToastBanner notification={notification} topClass="top-18" />
 
           {interviewFlow.isEvaluationLoading && <EvaluationLoadingState />}
@@ -392,9 +392,9 @@ export default function App() {
           <WorkspaceErrorBoundary onResetWorkspace={() => handleSetTab("home")}>
             <Suspense
               fallback={
-                <div className="py-20 text-center space-y-3 animate-fade-in">
+                <div className="py-24 text-center space-y-3 animate-fade-in">
                   <Loader className="h-6 w-6 text-[var(--accent-ink)] animate-spin mx-auto" strokeWidth={1.5} />
-                  <p className="text-xs text-[var(--text-muted)] font-mono">Loading workspace module</p>
+                  <p className="text-sm text-[var(--text-muted)]">Loading workspace module…</p>
                 </div>
               }
             >
@@ -511,13 +511,13 @@ export default function App() {
 
           <footer
             id="recruiter-footer"
-            className="mt-auto pt-6 pb-2 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--text-muted)] font-mono tracking-wide gap-2"
+            className="mt-auto pt-8 pb-3 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row items-center justify-between text-xs text-[var(--text-muted)] gap-2"
           >
             <span>&copy; {new Date().getFullYear()} Recruiter AI Pro. All rights reserved.</span>
-            <div className="flex gap-3 text-[11px] text-[var(--text-muted)]">
-              <span>Neural Pathway Studio</span>
+            <div className="flex items-center gap-2.5 text-xs text-[var(--text-muted)]">
+              <span>Interview Studio</span>
               <span aria-hidden="true">·</span>
-              <span>SQLite Workspace</span>
+              <span>Private Workspace</span>
             </div>
           </footer>
         </main>

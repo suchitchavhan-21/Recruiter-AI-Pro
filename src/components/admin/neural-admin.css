@@ -14,37 +14,38 @@
   --neural-gold: #dfb95b;
   --neural-gold-soft: rgba(223, 185, 91, 0.12);
   --neural-blue-soft: rgba(59, 130, 246, 0.12);
-  --neural-text-primary: #f3f6fb;
-  --neural-text-secondary: #98a6bd;
-  --neural-text-muted: #7b8ba6;
-  --neural-border: rgba(186, 206, 240, 0.08);
-  --neural-border-strong: rgba(186, 206, 240, 0.16);
+  --neural-text-primary: #f5f7fb;
+  --neural-text-secondary: #a6b4cb;
+  --neural-text-muted: #8494b0;
+  --neural-border: rgba(186, 206, 240, 0.09);
+  --neural-border-strong: rgba(186, 206, 240, 0.17);
   --neural-positive: #34d399;
   --neural-warning: #dfb95b;
   --neural-negative: #f87171;
-  --neural-font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --neural-font-display: "Sora", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --neural-font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --neural-font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
 
   /* Inherit theme variables cleanly inside Admin shell */
   --bg-app: #040711;
   --bg-sidebar: #070b15;
   --bg-card: #0a1020;
   --bg-raised: #111a2e;
-  --border-hairline: rgba(186, 206, 240, 0.08);
-  --border-strong: rgba(186, 206, 240, 0.16);
-  --text-primary: #f3f6fb;
-  --text-secondary: #98a6bd;
-  --text-muted: #7b8ba6;
+  --border-hairline: rgba(186, 206, 240, 0.09);
+  --border-strong: rgba(186, 206, 240, 0.17);
+  --text-primary: #f5f7fb;
+  --text-secondary: #a6b4cb;
+  --text-muted: #8494b0;
   --accent: #3b82f6;
   --accent-ink: #7bb0ff;
   --accent-soft: rgba(59, 130, 246, 0.14);
-  --btn-primary-bg: #f3f6fb;
+  --btn-primary-bg: #f5f7fb;
   --btn-primary-fg: #050914;
   --positive: #34d399;
   --warning: #dfb95b;
   --negative: #f87171;
 
   font-family: var(--neural-font-sans);
+  letter-spacing: -0.006em;
   background-color: var(--neural-bg-main);
   color: var(--neural-text-primary);
   position: relative;
@@ -53,8 +54,10 @@
 
 .neural-admin-shell h1,
 .neural-admin-shell h2,
+.neural-admin-shell h3,
 .neural-admin-shell .neural-display {
   font-family: var(--neural-font-display);
+  letter-spacing: -0.022em;
 }
 
 /* Volumetric Neural Pathway Illumination (restrained sapphire + pale champagne arcs on void obsidian) */

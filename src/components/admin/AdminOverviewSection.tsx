@@ -50,8 +50,8 @@ export function AdminOverviewSection({
 }) {
   if (!overview) {
     return (
-      <div className="neural-data-surface rounded-xl p-6 text-xs text-[#98A6BD]">
-        Synchronizing live SQLite &amp; AI operations telemetry...
+      <div className="neural-data-surface rounded-2xl p-7 text-[13px] text-[#A6B4CB]">
+        Synchronizing live SQLite and AI operations telemetry…
       </div>
     );
   }
@@ -67,7 +67,7 @@ export function AdminOverviewSection({
       label: "Total Users",
       value: overview.totalUsers,
       detail: `${overview.activeAdmins} admins · ${overview.suspendedUsers} suspended`,
-      accent: "text-[#F3F6FB]"
+      accent: "text-[#F5F7FB]"
     },
     {
       label: "Active Users",
@@ -113,47 +113,50 @@ export function AdminOverviewSection({
   ];
 
   return (
-    <div className="space-y-6 neural-enter">
-      {/* Executive 4-Column Hairline Telemetry Ribbon (zero boxy icon clutter) */}
+    <div className="space-y-8 neural-enter">
+      {/* Executive 4-Column Hairline Telemetry Ribbon */}
       <section
         aria-label="Primary telemetry summary"
-        className="neural-glass-card rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[rgba(186,206,240,0.08)]"
+        className="neural-glass-card rounded-2xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[rgba(186,206,240,0.09)]"
       >
         {primaryRibbon.map((stat) => (
-          <div key={stat.label} className="p-5 sm:p-6 flex flex-col justify-between gap-2">
-            <span className="text-xs font-medium text-[#98A6BD]">{stat.label}</span>
-            <p className={`text-2xl sm:text-[28px] font-semibold tabular-nums tracking-[-0.03em] leading-none ${stat.accent}`}>
+          <div key={stat.label} className="p-6 sm:p-7 flex flex-col justify-between gap-2.5">
+            <span className="text-[13px] font-medium text-[#A6B4CB]">{stat.label}</span>
+            <p
+              className={`text-[30px] font-semibold tabular-nums tracking-[-0.03em] leading-none ${stat.accent}`}
+              style={{ fontFamily: "var(--font-display)" }}
+            >
               {stat.value}
             </p>
-            <span className="text-xs text-[#65748E] tabular-nums pt-1">{stat.detail}</span>
+            <span className="text-xs text-[#8494B0] tabular-nums pt-1">{stat.detail}</span>
           </div>
         ))}
       </section>
 
       {/* Main Split: 7-Day Telemetry Chart (65%) + Governance & Security Posture (35%) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 neural-data-surface rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5">
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="text-[15px] font-semibold text-[#F3F6FB] tracking-[-0.01em]">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-8 neural-data-surface rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
+              <h3 className="text-[16px] font-semibold text-[#F5F7FB] tracking-[-0.02em]">
                 AI Operations Throughput
               </h3>
-              <p className="text-xs text-[#98A6BD] mt-0.5">
+              <p className="text-[13px] text-[#A6B4CB]">
                 Daily recorded AI invocations from persisted SQLite telemetry (last 7 days)
               </p>
             </div>
-            <span className="text-xs font-mono text-[#7BB0FF] tabular-nums">
+            <span className="text-xs font-mono text-[#7BB0FF] tabular-nums shrink-0">
               {overview.aiCalls7d ?? overview.aiCalls24h} total calls
             </span>
           </div>
 
           {dailySeries.length === 0 ? (
-            <div className="h-44 rounded-lg bg-[#040711] border border-[rgba(186,206,240,0.07)] flex items-center justify-center text-xs text-[#65748E]">
+            <div className="h-48 rounded-xl bg-[#040711] border border-[rgba(186,206,240,0.08)] flex items-center justify-center text-[13px] text-[#8494B0]">
               No AI usage events recorded during the last 7 days.
             </div>
           ) : (
-            <div className="rounded-lg bg-[#040711]/90 border border-[rgba(186,206,240,0.07)] px-4 pt-5 pb-3">
-              <svg viewBox="0 0 560 164" className="w-full h-40 overflow-visible" role="img" aria-label="AI daily usage bar chart">
+            <div className="rounded-xl bg-[#040711]/90 border border-[rgba(186,206,240,0.08)] px-5 pt-6 pb-4">
+              <svg viewBox="0 0 560 164" className="w-full h-44 overflow-visible" role="img" aria-label="AI daily usage bar chart">
                 <defs>
                   <linearGradient id="neuralBarGrad" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.92" />
@@ -184,7 +187,7 @@ export function AdminOverviewSection({
                         x={x + barW / 2}
                         y="150"
                         textAnchor="middle"
-                        fill="#65748E"
+                        fill="#8494B0"
                         fontSize="10"
                         fontFamily="IBM Plex Mono, monospace"
                       >
@@ -197,46 +200,51 @@ export function AdminOverviewSection({
             </div>
           )}
 
-          {/* Compact Secondary Operational Counters */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-[rgba(186,206,240,0.08)]">
+          {/* Secondary Operational Counters */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 pt-5 border-t border-[rgba(186,206,240,0.09)]">
             {secondaryMetrics.map((m) => (
-              <div key={m.label} className="space-y-0.5 min-w-0">
-                <span className="text-[11px] text-[#65748E] block truncate">{m.label}</span>
-                <p className="text-base font-semibold text-[#F3F6FB] tabular-nums">{m.value}</p>
-                <span className="text-[11px] text-[#98A6BD] block truncate">{m.note}</span>
+              <div key={m.label} className="space-y-1 min-w-0">
+                <span className="text-xs text-[#8494B0] block truncate">{m.label}</span>
+                <p
+                  className="text-lg font-semibold text-[#F5F7FB] tabular-nums"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  {m.value}
+                </p>
+                <span className="text-xs text-[#A6B4CB] block truncate">{m.note}</span>
               </div>
             ))}
           </div>
         </div>
 
         {/* Governance & Security Snapshot */}
-        <div className="lg:col-span-4 neural-data-surface rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-semibold text-[#F3F6FB] tracking-[-0.01em]">
+        <div className="lg:col-span-4 neural-data-surface rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6">
+          <div className="space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-[16px] font-semibold text-[#F5F7FB] tracking-[-0.02em]">
                 Role Allocation
               </h3>
               {highlights && (
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#DFB95B]">
+                <span className="inline-flex items-center gap-1.5 text-xs font-mono text-[#DFB95B] tabular-nums">
                   <ShieldAlert className="h-3.5 w-3.5" />
                   MFA {highlights.mfaAdoption.enabled}/{highlights.mfaAdoption.totalAdmins}
                 </span>
               )}
             </div>
 
-            <div className="divide-y divide-[rgba(186,206,240,0.07)]">
+            <div className="divide-y divide-[rgba(186,206,240,0.08)]">
               {overview.roleBreakdown.map((item) => {
                 const pct = overview.totalUsers > 0 ? Math.round((item.count / overview.totalUsers) * 100) : 0;
                 const isPriv = item.role !== "candidate";
                 return (
-                  <div key={item.role} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono text-[#F3F6FB]">{item.role}</span>
-                      <span className="font-mono text-[#98A6BD] tabular-nums">
+                  <div key={item.role} className="py-3 first:pt-0 last:pb-0 space-y-2">
+                    <div className="flex items-center justify-between text-[13px]">
+                      <span className="font-mono text-xs text-[#F5F7FB]">{item.role}</span>
+                      <span className="font-mono text-xs text-[#A6B4CB] tabular-nums">
                         {item.count} ({pct}%)
                       </span>
                     </div>
-                    <div className="h-1 rounded-full bg-[rgba(186,206,240,0.08)] overflow-hidden">
+                    <div className="h-1.5 rounded-full bg-[rgba(186,206,240,0.08)] overflow-hidden">
                       <div
                         className={`h-full rounded-full ${isPriv ? "bg-[#DFB95B]" : "bg-[#3B82F6]"}`}
                         style={{ width: `${Math.max(4, pct)}%` }}
@@ -249,50 +257,50 @@ export function AdminOverviewSection({
           </div>
 
           {highlights && (
-            <div className="grid grid-cols-3 divide-x divide-[rgba(186,206,240,0.08)] pt-4 border-t border-[rgba(186,206,240,0.08)] text-center">
-              <div className="px-1">
-                <span className="text-[11px] text-[#65748E] block">Locked</span>
-                <span className="text-sm font-semibold text-[#F3F6FB] tabular-nums font-mono">{highlights.lockedAccounts}</span>
+            <div className="grid grid-cols-3 divide-x divide-[rgba(186,206,240,0.09)] pt-5 border-t border-[rgba(186,206,240,0.09)] text-center">
+              <div className="px-2 space-y-1">
+                <span className="text-xs text-[#8494B0] block">Locked</span>
+                <span className="text-base font-semibold text-[#F5F7FB] tabular-nums font-mono">{highlights.lockedAccounts}</span>
               </div>
-              <div className="px-1">
-                <span className="text-[11px] text-[#65748E] block">Denied 24h</span>
-                <span className="text-sm font-semibold text-[#DFB95B] tabular-nums font-mono">{highlights.deniedAuthz24h}</span>
+              <div className="px-2 space-y-1">
+                <span className="text-xs text-[#8494B0] block">Denied 24h</span>
+                <span className="text-base font-semibold text-[#DFB95B] tabular-nums font-mono">{highlights.deniedAuthz24h}</span>
               </div>
-              <div className="px-1">
-                <span className="text-[11px] text-[#65748E] block">Reuse 7d</span>
-                <span className="text-sm font-semibold text-[#F87171] tabular-nums font-mono">{highlights.tokenReuseAlerts7d}</span>
+              <div className="px-2 space-y-1">
+                <span className="text-xs text-[#8494B0] block">Reuse 7d</span>
+                <span className="text-base font-semibold text-[#F87171] tabular-nums font-mono">{highlights.tokenReuseAlerts7d}</span>
               </div>
             </div>
           )}
         </div>
       </div>
 
-      {/* Candidate Workspace Activity Stream (Clean Hairline Rows) */}
-      <div className="neural-data-surface rounded-xl p-5 sm:p-6 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-[15px] font-semibold text-[#F3F6FB] flex items-center gap-2 tracking-[-0.01em]">
+      {/* Candidate Workspace Activity Stream */}
+      <div className="neural-data-surface rounded-2xl p-6 sm:p-7 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-[16px] font-semibold text-[#F5F7FB] flex items-center gap-2.5 tracking-[-0.02em]">
             <Activity className="h-4 w-4 text-[#7BB0FF]" />
             <span>Recent Candidate Activity ({activities.length})</span>
           </h3>
-          <span className="text-xs text-[#65748E]">
+          <span className="text-xs text-[#8494B0]">
             Separate from immutable Admin Audit Logs
           </span>
         </div>
 
-        <div className="divide-y divide-[rgba(186,206,240,0.07)] max-h-[280px] overflow-y-auto pr-1">
+        <div className="divide-y divide-[rgba(186,206,240,0.08)] max-h-[320px] overflow-y-auto pr-1">
           {activities.map((act) => (
-            <div key={act.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-              <div className="min-w-0">
-                <span className="text-[13px] font-medium text-[#F3F6FB] block">{act.activityName}</span>
-                <p className="text-xs text-[#98A6BD] truncate">{act.description}</p>
+            <div key={act.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0 space-y-0.5">
+                <span className="text-[13.5px] font-medium text-[#F5F7FB] block">{act.activityName}</span>
+                <p className="text-xs text-[#A6B4CB] truncate">{act.description}</p>
               </div>
-              <span className="text-[11px] text-[#65748E] font-mono tabular-nums shrink-0">
+              <span className="text-xs text-[#8494B0] font-mono tabular-nums shrink-0">
                 {formatDisplayDateTime(act.timestamp)}
               </span>
             </div>
           ))}
           {activities.length === 0 && (
-            <p className="text-xs text-[#65748E] py-3">No candidate workspace activity recorded yet.</p>
+            <p className="text-[13px] text-[#8494B0] py-4">No candidate workspace activity recorded yet.</p>
           )}
         </div>
       </div>

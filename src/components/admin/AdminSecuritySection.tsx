@@ -94,9 +94,9 @@ export function AdminSecuritySection({
       sortable: true,
       sortValue: (s) => s.userEmail,
       render: (s) => (
-        <div>
-          <span className="font-mono text-[#F4F7FC]">{s.userEmail}</span>
-          <p className="text-[11px] font-mono text-[#6E7F9B]">{s.userName}</p>
+        <div className="space-y-0.5">
+          <span className="text-[13px] font-medium text-[#F5F7FB]">{s.userEmail}</span>
+          <p className="text-xs text-[#8494B0]">{s.userName}</p>
         </div>
       )
     },
@@ -106,7 +106,7 @@ export function AdminSecuritySection({
       sortable: true,
       sortValue: (s) => s.userRole,
       render: (s) => (
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${s.userRole === "candidate" ? "neural-blue-pill" : "neural-gold-pill"}`}>
+        <span className={`text-xs font-mono ${s.userRole === "candidate" ? "text-[#7BB0FF]" : "text-[#DFB95B]"}`}>
           {s.userRole}
         </span>
       )
@@ -115,8 +115,8 @@ export function AdminSecuritySection({
       key: "device",
       label: "Client / IP",
       render: (s) => (
-        <span className="text-[11px] font-mono text-[#A2AEC1]">
-          {s.browser} · {s.operatingSystem} ({s.device}) · {s.ipAddress}
+        <span className="text-xs text-[#A6B4CB]">
+          {s.browser} · {s.operatingSystem} ({s.device}) · <span className="font-mono">{s.ipAddress}</span>
         </span>
       )
     },
@@ -126,13 +126,7 @@ export function AdminSecuritySection({
       sortable: true,
       sortValue: (s) => (s.isActive ? 1 : 0),
       render: (s) => (
-        <span
-          className={`px-2 py-0.5 rounded-full text-[11px] font-mono border ${
-            s.isActive
-              ? "bg-[rgba(52,211,153,0.12)] border-[rgba(52,211,153,0.34)] text-[#34D399]"
-              : "bg-[rgba(148,179,232,0.08)] border-[rgba(148,179,232,0.18)] text-[#A2AEC1]"
-          }`}
-        >
+        <span className={`text-xs font-medium ${s.isActive ? "text-[#34D399]" : "text-[#8494B0]"}`}>
           {s.isActive ? "Active" : s.revokeReason || "Closed"}
         </span>
       )
@@ -143,7 +137,7 @@ export function AdminSecuritySection({
       sortable: true,
       sortValue: (s) => s.loginTime,
       render: (s) => (
-        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums">
+        <span className="text-xs font-mono text-[#A6B4CB] tabular-nums whitespace-nowrap">
           {formatDisplayDateTime(s.loginTime)}
         </span>
       )
@@ -157,21 +151,21 @@ export function AdminSecuritySection({
           <button
             type="button"
             onClick={() => onRevokeSession(s.id)}
-            className="h-8 px-2.5 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.34)] text-[#F87171] text-xs inline-flex items-center gap-1 cursor-pointer"
+            className="h-8 px-3 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.32)] text-[#F87171] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <LogOut className="h-3.5 w-3.5" />
             <span>Revoke</span>
           </button>
         ) : (
-          <span className="text-[11px] font-mono text-[#6E7F9B]">—</span>
+          <span className="text-xs text-[#8494B0]">—</span>
         )
     }
   ];
 
   return (
-    <div className="space-y-6 neural-enter">
+    <div className="space-y-8 neural-enter">
       {posture && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
           <NeuralStatCard
             label="Admin MFA Coverage"
             value={`${posture.adminsWithMfa} / ${posture.totalAdmins}`}
@@ -204,33 +198,33 @@ export function AdminSecuritySection({
       )}
 
       {policy && (
-        <div className="neural-glass-card rounded-2xl p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-medium text-[#F4F7FC] flex items-center gap-2">
-                <ShieldAlert className="h-4 w-4 text-[#60A5FA]" />
+        <div className="neural-glass-card rounded-2xl p-6 sm:p-7 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <h3 className="text-[16px] font-semibold text-[#F5F7FB] flex items-center gap-2.5">
+                <ShieldAlert className="h-4.5 w-4.5 text-[#7BB0FF]" />
                 <span>Security Policy Configuration</span>
               </h3>
-              <p className="text-xs text-[#A2AEC1] mt-0.5">
+              <p className="text-[13px] text-[#A6B4CB]">
                 Bootstrap Locked: {policy.initial_setup_completed ? "Yes" : "Pending"} · DB Reset Env:{" "}
                 {policy.dbResetEnabledInEnv ? "Enabled" : "Blocked"}
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <label className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] flex items-center justify-between gap-2 cursor-pointer">
-              <span className="text-[#F4F7FC]">Require Admin MFA for Critical Ops</span>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            <label className="p-4 rounded-xl bg-[rgba(5,9,20,0.52)] border border-[rgba(186,206,240,0.10)] flex items-center justify-between gap-3 cursor-pointer">
+              <span className="text-[13.5px] text-[#F5F7FB]">Require Admin MFA for Critical Ops</span>
               <input
                 type="checkbox"
                 disabled={!canConfigure}
                 checked={requireMfa}
                 onChange={(e) => setRequireMfa(e.target.checked)}
-                className="w-4 h-4 accent-[#3B82F6]"
+                className="w-4 h-4 accent-[#3B82F6] shrink-0"
               />
             </label>
-            <div className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] space-y-1.5">
-              <label htmlFor="sec-max-failed" className="text-[#A2AEC1] font-mono text-[11px] block">
+            <div className="p-4 rounded-xl bg-[rgba(5,9,20,0.52)] border border-[rgba(186,206,240,0.10)] space-y-2">
+              <label htmlFor="sec-max-failed" className="text-xs font-medium text-[#A6B4CB] block">
                 Max Failed Logins Before Lockout
               </label>
               <input
@@ -241,11 +235,11 @@ export function AdminSecuritySection({
                 disabled={!canConfigure}
                 value={maxFailed}
                 onChange={(e) => setMaxFailed(Number(e.target.value))}
-                className="w-full h-9 px-3 rounded-lg neural-input text-xs"
+                className="w-full h-10 px-3.5 rounded-xl neural-input text-[13.5px] font-mono"
               />
             </div>
-            <div className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] space-y-1.5">
-              <label htmlFor="sec-lockout-mins" className="text-[#A2AEC1] font-mono text-[11px] block">
+            <div className="p-4 rounded-xl bg-[rgba(5,9,20,0.52)] border border-[rgba(186,206,240,0.10)] space-y-2">
+              <label htmlFor="sec-lockout-mins" className="text-xs font-medium text-[#A6B4CB] block">
                 Account Lockout Duration (Minutes)
               </label>
               <input
@@ -256,13 +250,13 @@ export function AdminSecuritySection({
                 disabled={!canConfigure}
                 value={lockoutMins}
                 onChange={(e) => setLockoutMins(Number(e.target.value))}
-                className="w-full h-9 px-3 rounded-lg neural-input text-xs"
+                className="w-full h-10 px-3.5 rounded-xl neural-input text-[13.5px] font-mono"
               />
             </div>
           </div>
 
           {canConfigure && (
-            <div className="flex justify-end">
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 onClick={() =>
@@ -279,7 +273,7 @@ export function AdminSecuritySection({
                       })
                   })
                 }
-                className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium cursor-pointer"
+                className="h-10 px-5 rounded-xl neural-btn-primary text-[13px] font-medium cursor-pointer"
               >
                 Save Security Policy
               </button>

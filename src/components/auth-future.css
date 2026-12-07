@@ -11,12 +11,12 @@
   --bg-raised: #111a2e;
   --border-hairline: rgba(186, 206, 240, 0.09);
   --border-strong: rgba(186, 206, 240, 0.16);
-  --text-primary: #f3f6fb;
-  --text-secondary: #98a6bd;
-  --text-muted: #65748e;
+  --text-primary: #f5f7fb;
+  --text-secondary: #a6b4cb;
+  --text-muted: #8494b0;
   --accent: #3b82f6;
   --accent-ink: #7bb0ff;
-  --btn-primary-bg: #f3f6fb;
+  --btn-primary-bg: #f5f7fb;
   --btn-primary-fg: #040711;
   --positive: #34d399;
   --negative: #f87171;
@@ -27,8 +27,8 @@
     radial-gradient(68% 48% at 15% -6%, rgba(37, 99, 235, 0.18) 0%, rgba(4, 7, 17, 0) 68%),
     radial-gradient(52% 40% at 88% 8%, rgba(223, 185, 91, 0.10) 0%, rgba(4, 7, 17, 0) 62%),
     radial-gradient(50% 42% at 52% 106%, rgba(30, 64, 175, 0.10) 0%, rgba(4, 7, 17, 0) 70%);
-  color: #f3f6fb;
-  font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  color: #f5f7fb;
+  font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   position: relative;

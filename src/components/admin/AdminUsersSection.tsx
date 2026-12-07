@@ -90,16 +90,14 @@ export function AdminUsersSection({
       sortable: true,
       sortValue: (u) => u.fullName.toLowerCase(),
       render: (u) => (
-        <div className="min-w-[180px]">
+        <div className="min-w-[200px] space-y-0.5">
           <div className="flex items-center gap-2">
-            <span className="font-medium text-[#F4F7FC]">{u.fullName}</span>
+            <span className="font-medium text-[#F5F7FB] text-[13.5px]">{u.fullName}</span>
             {u.mfaEnabled && (
-              <span className="px-1.5 py-0.5 rounded bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.3)] text-[#34D399] text-[10px] font-mono">
-                MFA
-              </span>
+              <span className="text-[11px] font-mono text-[#34D399]">· MFA</span>
             )}
           </div>
-          <p className="text-[11px] font-mono text-[#A2AEC1]">
+          <p className="text-xs text-[#A6B4CB]">
             {u.email}
             {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
           </p>
@@ -116,14 +114,14 @@ export function AdminUsersSection({
         const pendingRole = roleTargets[u.id] ?? u.role;
         if (canAssignRole && !isSelf) {
           return (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-2">
               <select
                 aria-label={`Select role for ${u.email}`}
                 value={pendingRole}
                 onChange={(e) =>
                   setRoleTargets((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))
                 }
-                className="h-8 px-2 rounded-lg neural-input text-xs"
+                className="h-9 px-2.5 rounded-lg neural-input text-xs"
               >
                 {ASSIGNABLE_ROLES.map((r) => (
                   <option key={r.value} value={r.value}>
@@ -143,9 +141,9 @@ export function AdminUsersSection({
                       onSubmit: (reason) => onAssignRole(u.id, u.email, pendingRole, reason)
                     })
                   }
-                  className="h-8 px-2.5 rounded-lg neural-btn-primary text-xs flex items-center gap-1 cursor-pointer"
+                  className="h-9 px-3 rounded-lg neural-btn-primary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
-                  <Shield className="h-3 w-3" />
+                  <Shield className="h-3.5 w-3.5" />
                   <span>Apply</span>
                 </button>
               )}
@@ -154,8 +152,8 @@ export function AdminUsersSection({
         }
         return (
           <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
-              u.role === "candidate" ? "neural-blue-pill" : "neural-gold-pill"
+            className={`text-xs font-mono ${
+              u.role === "candidate" ? "text-[#7BB0FF]" : "text-[#DFB95B]"
             }`}
           >
             {u.role}
@@ -169,18 +167,20 @@ export function AdminUsersSection({
       sortable: true,
       sortValue: (u) => u.accountStatus,
       render: (u) => (
-        <div className="flex flex-col gap-1">
+        <div className="space-y-0.5">
           <span
-            className={`inline-flex w-fit px-2 py-0.5 rounded-full text-[11px] font-mono border ${
+            className={`text-xs font-medium capitalize block ${
               u.accountStatus === "active"
-                ? "bg-[rgba(52,211,153,0.12)] border-[rgba(52,211,153,0.34)] text-[#34D399]"
-                : "bg-[rgba(248,113,113,0.12)] border-[rgba(248,113,113,0.34)] text-[#F87171]"
+                ? "text-[#34D399]"
+                : u.accountStatus === "inactive"
+                  ? "text-[#DFB95B]"
+                  : "text-[#F87171]"
             }`}
           >
             {u.accountStatus}
           </span>
           {u.passwordResetRequired && (
-            <span className="text-[10px] font-mono text-[#E5C158]">Reset Pending</span>
+            <span className="text-[11px] text-[#DFB95B] block">Reset pending</span>
           )}
         </div>
       )
@@ -191,7 +191,7 @@ export function AdminUsersSection({
       sortable: true,
       sortValue: (u) => u.createdAt,
       render: (u) => (
-        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums whitespace-nowrap">
+        <span className="text-xs font-mono text-[#A6B4CB] tabular-nums whitespace-nowrap">
           {formatDisplayDateTime(u.createdAt)}
         </span>
       )
@@ -204,17 +204,17 @@ export function AdminUsersSection({
         const isSelf = u.id === currentUser.id;
         const allowedOnTarget = !isSelf && canManageTarget(u.role);
         if (!allowedOnTarget) {
-          return <span className="text-[11px] font-mono text-[#6E7F9B]">{isSelf ? "Current Actor" : "Restricted"}</span>;
+          return <span className="text-xs text-[#8494B0]">{isSelf ? "Current actor" : "Restricted"}</span>;
         }
         return (
-          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+          <div className="inline-flex items-center justify-end gap-2 flex-wrap">
             {canSuspend && (
               u.accountStatus !== "active" ? (
                 <button
                   type="button"
                   disabled={busyUserId === u.id}
                   onClick={() => onStatusChange(u.id, "active")}
-                  className="h-8 px-2.5 rounded-lg bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.34)] text-[#34D399] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.32)] text-[#34D399] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <UserCheck className="h-3.5 w-3.5" />
                   <span>Activate</span>
@@ -224,7 +224,7 @@ export function AdminUsersSection({
                   type="button"
                   disabled={busyUserId === u.id}
                   onClick={() => onStatusChange(u.id, "blocked")}
-                  className="h-8 px-2.5 rounded-lg bg-[rgba(229,193,88,0.12)] border border-[rgba(229,193,88,0.34)] text-[#E5C158] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                  className="h-8 px-3 rounded-lg bg-[rgba(223,185,91,0.12)] border border-[rgba(223,185,91,0.32)] text-[#DFB95B] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Ban className="h-3.5 w-3.5" />
                   <span>Suspend</span>
@@ -245,9 +245,9 @@ export function AdminUsersSection({
                     onSubmit: (reason) => onForceReset(u.id, u.email, reason)
                   })
                 }
-                className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+                className="h-8 px-3 rounded-lg neural-btn-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <KeyRound className="h-3.5 w-3.5 text-[#60A5FA]" />
+                <KeyRound className="h-3.5 w-3.5 text-[#7BB0FF]" />
                 <span>Force Reset</span>
               </button>
             )}
@@ -265,9 +265,9 @@ export function AdminUsersSection({
                     onSubmit: (reason) => onRevokeSessions(u.id, u.email, reason)
                   })
                 }
-                className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+                className="h-8 px-3 rounded-lg neural-btn-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
               >
-                <LogOut className="h-3.5 w-3.5 text-[#A2AEC1]" />
+                <LogOut className="h-3.5 w-3.5 text-[#A6B4CB]" />
                 <span>Sign Out</span>
               </button>
             )}
@@ -287,7 +287,7 @@ export function AdminUsersSection({
                     onSubmit: (reason) => onDeleteUser(u.id, u.email, reason)
                   })
                 }
-                className="p-1.5 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.34)] text-[#F87171] cursor-pointer"
+                className="h-8 w-8 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.32)] text-[#F87171] inline-flex items-center justify-center cursor-pointer shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -321,7 +321,7 @@ export function AdminUsersSection({
             aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => onRoleFilterChange(e.target.value)}
-            className="h-9 px-2.5 rounded-xl neural-input text-xs"
+            className="h-10 px-3 rounded-xl neural-input text-[13px]"
           >
             <option value="">All Roles</option>
             {ASSIGNABLE_ROLES.map((r) => (
@@ -334,7 +334,7 @@ export function AdminUsersSection({
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="h-9 px-2.5 rounded-xl neural-input text-xs"
+            className="h-10 px-3 rounded-xl neural-input text-[13px]"
           >
             <option value="">All Statuses</option>
             <option value="active">Active</option>

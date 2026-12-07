@@ -456,7 +456,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
         />
 
         {/* Mobile Quick Horizontal Section Bar */}
-        <div className="md:hidden px-4 pt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+        <div className="md:hidden px-5 pt-4 pb-2 flex items-center gap-2 overflow-x-auto">
           {navItems.map((item) => {
             const active = activeSection === item.id;
             return (
@@ -464,7 +464,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
                 key={item.id}
                 type="button"
                 onClick={() => setActiveSection(item.id)}
-                className={`h-8 px-3 rounded-full text-xs shrink-0 transition-colors cursor-pointer ${
+                className={`h-9 px-3.5 rounded-xl text-xs shrink-0 transition-colors cursor-pointer whitespace-nowrap ${
                   active ? "neural-btn-primary font-medium" : "neural-btn-secondary"
                 }`}
               >
@@ -474,21 +474,21 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
           })}
         </div>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-[1520px] w-full mx-auto space-y-6">
+        <main className="flex-1 px-5 py-6 sm:px-8 sm:py-8 lg:px-10 lg:py-9 max-w-[1440px] w-full mx-auto space-y-8">
           {error && (
-            <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-[#F87171] text-xs font-mono flex items-center gap-2">
+            <div className="px-4 py-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-[#F87171] text-[13px] flex items-center gap-2.5">
               <AlertCircle className="h-4 w-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
           {notice && (
-            <div className="p-3.5 rounded-xl bg-[rgba(52,211,153,0.10)] border border-[rgba(52,211,153,0.34)] text-[#34D399] text-xs font-mono flex items-center gap-2">
+            <div className="px-4 py-3.5 rounded-xl bg-[rgba(52,211,153,0.10)] border border-[rgba(52,211,153,0.32)] text-[#34D399] text-[13px] flex items-center gap-2.5">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span className="break-all">{notice}</span>
             </div>
           )}
 
-          <NeuralSectionTransition transitionKey={`admin-${activeSection}`} className="space-y-6">
+          <NeuralSectionTransition transitionKey={`admin-${activeSection}`} className="space-y-8">
           {activeSection === "overview" && (
             <AdminOverviewSection overview={overview} highlights={securityHighlights} activities={activities} />
           )}

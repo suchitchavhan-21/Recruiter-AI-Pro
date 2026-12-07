@@ -46,22 +46,25 @@ export function NeuralStatCard({
   };
 
   return (
-    <div className="neural-glass-card neural-glass-card-interactive rounded-xl p-5 flex flex-col justify-between gap-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-[#98A6BD] truncate">
+    <div className="neural-glass-card neural-glass-card-interactive rounded-2xl p-6 flex flex-col justify-between gap-4">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-[#A6B4CB] truncate">
           {label}
         </span>
-        <Icon className={`h-4 w-4 shrink-0 ${iconColors[tone]}`} strokeWidth={1.6} />
+        <Icon className={`h-4 w-4 shrink-0 ${iconColors[tone]}`} strokeWidth={1.65} />
       </div>
 
-      <p className="text-2xl sm:text-[26px] font-semibold text-[#F3F6FB] tabular-nums tracking-[-0.025em] leading-none">
+      <p
+        className="text-[28px] font-semibold text-[#F5F7FB] tabular-nums tracking-[-0.025em] leading-none"
+        style={{ fontFamily: "var(--font-display)" }}
+      >
         {value}
       </p>
 
-      <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[rgba(186,206,240,0.07)]">
-        <span className="text-xs text-[#65748E] truncate">{sub}</span>
+      <div className="flex items-center justify-between gap-3 pt-3.5 border-t border-[rgba(186,206,240,0.08)]">
+        <span className="text-xs text-[#8494B0] truncate">{sub}</span>
         {badge && (
-          <span className="px-2 py-0.5 rounded-md text-[10px] font-mono neural-gold-pill shrink-0">
+          <span className="text-xs font-medium text-[#DFB95B] shrink-0 whitespace-nowrap">
             {badge}
           </span>
         )}
@@ -176,34 +179,37 @@ export function NeuralDataTable<T>({
   return (
     <div className="neural-data-surface rounded-2xl overflow-hidden neural-enter">
       {/* Header Toolbar */}
-      <div className="p-5 border-b border-[rgba(148,179,232,0.12)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="px-6 py-5 sm:px-7 sm:py-6 border-b border-[rgba(186,206,240,0.09)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-start gap-3 min-w-0">
           {Icon && (
-            <div className="w-9 h-9 rounded-xl bg-[rgba(59,130,246,0.14)] border border-[rgba(96,165,250,0.28)] flex items-center justify-center text-[#60A5FA] shrink-0">
-              <Icon className="h-4 w-4" strokeWidth={1.7} />
-            </div>
+            <Icon className="h-[18px] w-[18px] text-[#7BB0FF] shrink-0 mt-0.5" strokeWidth={1.7} />
           )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm sm:text-base font-medium text-[#F4F7FC] tracking-tight">{title}</h3>
-              <span className="px-2 py-0.5 rounded-full text-[11px] font-mono neural-blue-pill tabular-nums">
+          <div className="min-w-0 space-y-1">
+            <div className="flex items-baseline gap-2.5 flex-wrap">
+              <h3
+                className="text-[16px] font-semibold text-[#F5F7FB] tracking-[-0.02em]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {title}
+              </h3>
+              <span className="text-xs font-mono text-[#8494B0] tabular-nums">
                 {effectiveTotal}
               </span>
             </div>
-            {subtitle && <p className="text-xs text-[#A2AEC1] mt-0.5">{subtitle}</p>}
+            {subtitle && <p className="text-[13px] text-[#A6B4CB] leading-relaxed">{subtitle}</p>}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           {onSearchChange && (
             <div className="relative">
-              <Search className="h-3.5 w-3.5 text-[#6E7F9B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="h-4 w-4 text-[#8494B0] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchValue ?? ""}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={searchPlaceholder}
-                className="h-9 pl-8 pr-3 rounded-xl neural-input text-xs min-w-[190px]"
+                className="h-10 pl-9 pr-3.5 rounded-xl neural-input text-[13px] min-w-[210px]"
               />
             </div>
           )}
@@ -214,7 +220,7 @@ export function NeuralDataTable<T>({
 
       {/* Error State */}
       {error && (
-        <div className="mx-5 mt-4 p-3 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-xs text-[#F87171] flex items-center gap-2">
+        <div className="mx-6 mt-5 p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-[13px] text-[#F87171] flex items-center gap-2.5">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -224,7 +230,7 @@ export function NeuralDataTable<T>({
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-[rgba(148,179,232,0.12)] bg-[rgba(5,9,20,0.42)]">
+            <tr className="border-b border-[rgba(186,206,240,0.09)] bg-[rgba(5,9,20,0.45)]">
               {columns.map((col) => {
                 const isSorted = sortKey === col.key;
                 const alignClass =
@@ -233,20 +239,20 @@ export function NeuralDataTable<T>({
                   <th
                     key={col.key}
                     scope="col"
-                    className={`py-3 px-4 text-[11px] font-mono uppercase tracking-wider text-[#A2AEC1] whitespace-nowrap ${alignClass} ${col.className || ""}`}
+                    className={`py-3.5 px-5 text-xs font-medium text-[#8494B0] whitespace-nowrap ${alignClass} ${col.className || ""}`}
                   >
                     {col.sortable && col.sortValue ? (
                       <button
                         type="button"
                         onClick={() => handleSort(col.key)}
-                        className="inline-flex items-center gap-1 hover:text-[#F4F7FC] cursor-pointer transition-colors"
+                        className="inline-flex items-center gap-1.5 hover:text-[#F5F7FB] cursor-pointer transition-colors"
                       >
                         <span>{col.label}</span>
                         {isSorted ? (
                           sortDir === "asc" ? (
-                            <ChevronUp className="h-3.5 w-3.5 text-[#60A5FA]" />
+                            <ChevronUp className="h-3.5 w-3.5 text-[#7BB0FF]" />
                           ) : (
-                            <ChevronDown className="h-3.5 w-3.5 text-[#60A5FA]" />
+                            <ChevronDown className="h-3.5 w-3.5 text-[#7BB0FF]" />
                           )
                         ) : (
                           <ArrowUpDown className="h-3 w-3 opacity-45" />
@@ -261,19 +267,19 @@ export function NeuralDataTable<T>({
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-[rgba(148,179,232,0.08)]">
+          <tbody className="divide-y divide-[rgba(186,206,240,0.07)]">
             {loading && visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="py-12 text-center text-xs font-mono text-[#A2AEC1]">
-                  <span className="inline-flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin text-[#60A5FA]" />
-                    <span>Synchronizing telemetry...</span>
+                <td colSpan={columns.length} className="py-14 text-center text-[13px] text-[#A6B4CB]">
+                  <span className="inline-flex items-center gap-2.5">
+                    <Loader2 className="h-4 w-4 animate-spin text-[#7BB0FF]" />
+                    <span>Synchronizing records…</span>
                   </span>
                 </td>
               </tr>
             ) : visibleRows.length === 0 ? (
               <tr>
-                <td colSpan={columns.length} className="py-10 text-center text-xs font-mono text-[#6E7F9B]">
+                <td colSpan={columns.length} className="py-12 text-center text-[13px] text-[#8494B0]">
                   {emptyMessage}
                 </td>
               </tr>
@@ -281,7 +287,7 @@ export function NeuralDataTable<T>({
               visibleRows.map((row) => (
                 <tr
                   key={rowKey(row)}
-                  className="hover:bg-[rgba(59,130,246,0.07)] transition-colors"
+                  className="hover:bg-[rgba(59,130,246,0.06)] transition-colors"
                 >
                   {columns.map((col) => {
                     const alignClass =
@@ -289,7 +295,7 @@ export function NeuralDataTable<T>({
                     return (
                       <td
                         key={col.key}
-                        className={`py-3.5 px-4 text-xs text-[#F4F7FC] align-middle ${alignClass} ${col.className || ""}`}
+                        className={`py-4 px-5 text-[13px] text-[#F5F7FB] align-middle ${alignClass} ${col.className || ""}`}
                       >
                         {col.render(row)}
                       </td>
@@ -304,22 +310,22 @@ export function NeuralDataTable<T>({
 
       {/* Pagination Footer */}
       {effectiveTotal > pageSize && (
-        <div className="px-5 py-3 border-t border-[rgba(148,179,232,0.12)] bg-[rgba(5,9,20,0.34)] flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-[#A2AEC1]">
-          <span className="tabular-nums">
+        <div className="px-6 py-4 border-t border-[rgba(186,206,240,0.09)] bg-[rgba(5,9,20,0.34)] flex flex-wrap items-center justify-between gap-3 text-xs text-[#A6B4CB]">
+          <span className="tabular-nums font-mono">
             Showing {safePage * pageSize + 1}–{Math.min(effectiveTotal, (safePage + 1) * pageSize)} of {effectiveTotal}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               disabled={safePage === 0}
               onClick={() => changePage(safePage - 1)}
               aria-label="Previous page"
-              className="h-8 px-2.5 rounded-lg neural-btn-secondary flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="h-9 px-3 rounded-xl neural-btn-secondary inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               <span>Prev</span>
             </button>
-            <span className="px-2.5 text-[11px] tabular-nums text-[#F4F7FC]">
+            <span className="px-2.5 text-xs font-mono tabular-nums text-[#F5F7FB]">
               Page {safePage + 1} / {totalPages}
             </span>
             <button
@@ -327,7 +333,7 @@ export function NeuralDataTable<T>({
               disabled={safePage >= totalPages - 1}
               onClick={() => changePage(safePage + 1)}
               aria-label="Next page"
-              className="h-8 px-2.5 rounded-lg neural-btn-secondary flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+              className="h-9 px-3 rounded-xl neural-btn-secondary inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
             >
               <span>Next</span>
               <ChevronRight className="h-3.5 w-3.5" />
@@ -382,18 +388,16 @@ export function StepUpModal({
       role="dialog"
       aria-modal="true"
       aria-label="Step-up authentication"
-      className="fixed inset-0 z-50 bg-[#02050E]/75 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#02050E]/78 backdrop-blur-md flex items-center justify-center p-5"
     >
-      <div className="w-full max-w-md neural-glass rounded-2xl p-6 space-y-4">
+      <div className="w-full max-w-md neural-glass rounded-2xl p-7 space-y-5">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[rgba(59,130,246,0.16)] border border-[rgba(96,165,250,0.34)] flex items-center justify-center text-[#60A5FA]">
-              <KeyRound className="h-4.5 w-4.5" strokeWidth={1.7} />
-            </div>
-            <div>
-              <h3 className="text-base font-medium text-[#F4F7FC]">Step-Up Verification</h3>
-              <p className="text-xs text-[#A2AEC1] mt-0.5">
-                Fresh re-authentication required for critical governance action
+          <div className="flex items-start gap-3">
+            <KeyRound className="h-5 w-5 text-[#7BB0FF] shrink-0 mt-0.5" strokeWidth={1.7} />
+            <div className="space-y-1">
+              <h3 className="text-[17px] font-semibold text-[#F5F7FB]">Step-Up Verification</h3>
+              <p className="text-[13px] text-[#A6B4CB] leading-relaxed">
+                Fresh re-authentication required for this critical governance action.
               </p>
             </div>
           </div>
@@ -401,21 +405,21 @@ export function StepUpModal({
             type="button"
             onClick={onClose}
             aria-label="Close confirmation modal"
-            className="p-1.5 rounded-lg text-[#A2AEC1] hover:text-[#F4F7FC] cursor-pointer"
+            className="p-1.5 rounded-lg text-[#A6B4CB] hover:text-[#F5F7FB] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {error && (
-          <div className="p-3 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-xs text-[#F87171]">
+          <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-[13px] text-[#F87171]">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="space-y-1.5">
-            <label htmlFor="stepup-password" className="text-xs font-medium text-[#A2AEC1]">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="stepup-password" className="text-[13px] font-medium text-[#A6B4CB] block">
               Current Password
             </label>
             <input
@@ -425,13 +429,13 @@ export function StepUpModal({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Re-enter your password"
-              className="w-full h-10 px-3 rounded-xl neural-input text-xs"
+              className="w-full h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
             />
           </div>
 
           {mfaEnabled && (
-            <div className="space-y-1.5">
-              <label htmlFor="stepup-mfa" className="text-xs font-medium text-[#A2AEC1]">
+            <div className="space-y-2">
+              <label htmlFor="stepup-mfa" className="text-[13px] font-medium text-[#A6B4CB] block">
                 6-Digit TOTP Code
               </label>
               <input
@@ -442,21 +446,21 @@ export function StepUpModal({
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
                 placeholder="123456"
-                className="w-full h-10 px-3 rounded-xl neural-input text-xs font-mono"
+                className="w-full h-11 px-3.5 rounded-xl neural-input text-[13.5px] font-mono"
               />
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="h-9 px-4 rounded-xl neural-btn-secondary text-xs cursor-pointer">
+          <div className="flex items-center justify-end gap-2.5 pt-2">
+            <button type="button" onClick={onClose} className="h-10 px-4 rounded-xl neural-btn-secondary text-[13px] font-medium cursor-pointer">
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+              className="h-10 px-4 rounded-xl neural-btn-primary text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer"
             >
-              <ShieldCheck className="h-3.5 w-3.5" />
+              <ShieldCheck className="h-4 w-4" />
               <span>{isSubmitting ? "Verifying..." : "Verify & Continue"}</span>
             </button>
           </div>
@@ -515,33 +519,33 @@ export function ReasonModal({
       role="dialog"
       aria-modal="true"
       aria-label={prompt.title}
-      className="fixed inset-0 z-50 bg-[#02050E]/75 backdrop-blur-md flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-[#02050E]/78 backdrop-blur-md flex items-center justify-center p-5"
     >
-      <div className="w-full max-w-md neural-glass rounded-2xl p-6 space-y-4">
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <h3 className="text-base font-medium text-[#F4F7FC]">{prompt.title}</h3>
-            <p className="text-xs text-[#A2AEC1] mt-1">{prompt.description}</p>
+      <div className="w-full max-w-md neural-glass rounded-2xl p-7 space-y-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h3 className="text-[17px] font-semibold text-[#F5F7FB]">{prompt.title}</h3>
+            <p className="text-[13px] text-[#A6B4CB] leading-relaxed">{prompt.description}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close reason dialog"
-            className="p-1.5 rounded-lg text-[#A2AEC1] hover:text-[#F4F7FC] cursor-pointer"
+            className="p-1.5 rounded-lg text-[#A6B4CB] hover:text-[#F5F7FB] cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         {localError && (
-          <div className="p-2.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-xs text-[#F87171]">
+          <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-[13px] text-[#F87171]">
             {localError}
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3">
-          <div className="space-y-1.5">
-            <label htmlFor="audit-reason-input" className="text-xs font-medium text-[#A2AEC1]">
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <label htmlFor="audit-reason-input" className="text-[13px] font-medium text-[#A6B4CB] block">
               Audit Justification Reason
             </label>
             <textarea
@@ -551,18 +555,18 @@ export function ReasonModal({
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               placeholder="Document why this action is being performed (recorded immutably)"
-              className="w-full p-3 rounded-xl neural-input text-xs"
+              className="w-full p-3.5 rounded-xl neural-input text-[13.5px] leading-relaxed"
             />
           </div>
 
-          <div className="flex items-center justify-end gap-2">
-            <button type="button" onClick={onClose} className="h-9 px-4 rounded-xl neural-btn-secondary text-xs cursor-pointer">
+          <div className="flex items-center justify-end gap-2.5 pt-1">
+            <button type="button" onClick={onClose} className="h-10 px-4 rounded-xl neural-btn-secondary text-[13px] font-medium cursor-pointer">
               Cancel
             </button>
             <button
               type="submit"
               disabled={isSubmitting}
-              className={`h-9 px-4 rounded-xl text-xs font-medium cursor-pointer border ${
+              className={`h-10 px-4 rounded-xl text-[13px] font-medium cursor-pointer border ${
                 prompt.destructive
                   ? "bg-[rgba(248,113,113,0.14)] border-[rgba(248,113,113,0.44)] text-[#F87171] hover:bg-[rgba(248,113,113,0.22)]"
                   : "neural-btn-primary"

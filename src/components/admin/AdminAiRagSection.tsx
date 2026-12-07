@@ -62,15 +62,15 @@ export function AdminAiSection({
 
   if (!aiData) {
     return (
-      <div className="neural-glass-card rounded-2xl p-6 text-xs font-mono text-[#A2AEC1]">
-        Loading AI model telemetry...
+      <div className="neural-glass-card rounded-2xl p-7 text-[13px] text-[#A6B4CB]">
+        Loading AI model telemetry…
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 neural-enter">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div className="space-y-8 neural-enter">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <NeuralStatCard
           label="AI Calls (7d)"
           value={aiData.summary.totalCalls}
@@ -94,83 +94,87 @@ export function AdminAiSection({
         />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-6 neural-data-surface rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-medium text-[#F4F7FC]">Breakdown by Operation &amp; Model</h3>
-          <div className="space-y-2">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-6 neural-data-surface rounded-2xl p-6 sm:p-7 space-y-5">
+          <h3 className="text-[16px] font-semibold text-[#F5F7FB]">Breakdown by Operation &amp; Model</h3>
+          <div className="divide-y divide-[rgba(186,206,240,0.08)]">
             {aiData.summary.byAction.map((item) => (
               <div
                 key={item.action}
-                className="flex items-center justify-between p-3 rounded-xl bg-[rgba(5,9,20,0.52)] border border-[rgba(148,179,232,0.10)] text-xs font-mono"
+                className="flex items-center justify-between py-3.5 first:pt-0 last:pb-0 text-xs font-mono gap-3"
               >
-                <span className="text-[#F4F7FC]">{item.action}</span>
-                <span className="text-[#60A5FA] tabular-nums">
+                <span className="text-[#F5F7FB] truncate">{item.action}</span>
+                <span className="text-[#7BB0FF] tabular-nums shrink-0">
                   {item.calls} calls · {item.tokens.toLocaleString()} tokens
                 </span>
               </div>
             ))}
             {aiData.summary.byAction.length === 0 && (
-              <p className="text-xs text-[#6E7F9B] font-mono">No AI usage recorded in window.</p>
+              <p className="text-[13px] text-[#8494B0] py-2">No AI usage recorded in window.</p>
             )}
           </div>
         </div>
 
-        <div className="lg:col-span-6 neural-glass-card rounded-2xl p-5 space-y-4">
-          <h3 className="text-sm font-medium text-[#F4F7FC]">Quota &amp; Model Tier Controls</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="space-y-1.5">
-              <label htmlFor="ai-daily-limit" className="text-[11px] font-mono text-[#A2AEC1] block">
-                Daily User Call Limit
-              </label>
-              <input
-                id="ai-daily-limit"
-                type="number"
-                min={0}
-                max={10000}
-                disabled={!canCfgAi}
-                value={dailyLimit}
-                onChange={(e) => setDailyLimit(Number(e.target.value))}
-                className="w-full h-10 px-3 rounded-xl neural-input text-xs"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="ai-default-model" className="text-[11px] font-mono text-[#A2AEC1] block">
-                Default Gemini Model Tier
-              </label>
-              <select
-                id="ai-default-model"
-                disabled={!canCfgAi}
-                value={defaultModel}
-                onChange={(e) => setDefaultModel(e.target.value)}
-                className="w-full h-10 px-3 rounded-xl neural-input text-xs"
-              >
-                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
-                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
-                <option value="gemini-3.5-flash">gemini-3.5-flash</option>
-              </select>
+        <div className="lg:col-span-6 neural-glass-card rounded-2xl p-6 sm:p-7 flex flex-col justify-between gap-6">
+          <div className="space-y-5">
+            <h3 className="text-[16px] font-semibold text-[#F5F7FB]">Quota &amp; Model Tier Controls</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <label htmlFor="ai-daily-limit" className="text-xs font-medium text-[#A6B4CB] block">
+                  Daily User Call Limit
+                </label>
+                <input
+                  id="ai-daily-limit"
+                  type="number"
+                  min={0}
+                  max={10000}
+                  disabled={!canCfgAi}
+                  value={dailyLimit}
+                  onChange={(e) => setDailyLimit(Number(e.target.value))}
+                  className="w-full h-11 px-3.5 rounded-xl neural-input text-[13.5px] font-mono"
+                />
+              </div>
+              <div className="space-y-2">
+                <label htmlFor="ai-default-model" className="text-xs font-medium text-[#A6B4CB] block">
+                  Default Gemini Model Tier
+                </label>
+                <select
+                  id="ai-default-model"
+                  disabled={!canCfgAi}
+                  value={defaultModel}
+                  onChange={(e) => setDefaultModel(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
+                >
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                  <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                  <option value="gemini-3.5-flash">gemini-3.5-flash</option>
+                </select>
+              </div>
             </div>
           </div>
 
           {canCfgAi && (
-            <button
-              type="button"
-              onClick={() =>
-                onRequestReason({
-                  title: "Update AI Configuration",
-                  description: `Set daily user limit=${dailyLimit} and model=${defaultModel}.`,
-                  confirmLabel: "Save AI Config",
-                  onSubmit: (reason) =>
-                    onSaveAiConfig({
-                      ai_daily_user_limit: dailyLimit,
-                      default_ai_model: defaultModel,
-                      reason
-                    })
-                })
-              }
-              className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium cursor-pointer"
-            >
-              Save AI Configuration
-            </button>
+            <div>
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestReason({
+                    title: "Update AI Configuration",
+                    description: `Set daily user limit=${dailyLimit} and model=${defaultModel}.`,
+                    confirmLabel: "Save AI Config",
+                    onSubmit: (reason) =>
+                      onSaveAiConfig({
+                        ai_daily_user_limit: dailyLimit,
+                        default_ai_model: defaultModel,
+                        reason
+                      })
+                  })
+                }
+                className="h-10 px-5 rounded-xl neural-btn-primary text-[13px] font-medium cursor-pointer"
+              >
+                Save AI Configuration
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -198,8 +202,8 @@ export function AdminRagSection({
 
   if (!ragData) {
     return (
-      <div className="neural-glass-card rounded-2xl p-6 text-xs font-mono text-[#A2AEC1]">
-        Loading RAG corpus index...
+      <div className="neural-glass-card rounded-2xl p-7 text-[13px] text-[#A6B4CB]">
+        Loading RAG corpus index…
       </div>
     );
   }
@@ -217,9 +221,9 @@ export function AdminRagSection({
       sortable: true,
       sortValue: (d) => d.title,
       render: (d) => (
-        <div>
-          <span className="font-medium text-[#F4F7FC]">{d.title}</span>
-          <p className="text-[11px] font-mono text-[#A2AEC1]">Owner: {d.ownerEmail}</p>
+        <div className="space-y-0.5">
+          <span className="font-medium text-[#F5F7FB] text-[13.5px]">{d.title}</span>
+          <p className="text-xs text-[#A6B4CB]">Owner: {d.ownerEmail}</p>
         </div>
       )
     },
@@ -227,7 +231,7 @@ export function AdminRagSection({
       key: "scope",
       label: "Scope",
       render: (d) => (
-        <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${d.metadata?.scope === "global" ? "neural-gold-pill" : "neural-blue-pill"}`}>
+        <span className={`text-xs font-mono ${d.metadata?.scope === "global" ? "text-[#DFB95B]" : "text-[#7BB0FF]"}`}>
           {d.metadata?.scope || "private"}
         </span>
       )
@@ -244,7 +248,7 @@ export function AdminRagSection({
       label: "Size",
       sortable: true,
       sortValue: (d) => d.characterCount,
-      render: (d) => <span className="font-mono text-xs text-[#A2AEC1] tabular-nums">{d.characterCount} chars</span>
+      render: (d) => <span className="font-mono text-xs text-[#A6B4CB] tabular-nums">{d.characterCount} chars</span>
     },
     {
       key: "createdAt",
@@ -252,7 +256,7 @@ export function AdminRagSection({
       sortable: true,
       sortValue: (d) => d.createdAt,
       render: (d) => (
-        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums">
+        <span className="text-xs font-mono text-[#A6B4CB] tabular-nums whitespace-nowrap">
           {formatDisplayDateTime(d.createdAt)}
         </span>
       )
@@ -267,19 +271,19 @@ export function AdminRagSection({
             type="button"
             aria-label={`Delete RAG doc ${d.title}`}
             onClick={() => onDeleteRagDoc(d.id)}
-            className="p-1.5 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.34)] text-[#F87171] cursor-pointer"
+            className="h-8 w-8 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.32)] text-[#F87171] inline-flex items-center justify-center cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         ) : (
-          <span className="text-[11px] font-mono text-[#6E7F9B]">Read-only</span>
+          <span className="text-xs text-[#8494B0]">Read-only</span>
         )
     }
   ];
 
   return (
-    <div className="space-y-6 neural-enter">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div className="space-y-8 neural-enter">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
         <NeuralStatCard
           label="Indexed Documents"
           value={ragData.corpus.totalDocuments}
@@ -315,13 +319,13 @@ export function AdminRagSection({
             setDocTitle("");
             setDocContent("");
           }}
-          className="neural-glass-card rounded-2xl p-5 space-y-3"
+          className="neural-glass-card rounded-2xl p-6 sm:p-7 space-y-5"
         >
-          <div className="flex items-center gap-2 text-sm font-medium text-[#F4F7FC]">
-            <UploadCloud className="h-4 w-4 text-[#60A5FA]" />
-            <span>Ingest Global Knowledge Document</span>
+          <div className="flex items-center gap-2.5">
+            <UploadCloud className="h-5 w-5 text-[#7BB0FF]" />
+            <h3 className="text-[16px] font-semibold text-[#F5F7FB]">Ingest Global Knowledge Document</h3>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <input
               type="text"
               required
@@ -329,26 +333,26 @@ export function AdminRagSection({
               value={docTitle}
               onChange={(e) => setDocTitle(e.target.value)}
               placeholder="Document title (e.g. System Design Rubric)"
-              className="h-10 px-3 rounded-xl neural-input text-xs"
+              className="h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
             />
             <input
               type="text"
               value={docCategory}
               onChange={(e) => setDocCategory(e.target.value)}
               placeholder="Category tag"
-              className="h-10 px-3 rounded-xl neural-input text-xs"
+              className="h-11 px-3.5 rounded-xl neural-input text-[13.5px]"
             />
           </div>
           <textarea
-            rows={3}
+            rows={4}
             required
             minLength={10}
             value={docContent}
             onChange={(e) => setDocContent(e.target.value)}
             placeholder="Paste authoritative technical interview guidance to index..."
-            className="w-full p-3 rounded-xl neural-input text-xs"
+            className="w-full p-3.5 rounded-xl neural-input text-[13.5px] leading-relaxed"
           />
-          <button type="submit" className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium cursor-pointer">
+          <button type="submit" className="h-10 px-5 rounded-xl neural-btn-primary text-[13px] font-medium cursor-pointer">
             Index Global Document
           </button>
         </form>
