@@ -754,10 +754,10 @@ export default function EnterpriseResumeScanner({
                   <button
                     key={tab.id}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+                    className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                       isActive
-                        ? "bg-[var(--bg-raised)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     <IconComp className="h-3.5 w-3.5" strokeWidth={1.5} />

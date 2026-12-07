@@ -237,19 +237,19 @@ export default function JobsExplorer({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl flex items-center gap-1 shrink-0">
+          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => setActiveSubTab("templates")}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === "templates"
-                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Briefcase className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>Prep Templates</span>
-              <span className="ml-1 text-xs font-mono text-[var(--text-muted)] tabular-nums">
+              <span className={`ml-1 text-xs font-mono tabular-nums ${activeSubTab === "templates" ? "opacity-80" : "text-[var(--text-muted)]"}`}>
                 {filteredTemplates.length}
               </span>
             </button>
@@ -257,16 +257,16 @@ export default function JobsExplorer({
             <button
               type="button"
               onClick={() => setActiveSubTab("tracker")}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
+              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeSubTab === "tracker"
-                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
               <span>My Tracker</span>
               {applications.length > 0 && (
-                <span className="ml-1 text-xs font-mono text-[var(--accent-ink)] tabular-nums">
+                <span className={`ml-1 text-xs font-mono tabular-nums ${activeSubTab === "tracker" ? "text-[var(--accent)]" : "text-[var(--accent-ink)]"}`}>
                   {applications.length}
                 </span>
               )}

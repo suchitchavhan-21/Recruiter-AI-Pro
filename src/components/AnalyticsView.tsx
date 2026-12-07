@@ -209,14 +209,14 @@ export default function AnalyticsView({
           </p>
         </div>
 
-        <div className="inline-flex bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl gap-1 self-start md:self-auto">
+        <div className="inline-flex bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full gap-1 self-start md:self-auto">
           <button
             type="button"
             onClick={() => setActiveSubTab("overview")}
-            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "overview"
-                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <Compass className="h-4 w-4" strokeWidth={1.5} />
@@ -225,10 +225,10 @@ export default function AnalyticsView({
           <button
             type="button"
             onClick={() => setActiveSubTab("performance")}
-            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "performance"
-                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <BarChart3 className="h-4 w-4" strokeWidth={1.5} />
@@ -237,10 +237,10 @@ export default function AnalyticsView({
           <button
             type="button"
             onClick={() => setActiveSubTab("ats")}
-            className={`h-8 px-3.5 rounded-lg text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
+            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
               activeSubTab === "ats"
-                ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FileText className="h-4 w-4" strokeWidth={1.5} />
@@ -252,7 +252,7 @@ export default function AnalyticsView({
       {/* 1. OVERVIEW */}
       {activeSubTab === "overview" && (
         <div className="space-y-6 animate-fade-in">
-          <div className="rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 space-y-6">
+          <div className="bento-card p-6 space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">

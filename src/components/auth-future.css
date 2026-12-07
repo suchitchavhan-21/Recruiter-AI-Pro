@@ -1,6 +1,5 @@
 /* ==========================================================================
-   RECRUITER AI PRO — AUTHENTICATION WORKSPACE STYLES
-   Token-driven studio ramp, hairline separation, crisp focus states
+   RECRUITER AI PRO — AUTHENTICATION WORKSPACE STYLES (CREXTIO RAMP)
    ========================================================================== */
 
 .glass-auth-root {
@@ -16,7 +15,7 @@
 .glass-auth-container {
   background-color: var(--bg-card);
   border: 1px solid var(--border-hairline);
-  border-radius: 16px;
+  border-radius: 24px;
   box-shadow: var(--shadow-float);
 }
 
@@ -37,9 +36,9 @@
 }
 
 .glass-benefit-card {
-  background-color: var(--bg-app);
+  background-color: var(--bg-card);
   border: 1px solid var(--border-hairline);
-  border-radius: 12px;
+  border-radius: 16px;
   transition:
     background-color 150ms var(--ease-ui),
     border-color 150ms var(--ease-ui);
@@ -55,7 +54,7 @@
   height: 44px;
   background-color: var(--bg-app);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: 12px;
   color: var(--text-primary);
   font-size: 14px;
   transition:
@@ -86,7 +85,7 @@
   color: var(--btn-primary-fg);
   font-size: 14px;
   font-weight: 500;
-  border-radius: 8px;
+  border-radius: 9999px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -116,5 +115,5 @@
 .glass-sub-panel {
   background-color: var(--bg-app);
   border: 1px solid var(--border-hairline);
-  border-radius: 12px;
+  border-radius: 14px;
 }

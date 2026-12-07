@@ -7,17 +7,16 @@ export function AuthBrandPanel() {
       <div className="space-y-8 relative z-10">
         {/* Studio Logo Mark + Wordmark */}
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)] flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 rounded-full bg-[var(--accent)] text-[#1c1b18] flex items-center justify-center shrink-0">
             <svg
               width="16"
               height="16"
               viewBox="0 0 16 16"
               fill="none"
               aria-hidden="true"
-              className="text-[var(--accent-ink)]"
             >
-              <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-              <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+              <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
             </svg>
           </div>
           <div>

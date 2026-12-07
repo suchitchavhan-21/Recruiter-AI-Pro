@@ -8,60 +8,64 @@
 }
 
 /* ==========================================================================
-   DESIGN TOKENS — GRAPHITE STUDIO RAMP (Dark Default + Light Mode)
+   DESIGN TOKENS — CREXTIO STUDIO RAMP (Charcoal + Warm Alabaster + Sunlit Gold)
    ========================================================================== */
 :root,
 .theme-cosmic-dark {
   color-scheme: dark;
-  --bg-sidebar: #0f0f10;
-  --bg-app: #141415;
-  --bg-card: #19191b;
-  --bg-raised: #232325;
-  --border-hairline: rgba(237, 237, 237, 0.08);
-  --border-strong: rgba(237, 237, 237, 0.16);
-  --text-primary: #ededed;
-  --text-secondary: #a1a1a6;
-  --text-muted: #8a8a91;
-  --text-main: #ededed;
-  --accent: #3b82f6;
-  --accent-fill: #2563eb;
-  --accent-ink: #60a5fa;
-  --accent-soft: rgba(59, 130, 246, 0.14);
-  --btn-primary-bg: #ededed;
-  --btn-primary-bg-hover: #ffffff;
-  --btn-primary-fg: #141415;
+  --bg-sidebar: #161618;
+  --bg-app: #1c1c1e;
+  --bg-card: #242427;
+  --bg-raised: #303032;
+  --bg-inverted: #303032;
+  --text-on-inverted: #f5f4f0;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f5f4f0;
+  --text-secondary: #b6b3aa;
+  --text-muted: #8e8b82;
+  --text-main: #f5f4f0;
+  --accent: #f5c518;
+  --accent-fill: #eab308;
+  --accent-ink: #f5c518;
+  --accent-soft: rgba(245, 197, 24, 0.16);
+  --btn-primary-bg: #f5c518;
+  --btn-primary-bg-hover: #fbd34d;
+  --btn-primary-fg: #1c1c1e;
   --positive: #4cc38a;
-  --negative: #e5484d;
-  --warning: #d99b26;
-  --shadow-card: none;
-  --shadow-float: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --negative: #f87171;
+  --warning: #f5c518;
+  --shadow-card: 0 2px 14px rgba(0, 0, 0, 0.22);
+  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .theme-nordic-slate {
   color-scheme: light;
-  --bg-sidebar: #f4f4f5;
-  --bg-app: #fafafa;
+  --bg-sidebar: #efece4;
+  --bg-app: #f6f4ef;
   --bg-card: #ffffff;
-  --bg-raised: #f0f0f2;
-  --border-hairline: rgba(23, 23, 23, 0.09);
-  --border-strong: rgba(23, 23, 23, 0.16);
-  --text-primary: #171717;
-  --text-secondary: #52525b;
-  --text-muted: #71717a;
-  --text-main: #171717;
-  --accent: #2563eb;
-  --accent-fill: #1d4ed8;
-  --accent-ink: #1d4ed8;
-  --accent-soft: rgba(37, 99, 235, 0.10);
-  --btn-primary-bg: #171717;
-  --btn-primary-bg-hover: #27272a;
+  --bg-raised: #ebe7de;
+  --bg-inverted: #232325;
+  --text-on-inverted: #f5f4f0;
+  --border-hairline: rgba(28, 27, 24, 0.08);
+  --border-strong: rgba(28, 27, 24, 0.16);
+  --text-primary: #1c1b18;
+  --text-secondary: #57544c;
+  --text-muted: #78746a;
+  --text-main: #1c1b18;
+  --accent: #f5c518;
+  --accent-fill: #eab308;
+  --accent-ink: #9a6b00;
+  --accent-soft: rgba(245, 197, 24, 0.22);
+  --btn-primary-bg: #1c1b18;
+  --btn-primary-bg-hover: #303032;
   --btn-primary-fg: #ffffff;
   --positive: #15803d;
   --negative: #dc2626;
   --warning: #b45309;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
-  --shadow-float: 0 10px 28px rgba(0, 0, 0, 0.08);
+  --shadow-card: 0 2px 12px rgba(28, 27, 24, 0.04);
+  --shadow-float: 0 14px 36px rgba(28, 27, 24, 0.10);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -77,7 +81,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   caret-color: var(--accent);
-  transition: background-color 160ms var(--ease-ui), color 160ms var(--ease-ui);
+  transition: background-color 180ms var(--ease-ui), color 180ms var(--ease-ui);
 }
 
 ::selection {
@@ -90,7 +94,6 @@ body {
   outline-offset: 2px;
 }
 
-/* Custom thin scrollbars aligned with palette */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -119,15 +122,10 @@ body {
 }
 
 /* ==========================================================================
-   SURFACE PRIMITIVES (Stepped neutrals + hairlines)
+   CREXTIO BENTO & PILL PRIMITIVES
    ========================================================================== */
 .surface-panel,
-.glass-panel {
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-hairline);
-  box-shadow: var(--shadow-card);
-}
-
+.glass-panel,
 .surface-card,
 .glass-card {
   background-color: var(--bg-card);
@@ -135,11 +133,37 @@ body {
   box-shadow: var(--shadow-card);
 }
 
+.bento-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+}
+
+.bento-card-dark {
+  background-color: var(--bg-inverted);
+  color: var(--text-on-inverted);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 22px;
+  box-shadow: var(--shadow-card);
+}
+
+.crextio-stripe-bar {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--border-hairline),
+    var(--border-hairline) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
 .surface-card-hover,
 .glass-card-hover {
   transition:
     background-color 160ms var(--ease-ui),
-    border-color 160ms var(--ease-ui);
+    border-color 160ms var(--ease-ui),
+    transform 160ms var(--ease-ui);
 }
 
 .surface-card-hover:hover,
@@ -167,6 +191,7 @@ body {
   background-color: var(--btn-primary-bg);
   color: var(--btn-primary-fg);
   border: 1px solid transparent;
+  border-radius: 9999px;
   transition:
     background-color 150ms var(--ease-ui),
     color 150ms var(--ease-ui),
@@ -189,6 +214,7 @@ body {
   background-color: var(--bg-raised);
   color: var(--text-primary);
   border: 1px solid var(--border-hairline);
+  border-radius: 9999px;
   transition:
     background-color 150ms var(--ease-ui),
     border-color 150ms var(--ease-ui),
@@ -227,7 +253,7 @@ body {
 }
 
 /* ==========================================================================
-   ZERO-SPECIFICITY LIGHT MODE FALLBACKS FOR ANY REMAINING UTILITY CLASSES
+   ZERO-SPECIFICITY LIGHT MODE FALLBACKS
    ========================================================================== */
 :where(.theme-nordic-slate) {
   background-color: var(--bg-app);
@@ -300,19 +326,19 @@ body {
 }
 
 .avatar-speaking-glow {
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.6);
+  box-shadow: 0 0 0 2px rgba(245, 197, 24, 0.72);
 }
 
 .avatar-listening-glow {
-  box-shadow: 0 0 0 2px rgba(76, 195, 138, 0.55);
+  box-shadow: 0 0 0 2px rgba(76, 195, 138, 0.58);
 }
 
 .avatar-thinking-glow {
-  box-shadow: 0 0 0 2px rgba(217, 155, 38, 0.55);
+  box-shadow: 0 0 0 2px rgba(245, 197, 24, 0.45);
 }
 
 /* ==========================================================================
-   MOTION (One easing curve, subtle entrances, pulse only for live states)
+   MOTION
    ========================================================================== */
 @keyframes enter-fade-rise {
   from {

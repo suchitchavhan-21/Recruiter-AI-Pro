@@ -392,9 +392,9 @@ Requirements:
                   setCurrentStep(stepNum);
                 }
               }}
-              className={`h-7 px-2.5 rounded-md text-xs font-mono shrink-0 transition-colors border ${
+              className={`h-7 px-3 rounded-full text-xs font-mono shrink-0 transition-colors border ${
                 isCurrent
-                  ? "bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--text-primary)] font-medium"
+                  ? "bg-[var(--btn-primary-bg)] border-transparent text-[var(--btn-primary-fg)] font-medium"
                   : canJump
                   ? "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
                   : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)] opacity-60 cursor-default"
@@ -407,7 +407,7 @@ Requirements:
       </div>
 
       {/* Main Form Box */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 md:p-8 min-h-[400px] flex flex-col justify-between relative">
+      <div className="bento-card p-6 md:p-8 min-h-[400px] flex flex-col justify-between relative">
         <input
           type="file"
           ref={fileInputRef}

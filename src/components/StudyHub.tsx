@@ -553,7 +553,7 @@ Requirements:
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-xl">
+        <div className="flex flex-wrap gap-1 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full">
           {[
             { id: "star_builder", label: "STAR Worksheet" },
             { id: "templates", label: "Role Templates" },
@@ -564,10 +564,10 @@ Requirements:
             <button
               key={sub.id}
               onClick={() => setActiveSubTab(sub.id as any)}
-              className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
                 activeSubTab === sub.id
-                  ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
               }`}
             >
               {sub.label}

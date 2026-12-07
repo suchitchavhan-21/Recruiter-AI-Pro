@@ -446,14 +446,14 @@ export default function FeedbackReport({
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="inline-flex rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 text-xs font-mono">
+                <div className="inline-flex rounded-full bg-[var(--bg-app)] border border-[var(--border-hairline)] p-1 text-xs font-mono">
                   <button
                     type="button"
                     onClick={() => setReplayMode("step")}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    className={`px-3 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                       replayMode === "step"
-                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     Step Replay
@@ -461,10 +461,10 @@ export default function FeedbackReport({
                   <button
                     type="button"
                     onClick={() => setReplayMode("all")}
-                    className={`px-3 py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                    className={`px-3 py-1 rounded-full font-medium transition-colors cursor-pointer ${
                       replayMode === "all"
-                        ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent"
+                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     All Turns ({turns.length})

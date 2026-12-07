@@ -283,63 +283,64 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
-        <header className="sticky top-0 z-40 h-14 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
+        <header className="sticky top-0 z-40 h-16 bg-[var(--bg-app)]/90 backdrop-blur-md border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="md:hidden w-7 h-7 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+            <div className="md:hidden w-8 h-8 rounded-full bg-[var(--accent)] text-[#1c1b18] flex items-center justify-center shrink-0">
               <svg
                 width="14"
                 height="14"
                 viewBox="0 0 16 16"
                 fill="none"
                 aria-hidden="true"
-                className="text-[var(--accent-ink)]"
               >
-                <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
-                <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+                <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
               </svg>
             </div>
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] shrink-0 hidden md:inline-block" />
-            <span className="text-xs font-mono text-[var(--text-secondary)] truncate">
-              {tabTitleMap[activeTab] || "Workspace"}
-            </span>
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-hairline)]">
+              <span className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" />
+              <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+                {tabTitleMap[activeTab] || "Workspace"}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="flex items-center gap-1 bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-lg">
+            <div className="flex items-center gap-1 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full">
               <button
                 type="button"
                 aria-label="Switch to Light Mode"
                 onClick={() => handleSetTheme("nordic-slate")}
                 title="Light Mode"
-                className={`p-1.5 rounded-md transition-colors flex items-center justify-center cursor-pointer ${
+                className={`p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer ${
                   theme === "nordic-slate"
-                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Sun className="h-4 w-4" strokeWidth={1.5} />
+                <Sun className="h-4 w-4" strokeWidth={1.6} />
               </button>
               <button
                 type="button"
                 aria-label="Switch to Dark Mode"
                 onClick={() => handleSetTheme("cosmic-dark")}
                 title="Dark Mode"
-                className={`p-1.5 rounded-md transition-colors flex items-center justify-center cursor-pointer ${
+                className={`p-1.5 rounded-full transition-colors flex items-center justify-center cursor-pointer ${
                   theme === "cosmic-dark"
-                    ? "bg-[var(--bg-card)] text-[var(--text-primary)] border border-[var(--border-strong)]"
+                    ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Moon className="h-4 w-4" strokeWidth={1.5} />
+                <Moon className="h-4 w-4" strokeWidth={1.6} />
               </button>
             </div>
 
             <button
               type="button"
               onClick={() => handleSetTab("profile")}
-              className="flex items-center gap-2 bg-[var(--bg-raised)] hover:border-[var(--border-strong)] border border-[var(--border-hairline)] px-2.5 sm:px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+              className="flex items-center gap-2 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-2.5 sm:px-3.5 py-1.5 rounded-full cursor-pointer transition-colors"
             >
-              <div className="w-5 h-5 rounded-full overflow-hidden bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
+              <div className="w-6 h-6 rounded-full overflow-hidden bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
                 {currentUser.profilePhoto ? (
                   <img
                     src={currentUser.profilePhoto}
@@ -353,8 +354,8 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <span className="text-xs font-mono text-[var(--text-primary)] truncate max-w-[110px] sm:max-w-[200px]">
-                <span className="hidden sm:inline text-[var(--text-muted)]">Candidate: </span>
+              <span className="text-xs font-medium text-[var(--text-primary)] truncate max-w-[110px] sm:max-w-[200px]">
+                <span className="hidden sm:inline text-[var(--text-muted)] font-normal">Candidate: </span>
                 {currentUser.name}
               </span>
             </button>
