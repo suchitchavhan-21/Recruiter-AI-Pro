@@ -251,7 +251,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     dom.window.localStorage.clear();
   });
 
-  it("HomeDashboard wires every primary CTA, telemetry action, preparation tool, and role pattern to its callback", () => {
+  it("HomeDashboard wires every primary CTA, telemetry action, preparation tool, and role pattern to its callback with company handoff", () => {
     const calls = {
       interview: 0,
       resume: 0,
@@ -259,6 +259,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       study: 0,
       calibrate: 0
     };
+    const companyArgs: Array<string | undefined> = [];
 
     render(
       React.createElement(HomeDashboard, {
@@ -270,8 +271,9 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         onNavigateToResume: () => {
           calls.resume += 1;
         },
-        onExploreCompanies: () => {
+        onExploreCompanies: (company) => {
           calls.companies += 1;
+          companyArgs.push(company);
         },
         onNavigateToStudy: () => {
           calls.study += 1;
@@ -302,6 +304,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     assert.equal(calls.interview, 3, "Expected Start mock interview + Open boardroom + Mock interview boardroom");
     assert.equal(calls.resume, 2, "Expected Audit resume + ATS resume audit");
     assert.equal(calls.companies, 5, "Expected Explore roles + Tracker + Google + Netflix + Browse all");
+    assert.deepEqual(companyArgs, [undefined, undefined, "Google", "Netflix", undefined]);
     assert.equal(calls.study, 1, "Expected STAR story bank & study hub");
     assert.equal(calls.calibrate, 1, "Expected Audio check");
   });
@@ -377,18 +380,27 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     }
   });
 
-  it("BottomNav renders RAG tab and marks active button with aria-current='page'", () => {
+  it("BottomNav renders 5 primary controls and opens More drawer with RAG Knowledge Base marked active", () => {
+    let selected = "";
     render(
       React.createElement(BottomNav, {
         activeTab: "rag",
-        setActiveTab: () => {}
+        setActiveTab: (tab) => {
+          selected = tab;
+        }
       })
     );
-    const ragBtn = screen.getByRole("button", { name: "RAG" });
-    assert.equal(ragBtn.getAttribute("aria-current"), "page");
-    assert.ok(screen.getByRole("button", { name: "Tracker" }));
+    assert.ok(screen.getByRole("button", { name: "Overview" }));
+    assert.ok(screen.getByRole("button", { name: "Interview" }));
     assert.ok(screen.getByRole("button", { name: "Resume" }));
+    assert.ok(screen.getByRole("button", { name: "Tracker" }));
     assert.ok(screen.queryByRole("button", { name: "Voice" }) === null);
+
+    fireEvent.click(screen.getByRole("button", { name: /More navigation options/i }));
+    const ragBtn = screen.getByRole("button", { name: /RAG Knowledge Base/i });
+    assert.equal(ragBtn.getAttribute("aria-current"), "page");
+    fireEvent.click(ragBtn);
+    assert.equal(selected, "rag");
   });
 
   it("AnalyticsView renders 'Not assessed' for empty tracks and displays real DB analytics", async () => {
@@ -820,7 +832,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     });
   });
 
-  it("BottomNav displays Admin tab exclusively for admin users", () => {
+  it("BottomNav displays Admin Console in More drawer exclusively for admin users", () => {
     render(
       React.createElement(BottomNav, {
         activeTab: "home",
@@ -836,7 +848,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         }
       })
     );
-    assert.ok(screen.queryByRole("button", { name: "Admin" }) === null, "Candidate should not see Admin nav");
+    fireEvent.click(screen.getByRole("button", { name: /More navigation options/i }));
+    assert.ok(screen.queryByRole("button", { name: /Admin Console/i }) === null, "Candidate should not see Admin nav");
     cleanup();
 
     render(
@@ -855,7 +868,8 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         }
       })
     );
-    const adminBtn = screen.getByRole("button", { name: "Admin" });
+    fireEvent.click(screen.getByRole("button", { name: /More navigation options/i }));
+    const adminBtn = screen.getByRole("button", { name: /Admin Console/i });
     assert.equal(adminBtn.getAttribute("aria-current"), "page");
   });
 

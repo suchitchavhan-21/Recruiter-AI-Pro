@@ -48,12 +48,12 @@ export default function RAGKnowledgeHub() {
   // File Upload State
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Semantic Search State
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
-  const [searchThreshold, setSearchThreshold] = useState(0.2);
 
   // Notifications
   const [notification, setNotification] = useState<{ message: string; type: "success" | "error" } | null>(null);
@@ -209,10 +209,27 @@ export default function RAGKnowledgeHub() {
     }
   };
 
-  // Handle Document Delete
-  const handleDeleteDocument = async (docId: string, docTitle: string) => {
-    if (!confirm(`Are you sure you want to remove "${docTitle}" from the FAISS vector index?`)) return;
+  const handleSelectUploadFile = (file: File | null) => {
+    if (!file) {
+      setSelectedFile(null);
+      return;
+    }
+    if (!/\.(pdf|docx|txt|md)$/i.test(file.name)) {
+      notify("Unsupported file type. Upload a PDF, DOCX, TXT, or MD file.", "error");
+      setSelectedFile(null);
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      notify("File exceeds the 10 MB upload limit.", "error");
+      setSelectedFile(null);
+      return;
+    }
+    setSelectedFile(file);
+  };
 
+  // Handle Document Delete (iframe-safe inline confirmation)
+  const handleDeleteDocument = async (docId: string, docTitle: string) => {
+    setPendingDeleteId(null);
     try {
       const res = await apiFetch(`/api/rag/documents/${encodeURIComponent(docId)}`, {
         method: "DELETE"
@@ -267,7 +284,7 @@ export default function RAGKnowledgeHub() {
               Knowledge Base &amp; Retrieval Index
             </h1>
             <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
-              Ingest engineering rubrics, architectural guides, and interview standards. Interview questions retrieve context from this index.
+              Ingest engineering rubrics, architectural guides, and interview standards. Documents uploaded here are scoped privately to your account workspace and used to ground interview questions.
             </p>
           </div>
 
@@ -339,7 +356,7 @@ export default function RAGKnowledgeHub() {
                   type="file"
                   id="rag-file-input"
                   accept=".pdf,.docx,.txt,.md"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                  onChange={(e) => handleSelectUploadFile(e.target.files?.[0] || null)}
                   className="hidden"
                 />
                 <label htmlFor="rag-file-input" className="cursor-pointer block space-y-2">
@@ -599,13 +616,34 @@ export default function RAGKnowledgeHub() {
                       {doc.created_at ? new Date(doc.created_at).toLocaleDateString() : "Default"}
                     </td>
                     <td className="py-3 px-4 text-right">
-                      <button
-                        onClick={() => handleDeleteDocument(doc.document_id, doc.title)}
-                        className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
-                        title="Delete from vector store"
-                      >
-                        <Trash2 className="h-4 w-4" strokeWidth={1.5} />
-                      </button>
+                      {pendingDeleteId === doc.document_id ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDocument(doc.document_id, doc.title)}
+                            className="h-7 px-2.5 rounded-md bg-[var(--negative)] text-white text-xs font-medium cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteId(null)}
+                            className="h-7 px-2 rounded-md btn-secondary text-xs cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={`Delete ${doc.title}`}
+                          onClick={() => setPendingDeleteId(doc.document_id)}
+                          className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--negative)] transition-colors cursor-pointer"
+                          title="Delete from vector store"
+                        >
+                          <Trash2 className="h-4 w-4" strokeWidth={1.5} />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}

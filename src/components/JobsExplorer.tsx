@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Search,
   MapPin,
@@ -21,6 +21,7 @@ import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface JobsExplorerProps {
   applications: JobApplication[];
+  initialSearchQuery?: string;
   onPracticeJob: (company: string, role: string, jdText: string) => void;
   onAuditResumeForJob?: (role: string, jdText: string) => void;
   onOpenApplyModal?: (job: JobApplication) => void;
@@ -41,6 +42,7 @@ const APPLICATION_STATUS_OPTIONS: JobApplication["status"][] = [
 
 export default function JobsExplorer({
   applications,
+  initialSearchQuery = "",
   onPracticeJob,
   onAuditResumeForJob,
   onApplicationSubmitted,
@@ -49,10 +51,20 @@ export default function JobsExplorer({
   currentUser = null
 }: JobsExplorerProps) {
   const [activeSubTab, setActiveSubTab] = useState<"templates" | "tracker">("templates");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(initialSearchQuery);
   const [selectedSector, setSelectedSector] = useState("all");
+  const [trackerStatusFilter, setTrackerStatusFilter] = useState<"all" | JobApplication["status"]>("all");
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSearchQuery !== undefined) {
+      setSearchQuery(initialSearchQuery);
+      if (initialSearchQuery.trim()) {
+        setActiveSubTab("templates");
+      }
+    }
+  }, [initialSearchQuery]);
 
   // Honest Manual Application Log Modal
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
@@ -288,11 +300,22 @@ export default function JobsExplorer({
               <Search className="absolute inset-y-0 left-3 h-4 w-4 text-[var(--text-muted)] my-auto pointer-events-none" strokeWidth={1.5} />
               <input
                 type="text"
+                aria-label="Search role templates"
                 placeholder="Search role templates by company or keyword"
-                className="w-full surface-input rounded-lg h-9 pl-9 pr-4 text-xs"
+                className="w-full surface-input rounded-lg h-9 pl-9 pr-9 text-xs"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  aria-label="Clear search filter"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute inset-y-0 right-2.5 my-auto h-6 w-6 flex items-center justify-center rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" strokeWidth={1.6} />
+                </button>
+              )}
             </div>
 
             <div className="md:col-span-4">
@@ -477,9 +500,39 @@ export default function JobsExplorer({
             </div>
           </div>
 
+          {/* Stage Filter Strip */}
+          {applications.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter tracked applications by stage">
+              {(["all", ...APPLICATION_STATUS_OPTIONS] as const).map((statusOpt) => {
+                const count =
+                  statusOpt === "all"
+                    ? applications.length
+                    : applications.filter((a) => (a.status || "Submitted") === statusOpt).length;
+                const isSelected = trackerStatusFilter === statusOpt;
+                return (
+                  <button
+                    key={statusOpt}
+                    type="button"
+                    onClick={() => setTrackerStatusFilter(statusOpt)}
+                    className={`h-8 px-3 rounded-lg text-xs font-mono transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                      isSelected
+                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-medium"
+                        : "bg-[var(--bg-card)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span>{statusOpt === "all" ? "All" : statusOpt}</span>
+                    <span className="tabular-nums opacity-75">({count})</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="space-y-3">
-            {applications.length > 0 ? (
-              applications.map((app) => {
+            {applications.filter((app) => trackerStatusFilter === "all" || (app.status || "Submitted") === trackerStatusFilter).length > 0 ? (
+              applications
+                .filter((app) => trackerStatusFilter === "all" || (app.status || "Submitted") === trackerStatusFilter)
+                .map((app) => {
                 const logoInfo = getCompanyLogo(app.companyName);
                 const isExpanded = expandedId === app.id;
 

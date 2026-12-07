@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { UserProfile } from "../../types";
 import { NeuralBrandMark } from "../neural/NeuralPrimitives";
+import { useEscapeClose } from "../../hooks/useEscapeClose";
 
 export type AdminSectionId =
   | "overview"
@@ -112,6 +113,7 @@ export function AdminNeuralSidebar({
   onCloseMobile: () => void;
   onNavigateStudio?: () => void;
 }) {
+  useEscapeClose(mobileOpen, onCloseMobile);
   const groups: Array<AdminNavItem["group"]> = ["Operations", "Governance", "Intelligence", "Platform"];
 
   const renderLinks = (isCollapsed: boolean, closeDrawer?: () => void) => (
@@ -313,6 +315,9 @@ export function AdminNeuralTopbar({
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
 
+  useEscapeClose(notifOpen, () => setNotifOpen(false));
+  useEscapeClose(profileOpen, () => setProfileOpen(false));
+
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) setNotifOpen(false);
@@ -389,6 +394,7 @@ export function AdminNeuralTopbar({
           <button
             type="button"
             aria-label="Security notifications"
+            aria-expanded={notifOpen}
             onClick={() => setNotifOpen((p) => !p)}
             className="relative h-10 w-10 rounded-xl neural-btn-secondary flex items-center justify-center cursor-pointer"
           >
@@ -440,6 +446,7 @@ export function AdminNeuralTopbar({
           <button
             type="button"
             aria-label="Admin profile menu"
+            aria-expanded={profileOpen}
             onClick={() => setProfileOpen((p) => !p)}
             className="h-10 pl-2.5 pr-3.5 rounded-xl neural-btn-secondary flex items-center gap-2.5 cursor-pointer"
           >

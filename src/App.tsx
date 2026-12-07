@@ -100,6 +100,7 @@ export default function App() {
   } | null>(null);
   const theme = "cosmic-dark" as const;
   const [scannerPrefill, setScannerPrefill] = useState<{ role: string; jd: string } | null>(null);
+  const [jobsPrefill, setJobsPrefill] = useState<string>("");
 
   const showNotification = useCallback((message: string, type: "success" | "error" | "info") => {
     setNotification({ message, type });
@@ -271,11 +272,11 @@ export default function App() {
   const tabTitleMap: Record<AppTab, string> = {
     home: "Overview",
     interview: "Interview Studio",
-    rag: "RAG Knowledge",
-    resume: "Resume Scanner",
-    jobs: "Roles & Tracker",
-    dashboard: "Analytics",
-    study: "Study Hub",
+    rag: "RAG Knowledge Base",
+    resume: "Resume Intelligence",
+    jobs: "Roles & Applications",
+    dashboard: "Performance Analytics",
+    study: "Learning Hub",
     calibrate: "Voice Calibration",
     profile: "Profile & Settings",
     admin: "Admin Console"
@@ -381,7 +382,10 @@ export default function App() {
                 currentUser={currentUser}
                 sessionsHistory={workspace.sessionsHistory}
                 onStartInterview={() => handleSetTab("interview")}
-                onExploreCompanies={() => handleSetTab("jobs")}
+                onExploreCompanies={(company) => {
+                  setJobsPrefill(typeof company === "string" ? company : "");
+                  handleSetTab("jobs");
+                }}
                 onNavigateToStudy={() => handleSetTab("study")}
                 onNavigateToResume={() => handleSetTab("resume")}
                 onNavigateToCalibrate={() => handleSetTab("calibrate")}
@@ -407,6 +411,7 @@ export default function App() {
                         onStartSimulation={interviewFlow.handleStartSimulation}
                         isAnalyzing={interviewFlow.isWizardAnalyzing}
                         sessionsHistory={workspace.sessionsHistory}
+                        onNavigateToCalibrate={() => handleSetTab("calibrate")}
                       />
                     )}
 
@@ -437,6 +442,7 @@ export default function App() {
                 {activeTab === "jobs" && (
                   <JobsExplorer
                     applications={workspace.applications}
+                    initialSearchQuery={jobsPrefill}
                     onPracticeJob={interviewFlow.handlePracticeJobDirect}
                     onAuditResumeForJob={(role, jdText) => {
                       setScannerPrefill({ role, jd: jdText });

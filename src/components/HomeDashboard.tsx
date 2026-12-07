@@ -17,7 +17,7 @@ interface HomeDashboardProps {
   currentUser?: UserProfile | null;
   sessionsHistory?: InterviewSession[];
   onStartInterview: () => void;
-  onExploreCompanies?: () => void;
+  onExploreCompanies?: (company?: string, focus?: string) => void;
   onNavigateToStudy?: () => void;
   onNavigateToResume?: () => void;
   onNavigateToCalibrate?: () => void;
@@ -56,7 +56,7 @@ function getLatestSessionWithOrder(sessions: InterviewSession[]): InterviewSessi
   for (let i = 1; i < sessions.length; i += 1) {
     const candidate = sessions[i];
     const candidateTs = Date.parse(candidate.timestamp || "");
-    if (!Number.isNaN(candidateTs) && !Number.isNaN(bestTs) && candidateTs > bestTs) {
+    if (!Number.isNaN(candidateTs) && (Number.isNaN(bestTs) || candidateTs > bestTs)) {
       best = candidate;
       bestTs = candidateTs;
     }
@@ -67,7 +67,7 @@ function getLatestSessionWithOrder(sessions: InterviewSession[]): InterviewSessi
 function getLatestScoredSession(sessions: InterviewSession[]): InterviewSession | null {
   const scored = sessions.filter((s) => {
     const n = Number(s.score);
-    return Number.isFinite(n) && n >= 0;
+    return Number.isFinite(n) && n >= 0 && n <= 100;
   });
   return getLatestSessionWithOrder(scored);
 }
@@ -85,7 +85,7 @@ export default function HomeDashboard({
     () =>
       sessionsHistory
         .map((s) => Number(s.score))
-        .filter((s) => Number.isFinite(s) && s >= 0),
+        .filter((s) => Number.isFinite(s) && s >= 0 && s <= 100),
     [sessionsHistory]
   );
 
@@ -254,7 +254,7 @@ export default function HomeDashboard({
       description: "Launch role-calibrated practice templates and track application stages in one view.",
       meta: "Pipeline",
       icon: Briefcase,
-      action: onExploreCompanies
+      action: () => onExploreCompanies?.()
     },
     {
       title: "STAR story bank & study hub",
@@ -393,7 +393,7 @@ export default function HomeDashboard({
 
               <button
                 type="button"
-                onClick={onExploreCompanies}
+                onClick={() => onExploreCompanies?.()}
                 className="min-h-[44px] h-11 px-4 rounded-xl text-[14px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)]/80 border border-transparent hover:border-[var(--border-hairline)] transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
                 id="btn-explore-companies"
               >
@@ -702,7 +702,9 @@ export default function HomeDashboard({
                 <button
                   key={company.name}
                   type="button"
-                  onClick={onExploreCompanies || onStartInterview}
+                  onClick={() =>
+                    onExploreCompanies ? onExploreCompanies(company.name, company.focus) : onStartInterview()
+                  }
                   aria-label={`Explore ${company.name} practice template (${company.focus})`}
                   className="w-full min-h-[44px] py-2.5 px-2 -mx-2 hover:bg-[rgba(186,206,240,0.05)] rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer text-left group"
                 >
@@ -724,7 +726,7 @@ export default function HomeDashboard({
 
           <button
             type="button"
-            onClick={onExploreCompanies || onStartInterview}
+            onClick={() => (onExploreCompanies ? onExploreCompanies() : onStartInterview())}
             className="w-full min-h-[44px] h-11 btn-secondary rounded-xl text-[13.5px] font-medium inline-flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Browse all role templates</span>

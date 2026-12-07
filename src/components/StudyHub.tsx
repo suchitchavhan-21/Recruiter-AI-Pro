@@ -9,6 +9,7 @@ import {
   Layers,
   GitBranch,
   Archive,
+  Search,
   X
 } from "lucide-react";
 import { SavedSTARStory, UserProfile } from "../types";
@@ -50,8 +51,9 @@ export default function StudyHub({
 }: StudyHubProps) {
   const [activeSubTab, setActiveSubTab] = useState<"star_builder" | "templates" | "system_design" | "algorithmic" | "behavioral_bank">("star_builder");
 
-  // Filter templates category selection
+  // Filter templates category & search selection
   const [selectedTemplateCat, setSelectedTemplateCat] = useState<string>("all");
+  const [templateSearch, setTemplateSearch] = useState<string>("");
 
   // Expanded template ID for viewing study material resources
   const [expandedTmplId, setExpandedTmplId] = useState<string | null>(null);
@@ -435,10 +437,30 @@ Requirements:
     }
   ];
 
-  // Filter templates based on category state
-  const filteredTemplates = selectedTemplateCat === "all" 
-    ? curatedTemplates 
-    : curatedTemplates.filter(t => t.category === selectedTemplateCat);
+  // Filter templates based on category and search query
+  const filteredTemplates = curatedTemplates.filter((t) => {
+    const matchesCat = selectedTemplateCat === "all" || t.category === selectedTemplateCat;
+    const q = templateSearch.trim().toLowerCase();
+    if (!q) return matchesCat;
+    return (
+      matchesCat &&
+      (t.role.toLowerCase().includes(q) ||
+        t.company.toLowerCase().includes(q) ||
+        t.categoryLabel.toLowerCase().includes(q) ||
+        t.skills.some((s) => s.toLowerCase().includes(q)))
+    );
+  });
+
+  const handleLoadStoryIntoWorksheet = (story: SavedSTARStory) => {
+    setStoryTitle(story.title || story.role || "");
+    setSituation(story.situation || "");
+    setTask(story.task || "");
+    setAction(story.action || "");
+    setResult(story.result || "");
+    setEvaluation(null);
+    setActiveSubTab("star_builder");
+    showToast(`Loaded "${story.role}" into STAR Worksheet for editing.`, "info");
+  };
 
   // Handle submit STAR Story narrative
   const handleGradeSTAR = async (e: React.FormEvent) => {
@@ -761,9 +783,22 @@ Requirements:
       {activeSubTab === "templates" && (
         <div className="space-y-6 animate-fade-in">
           <div className="bento-card p-5 space-y-4">
-            <p className="text-xs text-[var(--text-secondary)]">
-              Browse pre-configured role expectations across 9 tracks. Select a template to seed an interview session.
-            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Browse pre-configured role expectations across 9 tracks. Select a template to seed an interview session.
+              </p>
+              <div className="relative w-full sm:w-64 shrink-0">
+                <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.6} />
+                <input
+                  type="text"
+                  aria-label="Search role templates"
+                  value={templateSearch}
+                  onChange={(e) => setTemplateSearch(e.target.value)}
+                  placeholder="Search tracks or skills..."
+                  className="w-full h-8 pl-8 pr-3 surface-input rounded-lg text-xs"
+                />
+              </div>
+            </div>
 
             <div className="flex flex-wrap gap-1.5">
               {[
@@ -1041,12 +1076,22 @@ Requirements:
                       Created: {formatDisplayDate(story.timestamp)} · Rating: {story.company}
                     </span>
                   </div>
-                  <button
-                    onClick={() => onDeleteStarStory(story.id)}
-                    className="text-xs font-medium text-[var(--negative)] hover:underline font-mono cursor-pointer"
-                  >
-                    Delete Story
-                  </button>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleLoadStoryIntoWorksheet(story)}
+                      className="text-xs font-medium text-[var(--accent-ink)] hover:underline font-mono cursor-pointer"
+                    >
+                      Load into Worksheet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteStarStory(story.id)}
+                      className="text-xs font-medium text-[var(--negative)] hover:underline font-mono cursor-pointer"
+                    >
+                      Delete Story
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs text-[var(--text-secondary)] leading-relaxed">

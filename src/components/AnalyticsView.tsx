@@ -202,6 +202,36 @@ export default function AnalyticsView({
 
   const measuredImprovements = (analyticsData?.improvements || []).slice(0, 3);
 
+  const chronologicalScores = [...sessionsHistory]
+    .filter((s) => {
+      const n = Number(s.score);
+      return Number.isFinite(n) && n >= 0 && n <= 100;
+    })
+    .sort((a, b) => {
+      const ta = Date.parse(a.timestamp || "");
+      const tb = Date.parse(b.timestamp || "");
+      if (Number.isNaN(ta) || Number.isNaN(tb)) return 0;
+      return ta - tb;
+    });
+
+  const measuredWpm = (() => {
+    try {
+      if (typeof window === "undefined" || !window.localStorage) return null;
+      const val = Number(window.localStorage.getItem("voice_calibrated_wpm"));
+      return Number.isFinite(val) && val > 0 ? Math.round(val) : null;
+    } catch {
+      return null;
+    }
+  })();
+
+  const scoreDelta =
+    chronologicalScores.length >= 2
+      ? Math.round(
+          Number(chronologicalScores[chronologicalScores.length - 1].score) -
+            Number(chronologicalScores[0].score)
+        )
+      : null;
+
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Page Header & Segmented View Switcher */}
@@ -522,9 +552,110 @@ export default function AnalyticsView({
                     </span>
                   </div>
                   <p className="text-xs text-[var(--text-secondary)] mt-2 leading-relaxed tabular-nums">
-                    Latest Resume ATS: {resumeScore > 0 ? `${resumeScore}%` : "No scan uploaded"}
+                    Latest Resume ATS: {resumeScore > 0 ? `${resumeScore}%` : "No scan uploaded"} · Pace:{" "}
+                    {measuredWpm !== null ? `${measuredWpm} WPM` : "Not assessed"}
                   </p>
                 </div>
+              </div>
+
+              {/* Honest Score Progression Card (real persisted sessions only) */}
+              <div className="bento-card p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-mono text-[var(--text-muted)]">Score progression</span>
+                    <h3
+                      className="text-sm font-semibold text-[var(--text-primary)] mt-0.5"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
+                      Completed Run Trend
+                    </h3>
+                  </div>
+                  {scoreDelta !== null && (
+                    <span
+                      className={`text-xs font-mono tabular-nums ${
+                        scoreDelta > 0
+                          ? "text-[var(--positive)]"
+                          : scoreDelta < 0
+                            ? "text-[var(--negative)]"
+                            : "text-[var(--text-secondary)]"
+                      }`}
+                    >
+                      {scoreDelta > 0 ? `+${scoreDelta}%` : `${scoreDelta}%`} vs first run
+                    </span>
+                  )}
+                </div>
+
+                {chronologicalScores.length >= 2 ? (
+                  <div className="space-y-2">
+                    <svg
+                      viewBox="0 0 360 88"
+                      role="img"
+                      aria-label={`Score trend across ${chronologicalScores.length} completed sessions`}
+                      className="w-full h-22 overflow-visible"
+                    >
+                      {[25, 50, 75, 100].map((mark) => {
+                        const y = 76 - (mark / 100) * 64;
+                        return (
+                          <line
+                            key={mark}
+                            x1="8"
+                            x2="352"
+                            y1={y}
+                            y2={y}
+                            stroke="var(--border-hairline)"
+                            strokeDasharray="2,3"
+                            strokeWidth="1"
+                          />
+                        );
+                      })}
+                      <polyline
+                        fill="none"
+                        stroke="#60A5FA"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        points={chronologicalScores
+                          .map((s, idx) => {
+                            const x =
+                              chronologicalScores.length === 1
+                                ? 180
+                                : 16 + (idx / (chronologicalScores.length - 1)) * 328;
+                            const y = 76 - (Math.min(100, Math.max(0, Number(s.score))) / 100) * 64;
+                            return `${x},${y}`;
+                          })
+                          .join(" ")}
+                      />
+                      {chronologicalScores.map((s, idx) => {
+                        const x =
+                          chronologicalScores.length === 1
+                            ? 180
+                            : 16 + (idx / (chronologicalScores.length - 1)) * 328;
+                        const y = 76 - (Math.min(100, Math.max(0, Number(s.score))) / 100) * 64;
+                        return (
+                          <circle
+                            key={s.id || idx}
+                            cx={x}
+                            cy={y}
+                            r="3.5"
+                            fill={idx === chronologicalScores.length - 1 ? "#DFB95B" : "#7BB0FF"}
+                            stroke="var(--bg-app)"
+                            strokeWidth="1.5"
+                          />
+                        );
+                      })}
+                    </svg>
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                      <span>First: {Math.round(Number(chronologicalScores[0].score))}%</span>
+                      <span>
+                        Latest: {Math.round(Number(chronologicalScores[chronologicalScores.length - 1].score))}%
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg p-3.5">
+                    Complete at least 2 mock interviews to display score progression over time.
+                  </p>
+                )}
               </div>
 
               <div className="bento-card p-6 space-y-3">

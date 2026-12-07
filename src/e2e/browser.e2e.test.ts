@@ -382,8 +382,8 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     const lightToggleCount = await cdp.evaluate(`document.querySelectorAll('button[aria-label="Switch to Light Mode"]').length`);
     assert.equal(lightToggleCount, 0);
 
-    // 5. Navigate to Roles & Tracker, test Escape closing dialog, then log real application
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Tracker")).click()`);
+    // 5. Navigate to Roles & Applications, test Escape closing dialog, then log real application
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Applications")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Practice Role Templates & Application Tracker")');
 
     await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Log Application")).click()`);
@@ -414,16 +414,16 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     await cdp.waitFor('document.body.innerText.includes("No Applications Logged Yet")');
 
     // 7. Navigate through EVERY remaining workspace route to verify real rendering & zero runtime errors:
-    // Home -> Interview Wizard -> RAG Knowledge (live SQLite fallback ingest/search/delete) -> Resume Scanner -> Study Hub -> Profile -> Analytics Dashboard
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Home").click()`);
+    // Overview -> Interview Studio -> RAG Knowledge Base (live SQLite fallback ingest/search/delete) -> Resume Intelligence -> Learning Hub -> Profile & Settings -> Performance Analytics
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Overview").click()`);
     await cdp.waitFor('document.body.innerText.includes("Your next interview, engineered for success.") && document.body.innerText.includes("No sessions yet")');
     const homeOverflow = await cdp.evaluate(`document.documentElement.scrollWidth > window.innerWidth`);
     assert.equal(homeOverflow, false, "Expected zero horizontal overflow on Home Dashboard");
 
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Interview").click()`);
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Interview Studio")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Step 1 of")');
 
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("RAG Knowledge")).click()`);
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("RAG Knowledge Base")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Knowledge Base & Retrieval Index") && document.body.innerText.includes("SQLite Local")');
 
     // Exercise actual RAGKnowledgeHub React UI in Chromium against standalone SQLite RAG backend
@@ -453,23 +453,25 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     await cdp.waitFor('document.body.innerText.includes("Redis write-through caching")');
 
     await cdp.evaluate(`(() => {
-      const titleEl = Array.from(document.querySelectorAll("*")).find(el => el.textContent === "E2E Architecture Guide");
-      const card = titleEl?.closest("div.flex.items-center.justify-between, div.p-3, div.rounded-lg, div.border");
-      const delBtn = card?.querySelector("button");
+      const delBtn = document.querySelector('button[aria-label="Delete E2E Architecture Guide"]');
       delBtn?.click();
+      setTimeout(() => {
+        const confirmBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Confirm");
+        confirmBtn?.click();
+      }, 50);
     })()`);
 
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Resume Scanner")).click()`);
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Resume Intelligence")).click()`);
     await cdp.waitFor('document.querySelector("#scanner-jd-input") !== null');
 
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Study Hub")).click()`);
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Learning Hub")).click()`);
     await cdp.waitFor('document.body.innerText.includes("STAR")');
 
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Profile").click()`);
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Profile & Settings")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Candidate Profile")');
 
-    // Navigate to Analytics Dashboard and verify full browser reload retains HttpOnly session + /dashboard
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Dashboard")).click()`);
+    // Navigate to Performance Analytics and verify full browser reload retains HttpOnly session + /dashboard
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Performance Analytics")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Candidate Analytics")');
 
     // 8. Full browser reload retains HttpOnly session + URL route (/dashboard)
@@ -570,8 +572,8 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
       };
     })()`);
 
-    // Launch simulation from Roles & Tracker preset -> enters live ActiveInterview Boardroom
-    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Tracker")).click()`);
+    // Launch simulation from Roles & Applications preset -> enters live ActiveInterview Boardroom
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Roles & Applications")).click()`);
     await cdp.waitFor('document.body.innerText.includes("Practice Mock")');
     await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Practice Mock")).click()`);
     await cdp.waitFor('document.querySelector("#active-interview-boardroom") !== null');

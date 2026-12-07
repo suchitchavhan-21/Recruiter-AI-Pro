@@ -22,24 +22,48 @@ interface SidebarProps {
   onOpenProfile: () => void;
 }
 
+interface SidebarNavGroup {
+  label: string;
+  items: Array<{
+    id: string;
+    label: string;
+    icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
+  }>;
+}
+
 export default function Sidebar({
   activeTab,
   setActiveTab,
   currentUser,
   onOpenProfile
 }: SidebarProps) {
-  const menuItems = [
-    { id: "home", label: "Home", icon: LayoutDashboard },
-    { id: "interview", label: "Interview", icon: Mic },
-    { id: "rag", label: "RAG Knowledge", icon: Database },
-    { id: "resume", label: "Resume Scanner", icon: FileText },
-    { id: "jobs", label: "Roles & Tracker", icon: Briefcase },
-    { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-    { id: "study", label: "Study Hub", icon: BookOpen },
-    { id: "profile", label: "Profile", icon: User },
-    ...(isClientAdminRole(currentUser?.role) || currentUser?.isAdmin
-      ? [{ id: "admin", label: "Admin Console", icon: ShieldAlert }]
-      : [])
+  const isAdmin = Boolean(isClientAdminRole(currentUser?.role) || currentUser?.isAdmin);
+
+  const navGroups: SidebarNavGroup[] = [
+    {
+      label: "Workspace",
+      items: [
+        { id: "home", label: "Overview", icon: LayoutDashboard },
+        { id: "interview", label: "Interview Studio", icon: Mic }
+      ]
+    },
+    {
+      label: "Career Development",
+      items: [
+        { id: "resume", label: "Resume Intelligence", icon: FileText },
+        { id: "jobs", label: "Roles & Applications", icon: Briefcase },
+        { id: "dashboard", label: "Performance Analytics", icon: BarChart3 },
+        { id: "study", label: "Learning Hub", icon: BookOpen }
+      ]
+    },
+    {
+      label: "AI Knowledge",
+      items: [{ id: "rag", label: "RAG Knowledge Base", icon: Database }]
+    },
+    {
+      label: "Account",
+      items: [{ id: "profile", label: "Profile & Settings", icon: User }]
+    }
   ];
 
   const userInitial = (currentUser?.name || "C").trim().slice(0, 1).toUpperCase();
@@ -47,7 +71,7 @@ export default function Sidebar({
   return (
     <aside className="hidden md:flex flex-col w-64 h-screen sticky top-0 bg-[#060a15]/92 backdrop-blur-xl border-r border-[var(--border-hairline)] text-[var(--text-primary)] p-4 shrink-0 z-20">
       {/* Precision Neural Brand Mark + Wordmark */}
-      <div className="flex items-center gap-3 px-2.5 py-2 mb-5 select-none">
+      <div className="flex items-center gap-3 px-2.5 py-2 mb-4 select-none">
         <div className="w-9 h-9 rounded-xl bg-[#0b1327] border border-[var(--border-strong)] flex items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
           <NeuralBrandMark size={18} />
         </div>
@@ -64,27 +88,69 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Navigation Links */}
-      <div className="px-3 mb-2">
-        <span className="text-[11px] font-mono text-[var(--text-muted)]">Workspace</span>
-      </div>
-      <nav aria-label="Workspace navigation" className="flex-1 space-y-1 overflow-y-auto pr-0.5">
-        {menuItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
+      {/* Grouped Semantic Navigation */}
+      <nav aria-label="Workspace navigation" className="flex-1 space-y-4 overflow-y-auto pr-0.5">
+        {navGroups.map((group) => (
+          <div key={group.label} className="space-y-1">
+            <div className="px-3 pb-1">
+              <span className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                {group.label}
+              </span>
+            </div>
+            {group.items.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={isActive ? "page" : undefined}
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative w-full h-9 flex items-center gap-2.5 px-3 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
+                    isActive
+                      ? "text-[var(--btn-primary-fg)] font-medium"
+                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(17,26,46,0.58)] font-normal"
+                  }`}
+                >
+                  {isActive && (
+                    <motion.span
+                      layoutId="neural-sidebar-active-pill"
+                      transition={{ duration: 0.2, ease: NEURAL_EASE }}
+                      className="absolute inset-0 rounded-xl bg-[var(--btn-primary-bg)] shadow-[0_4px_16px_rgba(59,130,246,0.18)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span className="relative z-10 w-4 flex items-center justify-center shrink-0">
+                    <Icon
+                      className={`h-4 w-4 ${isActive ? "text-[var(--btn-primary-fg)]" : "text-[var(--text-muted)]"}`}
+                      strokeWidth={1.6}
+                    />
+                  </span>
+                  <span className="relative z-10 flex-1 text-left truncate whitespace-nowrap">{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))}
+
+        {isAdmin && (
+          <div className="pt-3 border-t border-[var(--border-hairline)] space-y-1">
+            <div className="px-3 pb-1">
+              <span className="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--accent-gold)]">
+                Administration
+              </span>
+            </div>
             <button
-              key={item.id}
               type="button"
-              aria-current={isActive ? "page" : undefined}
-              onClick={() => setActiveTab(item.id)}
-              className={`relative w-full h-10 flex items-center gap-2.5 px-3.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
-                isActive
+              aria-current={activeTab === "admin" ? "page" : undefined}
+              onClick={() => setActiveTab("admin")}
+              className={`relative w-full h-9 flex items-center gap-2.5 px-3 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
+                activeTab === "admin"
                   ? "text-[var(--btn-primary-fg)] font-medium"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[rgba(17,26,46,0.58)] font-normal"
+                  : "text-[var(--accent-gold)]/90 hover:text-[var(--text-primary)] hover:bg-[rgba(223,185,91,0.1)] font-normal"
               }`}
             >
-              {isActive && (
+              {activeTab === "admin" && (
                 <motion.span
                   layoutId="neural-sidebar-active-pill"
                   transition={{ duration: 0.2, ease: NEURAL_EASE }}
@@ -93,19 +159,19 @@ export default function Sidebar({
                 />
               )}
               <span className="relative z-10 w-4 flex items-center justify-center shrink-0">
-                <Icon
-                  className={`h-4 w-4 ${isActive ? "text-[var(--btn-primary-fg)]" : "text-[var(--text-muted)]"}`}
+                <ShieldAlert
+                  className={`h-4 w-4 ${activeTab === "admin" ? "text-[var(--btn-primary-fg)]" : "text-[var(--accent-gold)]"}`}
                   strokeWidth={1.6}
                 />
               </span>
-              <span className="relative z-10 flex-1 text-left truncate whitespace-nowrap">{item.label}</span>
+              <span className="relative z-10 flex-1 text-left truncate whitespace-nowrap">Admin Console</span>
             </button>
-          );
-        })}
+          </div>
+        )}
       </nav>
 
       {/* Primary Action */}
-      <div className="pt-4 pb-4">
+      <div className="pt-3 pb-3">
         <button
           type="button"
           onClick={() => setActiveTab("interview")}
@@ -141,7 +207,7 @@ export default function Sidebar({
               {currentUser?.name || "Candidate"}
             </h4>
             <p className="text-[11px] text-[var(--text-muted)] truncate font-mono">
-              {currentUser?.roleTitle || (isClientAdminRole(currentUser?.role) ? "Administrator" : "Candidate Engineer")}
+              {currentUser?.roleTitle || (isAdmin ? "Administrator" : "Candidate Engineer")}
             </p>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />

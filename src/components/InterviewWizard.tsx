@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   AlertCircle,
   Mic,
+  Sliders,
   X
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -44,12 +45,14 @@ interface InterviewWizardProps {
   }) => void;
   isAnalyzing: boolean;
   sessionsHistory?: InterviewSession[];
+  onNavigateToCalibrate?: () => void;
 }
 
 export default function InterviewWizard({
   onStartSimulation,
   isAnalyzing,
-  sessionsHistory = []
+  sessionsHistory = [],
+  onNavigateToCalibrate
 }: InterviewWizardProps) {
   const [currentStep, setCurrentStep] = useState(1);
   const totalSteps = 8;
@@ -362,20 +365,32 @@ Requirements:
           </h2>
         </div>
 
-        {/* Progress bar */}
-        <div className="w-full md:w-52 space-y-1.5 shrink-0">
-          <div className="flex justify-between text-xs font-mono text-[var(--text-muted)] tabular-nums">
-            <span>Pathway progress</span>
-            <span className="text-[var(--accent-gold)]">{Math.round((currentStep / totalSteps) * 100)}%</span>
-          </div>
-          <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden border border-[var(--border-hairline)]">
-            <div
-              className="h-full bg-gradient-to-r from-[#3b82f6] via-[#7bb0ff] to-[#dfb95b]"
-              style={{
-                width: `${(currentStep / totalSteps) * 100}%`,
-                transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)"
-              }}
-            />
+        {/* Progress bar & Voice Calibration shortcut */}
+        <div className="flex flex-wrap items-center gap-3 w-full md:w-auto shrink-0">
+          {onNavigateToCalibrate && (
+            <button
+              type="button"
+              onClick={onNavigateToCalibrate}
+              className="h-9 px-3 btn-secondary rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <Sliders className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.6} />
+              <span>Audio check</span>
+            </button>
+          )}
+          <div className="w-full sm:w-48 space-y-1.5 shrink-0">
+            <div className="flex justify-between text-xs font-mono text-[var(--text-muted)] tabular-nums">
+              <span>Pathway progress</span>
+              <span className="text-[var(--accent-gold)]">{Math.round((currentStep / totalSteps) * 100)}%</span>
+            </div>
+            <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden border border-[var(--border-hairline)]">
+              <div
+                className="h-full bg-gradient-to-r from-[#3b82f6] via-[#7bb0ff] to-[#dfb95b]"
+                style={{
+                  width: `${(currentStep / totalSteps) * 100}%`,
+                  transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)"
+                }}
+              />
+            </div>
           </div>
         </div>
       </div>
@@ -1013,11 +1028,21 @@ Requirements:
                   </div>
                 )}
 
-                <div className="border-t border-[var(--border-hairline)] pt-3 text-xs text-[var(--text-secondary)] leading-relaxed font-sans">
+                <div className="border-t border-[var(--border-hairline)] pt-3 text-xs text-[var(--text-secondary)] leading-relaxed font-sans flex flex-wrap items-center justify-between gap-2">
                   <div className="flex gap-2 items-start">
                     <Info className="h-4 w-4 text-[var(--text-muted)] shrink-0 mt-0.5" strokeWidth={1.5} />
                     <span>Respond either by typing or speaking with your system microphone.</span>
                   </div>
+                  {onNavigateToCalibrate && (
+                    <button
+                      type="button"
+                      onClick={onNavigateToCalibrate}
+                      className="text-xs font-medium text-[var(--accent-ink)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Sliders className="h-3.5 w-3.5" strokeWidth={1.6} />
+                      <span>Calibrate voice &amp; mic</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="rounded-lg border border-[var(--warning)]/30 bg-[var(--bg-card)] px-3 py-2.5 text-xs text-[var(--text-secondary)] leading-relaxed font-sans">
@@ -1041,6 +1066,7 @@ Requirements:
         {/* Wizard Controls */}
         <div className="flex justify-between border-t border-[var(--border-hairline)] pt-4 mt-auto">
           <button
+            type="button"
             onClick={handlePrevStep}
             disabled={currentStep === 1 || isAnalyzing}
             className="h-9 px-4 btn-secondary rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
@@ -1051,6 +1077,7 @@ Requirements:
 
           {currentStep < totalSteps ? (
             <button
+              type="button"
               onClick={handleNextStep}
               className="h-9 px-4 btn-primary rounded-lg text-xs font-medium flex items-center gap-1 cursor-pointer"
             >
@@ -1059,6 +1086,7 @@ Requirements:
             </button>
           ) : (
             <button
+              type="button"
               onClick={handleStart}
               disabled={isAnalyzing}
               className="h-9 px-5 btn-primary rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
