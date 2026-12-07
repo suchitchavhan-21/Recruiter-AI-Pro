@@ -793,7 +793,17 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       })
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /^Users$/i }));
+    // Overview renders real SQLite KPI cards
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Total Users/i));
+      assert.ok(screen.getByText(/AI Token Usage/i));
+    });
+
+    // Collapsible desktop sidebar toggles cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar/i }));
+    assert.ok(screen.getByRole("button", { name: /Expand sidebar/i }));
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^User Management$/i })[0]);
     await waitFor(() => {
       assert.ok(screen.getByText("Target Candidate"));
     });
@@ -812,6 +822,76 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       assert.deepEqual(deletedPayload, { reason: "Account removal requested" });
       assert.ok(screen.queryByText("Target Candidate") === null, "Deleted user should disappear");
     });
+  });
+
+  it("AdminPanel hides restricted sections for limited support_admin permissions", async () => {
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/admin/overview")) {
+        return new Response(
+          JSON.stringify({
+            stats: {
+              totalUsers: 5,
+              activeUsers: 5,
+              newRegistrations24h: 1,
+              newRegistrations7d: 2,
+              activeAdmins: 1,
+              suspendedUsers: 0,
+              activeSessions: 1,
+              interviewsCount: 2,
+              activeInterviewsCount: 1,
+              completedInterviewsCount: 1,
+              resumesCount: 2,
+              aiCalls24h: 10,
+              aiCalls7d: 25,
+              aiTokens7d: 5000,
+              aiDailySeries: [],
+              ragDocsCount: 1,
+              deniedOrFailed24h: 0,
+              roleBreakdown: [{ role: "support_admin", count: 1 }]
+            },
+            securityHighlights: {
+              lockedAccounts: 0,
+              deniedAuthz24h: 0,
+              tokenReuseAlerts7d: 0,
+              mfaAdoption: { enabled: 1, totalAdmins: 1 }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/admin/users")) {
+        return new Response(JSON.stringify({ users: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(AdminPanel, {
+        currentUser: {
+          id: "u-support-1",
+          name: "Support Operator",
+          email: "support@example.com",
+          roleTitle: "Support Admin",
+          joinedAt: new Date().toISOString(),
+          avatarEmoji: "🛟",
+          role: "support_admin",
+          isAdmin: true,
+          permissions: ["admin:access", "overview:read", "users:read", "sessions:read"]
+        }
+      })
+    );
+
+    await waitFor(() => {
+      assert.ok(screen.getAllByRole("button", { name: /^Overview$/i }).length > 0);
+      assert.ok(screen.getAllByRole("button", { name: /^User Management$/i }).length > 0);
+      assert.ok(screen.getAllByRole("button", { name: /^Security Centre$/i }).length > 0);
+      assert.ok(screen.getAllByRole("button", { name: /^My MFA & Step-Up$/i }).length > 0);
+    });
+
+    assert.equal(screen.queryByRole("button", { name: /^Roles & Permissions$/i }), null);
+    assert.equal(screen.queryByRole("button", { name: /^Audit Logs$/i }), null);
+    assert.equal(screen.queryByRole("button", { name: /^Platform Settings$/i }), null);
   });
 
   it("RAGKnowledgeHub displays active index stats and executes text ingestion and search", async () => {

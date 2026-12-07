@@ -44,22 +44,20 @@ export default function Sidebar({
 
   return (
     <aside className="hidden md:flex flex-col w-64 h-screen sticky top-0 bg-[var(--bg-sidebar)] border-r border-[var(--border-hairline)] text-[var(--text-primary)] p-4 shrink-0 z-20">
-      {/* Brand Pill Wordmark */}
+      {/* Precision Brand Mark + Wordmark */}
       <div className="flex items-center gap-3 px-2.5 py-2 mb-5 select-none">
-        <div className="w-9 h-9 rounded-full bg-[var(--accent)] text-[#1c1b18] flex items-center justify-center shrink-0 shadow-sm">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            aria-hidden="true"
-          >
-            <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
-            <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <div className="w-9 h-9 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+          <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="5" cy="14" r="2.2" fill="var(--accent)" />
+            <circle cx="15" cy="6" r="2.2" fill="var(--accent-gold, #DFB95B)" />
+            <path d="M6.8 12.6C9.4 10.6 10.6 9.4 13.2 7.4" stroke="var(--text-secondary)" strokeWidth="1.4" strokeLinecap="round" />
           </svg>
         </div>
         <div className="min-w-0">
-          <h2 className="text-[15px] font-semibold text-[var(--text-primary)] tracking-tight leading-none">
+          <h2
+            className="text-[15px] font-semibold text-[var(--text-primary)] tracking-[-0.015em] leading-none"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Recruiter AI Pro
           </h2>
           <span className="text-[11px] text-[var(--text-muted)] font-mono mt-1 block">
@@ -68,7 +66,7 @@ export default function Sidebar({
         </div>
       </div>
 
-      {/* Navigation Links (Crextio rounded pills) */}
+      {/* Navigation Links */}
       <div className="px-3 mb-2">
         <span className="text-[11px] font-mono text-[var(--text-muted)]">Workspace</span>
       </div>
@@ -82,7 +80,7 @@ export default function Sidebar({
               type="button"
               aria-current={isActive ? "page" : undefined}
               onClick={() => setActiveTab(item.id)}
-              className={`w-full h-10 flex items-center gap-2.5 px-3.5 rounded-full text-[13.5px] transition-colors cursor-pointer ${
+              className={`w-full h-10 flex items-center gap-2.5 px-3.5 rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                 isActive
                   ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] font-medium shadow-sm"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card)] border border-transparent font-normal"
@@ -95,21 +93,17 @@ export default function Sidebar({
                 />
               </span>
               <span className="flex-1 text-left truncate">{item.label}</span>
-              {isActive && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0" />
-              )}
             </button>
           );
         })}
       </nav>
 
-      {/* Primary Action Pill */}
+      {/* Primary Action */}
       <div className="pt-4 pb-4">
         <button
           onClick={() => setActiveTab("interview")}
-          className="w-full h-10 px-4 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--text-primary)] border border-[var(--border-strong)] rounded-full text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
+          className="w-full h-10 px-4 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--text-primary)] border border-[var(--border-strong)] rounded-xl text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer transition-colors"
         >
-          <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />
           <Mic className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.6} />
           <span>Practice Session</span>
         </button>

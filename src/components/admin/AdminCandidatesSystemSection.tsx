@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { FileText, Mic, Server, Settings, Eye, X } from "lucide-react";
+import { FileText, Mic, Server, Settings, Eye, X, Cpu, HardDrive, Activity } from "lucide-react";
 import { UserProfile } from "../../types";
 import { formatDisplayDateTime } from "../../lib/dateUtils";
-import { hasAdminPermission, ReasonPromptState } from "./AdminShared";
+import { hasAdminPermission, NeuralDataTable, NeuralStatCard, ReasonPromptState, TableColumn } from "./AdminShared";
 
 export interface AdminInterviewMetaUI {
   id: string;
@@ -38,132 +38,131 @@ export interface SystemHealthUI {
   pythonRagReady: boolean;
 }
 
-export function AdminCandidatesSection({
+export function AdminInterviewsSection({
   currentUser,
   interviews,
-  resumes,
   inspectedContent,
   onInspectInterview,
-  onInspectResume,
   onClearInspected,
   onRequestReason
 }: {
   currentUser: UserProfile;
   interviews: AdminInterviewMetaUI[];
-  resumes: AdminResumeMetaUI[];
   inspectedContent: { type: "interview" | "resume"; title: string; payload: any } | null;
   onInspectInterview: (id: string, reason: string) => Promise<void>;
-  onInspectResume: (id: string, reason: string) => Promise<void>;
   onClearInspected: () => void;
   onRequestReason: (prompt: ReasonPromptState) => void;
 }) {
+  const [search, setSearch] = useState("");
   const canReadContent = hasAdminPermission(currentUser, "candidates:content_read");
 
+  const filtered = interviews.filter((i) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      i.company.toLowerCase().includes(q) ||
+      i.role.toLowerCase().includes(q) ||
+      i.userEmail.toLowerCase().includes(q)
+    );
+  });
+
+  const columns: TableColumn<AdminInterviewMetaUI>[] = [
+    {
+      key: "company",
+      label: "Company / Role",
+      sortable: true,
+      sortValue: (i) => i.company,
+      render: (i) => (
+        <div>
+          <span className="font-medium text-[#F4F7FC]">{i.company}</span>
+          <p className="text-[11px] font-mono text-[#A2AEC1]">
+            {i.role} · {i.difficulty}
+          </p>
+        </div>
+      )
+    },
+    {
+      key: "userEmail",
+      label: "Candidate",
+      sortable: true,
+      sortValue: (i) => i.userEmail,
+      render: (i) => <span className="font-mono text-xs text-[#A2AEC1]">{i.userEmail}</span>
+    },
+    {
+      key: "score",
+      label: "Score",
+      sortable: true,
+      sortValue: (i) => i.score,
+      render: (i) => (
+        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono neural-gold-pill tabular-nums">
+          {i.score}/100
+        </span>
+      )
+    },
+    {
+      key: "createdAt",
+      label: "Recorded",
+      sortable: true,
+      sortValue: (i) => i.createdAt,
+      render: (i) => (
+        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums">
+          {formatDisplayDateTime(i.createdAt)}
+        </span>
+      )
+    },
+    {
+      key: "actions",
+      label: "Content",
+      align: "right",
+      render: (i) =>
+        canReadContent ? (
+          <button
+            type="button"
+            onClick={() =>
+              onRequestReason({
+                title: "Unlock Private Interview Content",
+                description: `Audited content inspection for ${i.userEmail}'s interview (${i.company}).`,
+                confirmLabel: "View & Log Access",
+                onSubmit: (reason) => onInspectInterview(i.id, reason)
+              })
+            }
+            className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#60A5FA]" />
+            <span>Inspect</span>
+          </button>
+        ) : (
+          <span className="text-[11px] font-mono text-[#6E7F9B]">Metadata Only</span>
+        )
+    }
+  ];
+
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-            <Mic className="h-4 w-4 text-[var(--accent-ink)]" />
-            <span>Interview Metadata ({interviews.length})</span>
-          </h3>
-          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-            {interviews.map((item) => (
-              <div
-                key={item.id}
-                className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-[var(--text-primary)] truncate">
-                    {item.company} — {item.role} ({item.difficulty})
-                  </p>
-                  <p className="text-[11px] font-mono text-[var(--text-muted)]">
-                    {item.userEmail} · Score {item.score}/100 · {formatDisplayDateTime(item.createdAt)}
-                  </p>
-                </div>
-                {canReadContent && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onRequestReason({
-                        title: "Unlock Private Interview Content",
-                        description: `Audited content inspection for ${item.userEmail}'s interview (${item.company}).`,
-                        confirmLabel: "View & Log Access",
-                        onSubmit: (reason) => onInspectInterview(item.id, reason)
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg btn-secondary text-xs flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Inspect</span>
-                  </button>
-                )}
-              </div>
-            ))}
-            {interviews.length === 0 && (
-              <p className="text-xs text-[var(--text-muted)] font-mono">No interview sessions recorded.</p>
-            )}
-          </div>
-        </div>
+    <div className="space-y-6 neural-enter">
+      <NeuralDataTable
+        title="Interview Metadata Ledger"
+        subtitle="Candidate answers remain hidden unless unlocked with candidates:content_read + audit reason"
+        icon={Mic}
+        rows={filtered}
+        columns={columns}
+        rowKey={(i) => i.id}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search company, role, candidate..."
+        emptyMessage="No interview sessions recorded."
+      />
 
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-            <FileText className="h-4 w-4 text-[var(--accent-ink)]" />
-            <span>Resume Metadata ({resumes.length})</span>
-          </h3>
-          <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-            {resumes.map((r) => (
-              <div
-                key={r.id}
-                className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 text-xs"
-              >
-                <div className="min-w-0">
-                  <p className="font-medium text-[var(--text-primary)] truncate">{r.resumeName}</p>
-                  <p className="text-[11px] font-mono text-[var(--text-muted)]">
-                    {r.userEmail} · ATS {r.atsScore}% · {r.targetRole || "General"} · {formatDisplayDateTime(r.createdAt)}
-                  </p>
-                </div>
-                {canReadContent && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onRequestReason({
-                        title: "Unlock Parsed Resume Content",
-                        description: `Audited content access for ${r.userEmail}'s resume "${r.resumeName}".`,
-                        confirmLabel: "View & Log Access",
-                        onSubmit: (reason) => onInspectResume(r.id, reason)
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg btn-secondary text-xs flex items-center gap-1 cursor-pointer shrink-0"
-                  >
-                    <Eye className="h-3.5 w-3.5" />
-                    <span>Inspect</span>
-                  </button>
-                )}
-              </div>
-            ))}
-            {resumes.length === 0 && (
-              <p className="text-xs text-[var(--text-muted)] font-mono">No resume records uploaded.</p>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {inspectedContent && (
-        <div className="bg-[var(--bg-card)] border border-[var(--warning)]/40 rounded-xl p-5 space-y-3">
+      {inspectedContent?.type === "interview" && (
+        <div className="neural-glass rounded-2xl p-5 border border-[rgba(229,193,88,0.36)] space-y-3">
           <div className="flex items-center justify-between">
-            <h4 className="text-sm font-medium text-[var(--text-primary)]">
-              Audited Sensitive Content View: {inspectedContent.title}
+            <h4 className="text-sm font-medium text-[#F4F7FC]">
+              Audited Interview Content: {inspectedContent.title}
             </h4>
-            <button
-              type="button"
-              onClick={onClearInspected}
-              className="p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-            >
+            <button type="button" onClick={onClearInspected} className="p-1 text-[#A2AEC1] hover:text-[#F4F7FC] cursor-pointer">
               <X className="h-4 w-4" />
             </button>
           </div>
-          <pre className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] text-xs font-mono text-[var(--text-secondary)] max-h-72 overflow-auto whitespace-pre-wrap">
+          <pre className="p-3.5 rounded-xl bg-[#050914] border border-[rgba(148,179,232,0.14)] text-xs font-mono text-[#A2AEC1] max-h-80 overflow-auto whitespace-pre-wrap">
             {JSON.stringify(inspectedContent.payload, null, 2)}
           </pre>
         </div>
@@ -172,15 +171,193 @@ export function AdminCandidatesSection({
   );
 }
 
-export function AdminSystemSettingsSection({
+export function AdminResumesSection({
   currentUser,
-  health,
+  resumes,
+  inspectedContent,
+  onInspectResume,
+  onClearInspected,
+  onRequestReason
+}: {
+  currentUser: UserProfile;
+  resumes: AdminResumeMetaUI[];
+  inspectedContent: { type: "interview" | "resume"; title: string; payload: any } | null;
+  onInspectResume: (id: string, reason: string) => Promise<void>;
+  onClearInspected: () => void;
+  onRequestReason: (prompt: ReasonPromptState) => void;
+}) {
+  const [search, setSearch] = useState("");
+  const canReadContent = hasAdminPermission(currentUser, "candidates:content_read");
+
+  const filtered = resumes.filter((r) => {
+    if (!search.trim()) return true;
+    const q = search.toLowerCase();
+    return (
+      r.resumeName.toLowerCase().includes(q) ||
+      (r.targetRole || "").toLowerCase().includes(q) ||
+      r.userEmail.toLowerCase().includes(q)
+    );
+  });
+
+  const columns: TableColumn<AdminResumeMetaUI>[] = [
+    {
+      key: "resumeName",
+      label: "Resume File",
+      sortable: true,
+      sortValue: (r) => r.resumeName,
+      render: (r) => (
+        <div>
+          <span className="font-medium text-[#F4F7FC]">{r.resumeName}</span>
+          <p className="text-[11px] font-mono text-[#A2AEC1]">{r.targetRole || "General"} · {Math.round(r.fileSize / 1024)} KB</p>
+        </div>
+      )
+    },
+    {
+      key: "userEmail",
+      label: "Owner",
+      sortable: true,
+      sortValue: (r) => r.userEmail,
+      render: (r) => <span className="font-mono text-xs text-[#A2AEC1]">{r.userEmail}</span>
+    },
+    {
+      key: "atsScore",
+      label: "ATS Score",
+      sortable: true,
+      sortValue: (r) => r.atsScore,
+      render: (r) => (
+        <span className="px-2 py-0.5 rounded-full text-[11px] font-mono neural-blue-pill tabular-nums">
+          {r.atsScore}%
+        </span>
+      )
+    },
+    {
+      key: "createdAt",
+      label: "Uploaded",
+      sortable: true,
+      sortValue: (r) => r.createdAt,
+      render: (r) => (
+        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums">
+          {formatDisplayDateTime(r.createdAt)}
+        </span>
+      )
+    },
+    {
+      key: "actions",
+      label: "Content",
+      align: "right",
+      render: (r) =>
+        canReadContent ? (
+          <button
+            type="button"
+            onClick={() =>
+              onRequestReason({
+                title: "Unlock Parsed Resume Content",
+                description: `Audited content access for ${r.userEmail}'s resume "${r.resumeName}".`,
+                confirmLabel: "View & Log Access",
+                onSubmit: (reason) => onInspectResume(r.id, reason)
+              })
+            }
+            className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#60A5FA]" />
+            <span>Inspect</span>
+          </button>
+        ) : (
+          <span className="text-[11px] font-mono text-[#6E7F9B]">Metadata Only</span>
+        )
+    }
+  ];
+
+  return (
+    <div className="space-y-6 neural-enter">
+      <NeuralDataTable
+        title="Resume Scans & ATS Metadata"
+        subtitle="Raw resume text is excluded unless accessed explicitly with candidates:content_read"
+        icon={FileText}
+        rows={filtered}
+        columns={columns}
+        rowKey={(r) => r.id}
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search filename, target role, email..."
+        emptyMessage="No resume scans uploaded."
+      />
+
+      {inspectedContent?.type === "resume" && (
+        <div className="neural-glass rounded-2xl p-5 border border-[rgba(229,193,88,0.36)] space-y-3">
+          <div className="flex items-center justify-between">
+            <h4 className="text-sm font-medium text-[#F4F7FC]">
+              Audited Resume Content: {inspectedContent.title}
+            </h4>
+            <button type="button" onClick={onClearInspected} className="p-1 text-[#A2AEC1] hover:text-[#F4F7FC] cursor-pointer">
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <pre className="p-3.5 rounded-xl bg-[#050914] border border-[rgba(148,179,232,0.14)] text-xs font-mono text-[#A2AEC1] max-h-80 overflow-auto whitespace-pre-wrap">
+            {JSON.stringify(inspectedContent.payload, null, 2)}
+          </pre>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AdminSystemMonitoringSection({ health }: { health: SystemHealthUI | null }) {
+  if (!health) {
+    return (
+      <div className="neural-glass-card rounded-2xl p-6 text-xs font-mono text-[#A2AEC1]">
+        Collecting runtime diagnostics...
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6 neural-enter">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <NeuralStatCard
+          label="Process Uptime"
+          value={`${health.uptimeSeconds}s`}
+          sub={`${health.environment} · ${health.nodeVersion}`}
+          icon={Activity}
+          tone="emerald"
+        />
+        <NeuralStatCard
+          label="Memory Footprint"
+          value={`${health.memoryRssMb} MB`}
+          sub={`V8 Heap used: ${health.heapUsedMb} MB`}
+          icon={Cpu}
+          tone="blue"
+        />
+        <NeuralStatCard
+          label="SQLite Storage"
+          value={health.databasePathMode}
+          sub={
+            health.databaseSizeBytes != null
+              ? `${Math.round(health.databaseSizeBytes / 1024)} KB on disk`
+              : "In-memory engine"
+          }
+          icon={HardDrive}
+          tone="gold"
+        />
+        <NeuralStatCard
+          label="Service Links"
+          value={health.pythonRagReady ? "All Connected" : "Node Fallback"}
+          sub={`Gemini: ${health.geminiConfigured ? "Yes" : "No"} · SMTP: ${health.smtpConfigured ? "Yes" : "No"}`}
+          icon={Server}
+          tone={health.pythonRagReady ? "emerald" : "gold"}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function AdminPlatformSettingsSection({
+  currentUser,
   settings,
   onSaveSettings,
   onRequestReason
 }: {
   currentUser: UserProfile;
-  health: SystemHealthUI | null;
   settings: { maintenance_mode: boolean; allow_registration: boolean } | null;
   onSaveSettings: (patch: { maintenance_mode: boolean; allow_registration: boolean; reason: string }) => Promise<void>;
   onRequestReason: (prompt: ReasonPromptState) => void;
@@ -196,94 +373,65 @@ export function AdminSystemSettingsSection({
   }, [settings]);
 
   const canConfigurePlatform = hasAdminPermission(currentUser, "platform:configure");
+  if (!canConfigurePlatform || !settings) {
+    return (
+      <div className="neural-glass-card rounded-2xl p-6 text-xs font-mono text-[#A2AEC1]">
+        Platform settings unavailable or loading.
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      {health && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-            <Server className="h-4 w-4 text-[var(--accent-ink)]" />
-            <span>Runtime System Diagnostics (Live Measurements)</span>
-          </h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs font-mono">
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)]">
-              <span className="text-[var(--text-muted)]">Environment</span>
-              <p className="text-[var(--text-primary)] mt-1">{health.environment}</p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)]">
-              <span className="text-[var(--text-muted)]">Process Uptime</span>
-              <p className="text-[var(--text-primary)] mt-1 tabular-nums">{health.uptimeSeconds}s</p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)]">
-              <span className="text-[var(--text-muted)]">Memory RSS / Heap</span>
-              <p className="text-[var(--text-primary)] mt-1 tabular-nums">
-                {health.memoryRssMb} / {health.heapUsedMb} MB
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)]">
-              <span className="text-[var(--text-muted)]">SQLite Store</span>
-              <p className="text-[var(--text-primary)] mt-1">
-                {health.databasePathMode}
-                {health.databaseSizeBytes != null ? ` (${Math.round(health.databaseSizeBytes / 1024)} KB)` : ""}
-              </p>
-            </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)]">
-              <span className="text-[var(--text-muted)]">Integrations</span>
-              <p className="text-[var(--text-primary)] mt-1">
-                SMTP: {health.smtpConfigured ? "Yes" : "No"} · Python: {health.pythonRagReady ? "Online" : "Offline"}
-              </p>
-            </div>
+    <div className="neural-glass-card rounded-2xl p-5 space-y-4 neural-enter">
+      <h3 className="text-sm font-medium text-[#F4F7FC] flex items-center gap-2">
+        <Settings className="h-4 w-4 text-[#60A5FA]" />
+        <span>Platform Access &amp; Operational Controls</span>
+      </h3>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <label className="p-4 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] flex items-center justify-between cursor-pointer">
+          <div>
+            <span className="text-[#F4F7FC] font-medium block">Allow Public Candidate Registration</span>
+            <span className="text-[11px] text-[#A2AEC1]">Controls public sign-up on /api/register</span>
           </div>
-        </div>
-      )}
-
-      {canConfigurePlatform && settings && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-            <Settings className="h-4 w-4 text-[var(--accent-ink)]" />
-            <span>Platform Access Controls</span>
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <label className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between cursor-pointer">
-              <span className="text-[var(--text-primary)]">Allow Public Candidate Registration</span>
-              <input
-                type="checkbox"
-                checked={allowRegistration}
-                onChange={(e) => setAllowRegistration(e.target.checked)}
-                className="w-4 h-4 accent-[var(--accent)]"
-              />
-            </label>
-            <label className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between cursor-pointer">
-              <span className="text-[var(--text-primary)]">Maintenance Mode Flag</span>
-              <input
-                type="checkbox"
-                checked={maintenanceMode}
-                onChange={(e) => setMaintenanceMode(e.target.checked)}
-                className="w-4 h-4 accent-[var(--accent)]"
-              />
-            </label>
+          <input
+            type="checkbox"
+            checked={allowRegistration}
+            onChange={(e) => setAllowRegistration(e.target.checked)}
+            className="w-4 h-4 accent-[#3B82F6]"
+          />
+        </label>
+        <label className="p-4 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] flex items-center justify-between cursor-pointer">
+          <div>
+            <span className="text-[#F4F7FC] font-medium block">Maintenance Mode Flag</span>
+            <span className="text-[11px] text-[#A2AEC1]">Records maintenance state in platform settings</span>
           </div>
-          <button
-            type="button"
-            onClick={() =>
-              onRequestReason({
-                title: "Save Platform Settings",
-                description: "Apply platform-wide registration and maintenance settings.",
-                confirmLabel: "Save Platform Settings",
-                onSubmit: (reason) =>
-                  onSaveSettings({
-                    maintenance_mode: maintenanceMode,
-                    allow_registration: allowRegistration,
-                    reason
-                  })
+          <input
+            type="checkbox"
+            checked={maintenanceMode}
+            onChange={(e) => setMaintenanceMode(e.target.checked)}
+            className="w-4 h-4 accent-[#E5C158]"
+          />
+        </label>
+      </div>
+      <button
+        type="button"
+        onClick={() =>
+          onRequestReason({
+            title: "Save Platform Settings",
+            description: "Apply platform-wide registration and maintenance settings.",
+            confirmLabel: "Save Platform Settings",
+            onSubmit: (reason) =>
+              onSaveSettings({
+                maintenance_mode: maintenanceMode,
+                allow_registration: allowRegistration,
+                reason
               })
-            }
-            className="h-9 px-4 rounded-lg btn-primary text-xs font-medium cursor-pointer"
-          >
-            Save Platform Settings
-          </button>
-        </div>
-      )}
+          })
+        }
+        className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium cursor-pointer"
+      >
+        Save Platform Settings
+      </button>
     </div>
   );
 }

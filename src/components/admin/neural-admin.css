@@ -1,0 +1,193 @@
+/* ==========================================================================
+   NEURAL PATHWAY DESIGN SYSTEM — ADMIN & OPERATIONS SHELL
+   Refined obsidian depth, volumetric cobalt/champagne illumination, zero clutter.
+   ========================================================================== */
+.neural-admin-shell {
+  --neural-bg-main: #040711;
+  --neural-bg-secondary: #070b15;
+  --neural-surface: rgba(10, 16, 32, 0.82);
+  --neural-surface-strong: #0a1020;
+  --neural-surface-hover: #111a2e;
+  --neural-blue: #3b82f6;
+  --neural-blue-bright: #7bb0ff;
+  --neural-blue-metallic: #6488ea;
+  --neural-gold: #dfb95b;
+  --neural-gold-soft: rgba(223, 185, 91, 0.12);
+  --neural-blue-soft: rgba(59, 130, 246, 0.12);
+  --neural-text-primary: #f3f6fb;
+  --neural-text-secondary: #98a6bd;
+  --neural-text-muted: #65748e;
+  --neural-border: rgba(186, 206, 240, 0.08);
+  --neural-border-strong: rgba(186, 206, 240, 0.16);
+  --neural-positive: #34d399;
+  --neural-warning: #dfb95b;
+  --neural-negative: #f87171;
+  --neural-font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --neural-font-display: "Sora", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+
+  /* Inherit theme variables cleanly inside Admin shell */
+  --bg-app: #040711;
+  --bg-sidebar: #070b15;
+  --bg-card: #0a1020;
+  --bg-raised: #111a2e;
+  --border-hairline: rgba(186, 206, 240, 0.08);
+  --border-strong: rgba(186, 206, 240, 0.16);
+  --text-primary: #f3f6fb;
+  --text-secondary: #98a6bd;
+  --text-muted: #65748e;
+  --accent: #3b82f6;
+  --accent-ink: #7bb0ff;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --btn-primary-bg: #f3f6fb;
+  --btn-primary-fg: #050914;
+  --positive: #34d399;
+  --warning: #dfb95b;
+  --negative: #f87171;
+
+  font-family: var(--neural-font-sans);
+  background-color: var(--neural-bg-main);
+  color: var(--neural-text-primary);
+  position: relative;
+  min-height: 100vh;
+}
+
+.neural-admin-shell h1,
+.neural-admin-shell h2,
+.neural-admin-shell .neural-display {
+  font-family: var(--neural-font-display);
+}
+
+/* Volumetric Neural Pathway Illumination (restrained sapphire + pale champagne arcs on void obsidian) */
+.neural-ambient-canvas {
+  position: relative;
+  background-color: #040711;
+  background-image:
+    radial-gradient(75% 42% at 18% -8%, rgba(37, 99, 235, 0.16) 0%, rgba(4, 7, 17, 0) 68%),
+    radial-gradient(52% 38% at 86% -4%, rgba(223, 185, 91, 0.085) 0%, rgba(4, 7, 17, 0) 62%),
+    radial-gradient(60% 45% at 50% 110%, rgba(30, 64, 175, 0.08) 0%, rgba(4, 7, 17, 0) 70%);
+}
+
+/* Subtle diagonal Neural Pathway light ribbon — no template grid */
+.neural-pathway-grid {
+  background-image:
+    linear-gradient(122deg, rgba(59, 130, 246, 0.03) 0%, transparent 38%, rgba(223, 185, 91, 0.025) 68%, transparent 100%);
+}
+
+/* Frosted optical overlay containers (popovers, drawers, modals) */
+.neural-glass {
+  background: rgba(9, 15, 30, 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(186, 206, 240, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 24px 60px rgba(1, 3, 10, 0.72);
+}
+
+/* Quiet editorial operational surfaces */
+.neural-glass-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(13, 21, 40, 0.82) 0%, rgba(9, 14, 28, 0.86) 100%);
+  border: 1px solid rgba(186, 206, 240, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 12px 30px rgba(1, 3, 10, 0.42);
+  transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.neural-glass-card-interactive:hover {
+  border-color: rgba(186, 206, 240, 0.2);
+}
+
+/* Readable tabular workspace surface */
+.neural-data-surface {
+  background: #070c18;
+  border: 1px solid rgba(186, 206, 240, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.04),
+    0 12px 32px rgba(1, 3, 10, 0.45);
+}
+
+.neural-sidebar-surface {
+  background: linear-gradient(180deg, #060a14 0%, #040711 100%);
+  border-right: 1px solid rgba(186, 206, 240, 0.08);
+}
+
+.neural-topbar-surface {
+  background: rgba(5, 9, 20, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(186, 206, 240, 0.08);
+}
+
+.neural-btn-primary {
+  background: #f3f6fb;
+  color: #040711;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: 0 2px 10px rgba(1, 3, 10, 0.35);
+  transition: background-color 140ms ease, transform 130ms ease, opacity 140ms ease;
+}
+
+.neural-btn-primary:hover:not(:disabled) {
+  background: #dce7f7;
+}
+
+.neural-btn-primary:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.neural-btn-secondary {
+  background: rgba(14, 22, 42, 0.72);
+  color: #dbe4f3;
+  border: 1px solid rgba(186, 206, 240, 0.12);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.neural-btn-secondary:hover:not(:disabled) {
+  background: rgba(21, 32, 58, 0.9);
+  border-color: rgba(186, 206, 240, 0.24);
+  color: #ffffff;
+}
+
+.neural-input {
+  background: #050914;
+  color: #f3f6fb;
+  border: 1px solid rgba(186, 206, 240, 0.14);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.neural-input::placeholder {
+  color: #65748e;
+}
+
+.neural-input:focus {
+  outline: none;
+  border-color: rgba(96, 165, 250, 0.7);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14);
+}
+
+.neural-gold-pill {
+  background: rgba(223, 185, 91, 0.1);
+  border: 1px solid rgba(223, 185, 91, 0.28);
+  color: #dfb95b;
+}
+
+.neural-blue-pill {
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  color: #93c5fd;
+}
+
+.neural-enter {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .neural-glass-card,
+  .neural-glass-card-interactive:hover,
+  .neural-enter {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}

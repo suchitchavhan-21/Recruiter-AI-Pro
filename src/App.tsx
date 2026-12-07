@@ -209,8 +209,14 @@ export default function App() {
       <div className={`min-h-screen theme-${theme} bg-[var(--bg-app)] text-[var(--text-primary)]`}>
         <ToastBanner notification={notification} topClass="top-5" />
         <AuthPage
-          onLoginSuccess={() => {
+          onLoginSuccess={(loggedInUser) => {
             setAuthResetRoute({ active: false, token: "" });
+            const isAdminLogin = Boolean(
+              (loggedInUser as any)?.isAdmin || isClientAdminRole((loggedInUser as any)?.role)
+            );
+            if (isAdminLogin && !deepLinkedInterviewId) {
+              navigateTo("admin");
+            }
             void workspace.checkActiveAuthSession(deepLinkedInterviewId);
           }}
           showNotification={showNotification}
@@ -275,6 +281,33 @@ export default function App() {
     admin: "Admin Console"
   };
 
+  if (
+    !interviewFlow.isEvaluationLoading &&
+    activeTab === "admin" &&
+    currentUser &&
+    Boolean(currentUser.isAdmin || isClientAdminRole(currentUser.role))
+  ) {
+    return (
+      <div className="min-h-screen w-full">
+        <ToastBanner notification={notification} topClass="top-4" />
+        <Suspense
+          fallback={
+            <div className="min-h-screen bg-[#050914] text-[#F4F7FC] flex flex-col items-center justify-center gap-3">
+              <Loader className="h-6 w-6 text-[#60A5FA] animate-spin" strokeWidth={1.5} />
+              <p className="text-xs font-mono text-[#A2AEC1]">Initializing NEURAL Admin Console</p>
+            </div>
+          }
+        >
+          <AdminPanel
+            currentUser={currentUser}
+            onNavigateHome={() => handleSetTab("home")}
+            onLogout={workspace.handleLogout}
+          />
+        </Suspense>
+      </div>
+    );
+  }
+
   return (
     <div className={`flex min-h-screen text-[var(--text-primary)] font-sans theme-${theme} bg-[var(--bg-app)]`}>
       <Sidebar
@@ -287,20 +320,14 @@ export default function App() {
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
         <header className="sticky top-0 z-40 h-16 bg-[var(--bg-app)]/90 backdrop-blur-md border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="md:hidden w-8 h-8 rounded-full bg-[var(--accent)] text-[#1c1b18] flex items-center justify-center shrink-0">
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 16 16"
-                fill="none"
-                aria-hidden="true"
-              >
-                <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
-                <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+            <div className="md:hidden w-8 h-8 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="5" cy="14" r="2.2" fill="var(--accent)" />
+                <circle cx="15" cy="6" r="2.2" fill="var(--accent-gold, #DFB95B)" />
+                <path d="M6.8 12.6C9.4 10.6 10.6 9.4 13.2 7.4" stroke="var(--text-secondary)" strokeWidth="1.4" strokeLinecap="round" />
               </svg>
             </div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-              <span className="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0" />
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
               <span className="text-xs font-medium text-[var(--text-primary)] truncate">
                 {tabTitleMap[activeTab] || "Workspace"}
               </span>
@@ -494,12 +521,6 @@ export default function App() {
             {!interviewFlow.isEvaluationLoading && activeTab === "calibrate" && <VoiceCalibrator />}
 
             {!interviewFlow.isEvaluationLoading && activeTab === "rag" && <RAGKnowledgeHub />}
-
-            {!interviewFlow.isEvaluationLoading &&
-              activeTab === "admin" &&
-              Boolean(currentUser?.isAdmin || isClientAdminRole(currentUser?.role)) && (
-              <AdminPanel currentUser={currentUser} />
-            )}
             </Suspense>
           </WorkspaceErrorBoundary>
 

@@ -1464,8 +1464,18 @@ export async function getAdminOverviewStats() {
   const db = getDatabase();
   const nowIso = new Date().toISOString();
   const dayAgoIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const weekAgoIso = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
   const totalUsers = (db.prepare("SELECT COUNT(*) AS count FROM users").get() as { count: number }).count;
+  const activeUsers = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE account_status = 'active'").get() as { count: number }
+  ).count;
+  const newRegistrations24h = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE created_at > ?").get(dayAgoIso) as { count: number }
+  ).count;
+  const newRegistrations7d = (
+    db.prepare("SELECT COUNT(*) AS count FROM users WHERE created_at > ?").get(weekAgoIso) as { count: number }
+  ).count;
   const activeAdmins = (
     db.prepare("SELECT COUNT(*) AS count FROM users WHERE role != 'candidate' AND account_status = 'active'").get() as {
       count: number;
@@ -1480,10 +1490,33 @@ export async function getAdminOverviewStats() {
     }
   ).count;
   const interviewsCount = (db.prepare("SELECT COUNT(*) AS count FROM interviews").get() as { count: number }).count;
+  const activeInterviewsCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM interviews WHERE state NOT IN ('COMPLETED', 'CANCELLED')").get() as {
+      count: number;
+    }
+  ).count;
+  const completedInterviewsCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM interviews WHERE state = 'COMPLETED'").get() as { count: number }
+  ).count;
   const resumesCount = (db.prepare("SELECT COUNT(*) AS count FROM resumes").get() as { count: number }).count;
   const aiCalls24h = (
     db.prepare("SELECT COUNT(*) AS count FROM ai_usage_logs WHERE created_at > ?").get(dayAgoIso) as { count: number }
   ).count;
+  const aiUsage7d = db
+    .prepare(
+      "SELECT COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ?"
+    )
+    .get(weekAgoIso) as { calls: number; tokens: number };
+  const aiDailyRows = db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens
+       FROM ai_usage_logs
+       WHERE created_at > ?
+       GROUP BY substr(created_at, 1, 10)
+       ORDER BY day ASC`
+    )
+    .all(weekAgoIso) as Array<{ day: string; calls: number; tokens: number }>;
+
   const ragDocsCount = (db.prepare("SELECT COUNT(*) AS count FROM rag_documents").get() as { count: number }).count;
   const denied24h = (
     db
@@ -1497,12 +1530,20 @@ export async function getAdminOverviewStats() {
 
   return {
     totalUsers,
+    activeUsers,
+    newRegistrations24h,
+    newRegistrations7d,
     activeAdmins,
     suspendedUsers,
     activeSessions,
     interviewsCount,
+    activeInterviewsCount,
+    completedInterviewsCount,
     resumesCount,
     aiCalls24h,
+    aiCalls7d: aiUsage7d.calls,
+    aiTokens7d: aiUsage7d.tokens,
+    aiDailySeries: aiDailyRows,
     ragDocsCount,
     deniedOrFailed24h: denied24h,
     roleBreakdown

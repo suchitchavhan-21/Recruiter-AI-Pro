@@ -2,94 +2,117 @@ import React from "react";
 import { Mic, FileText, TrendingUp } from "lucide-react";
 
 export function AuthBrandPanel() {
+  const pillars = [
+    {
+      icon: Mic,
+      title: "Voice-first mock interviews",
+      detail: "Technical, system design, and behavioral rounds with live follow-up probing."
+    },
+    {
+      icon: FileText,
+      title: "Deterministic ATS resume audit",
+      detail: "Inspect keyword alignment against real job descriptions and surface gaps."
+    },
+    {
+      icon: TrendingUp,
+      title: "Persisted competency tracking",
+      detail: "Track rubric scores, STAR coverage, and delivery pacing over time."
+    }
+  ];
+
   return (
-    <div className="w-full h-full glass-brand-panel p-6 sm:p-8 md:p-10 flex flex-col justify-between relative">
-      <div className="space-y-8 relative z-10">
-        {/* Studio Logo Mark + Wordmark */}
+    <div className="w-full h-full glass-brand-panel p-7 sm:p-9 md:p-11 flex flex-col justify-between relative overflow-hidden">
+      {/* Subtle architectural Neural Pathway arc (low-contrast light streak, non-distracting) */}
+      <svg
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -right-24 w-[420px] h-[420px] opacity-35"
+        viewBox="0 0 420 420"
+        fill="none"
+      >
+        <path
+          d="M40 310C130 220 220 140 390 80"
+          stroke="url(#neuralPathBlue)"
+          strokeWidth="1.2"
+        />
+        <path
+          d="M70 360C170 250 250 185 400 145"
+          stroke="url(#neuralPathGold)"
+          strokeWidth="1"
+        />
+        <defs>
+          <linearGradient id="neuralPathBlue" x1="40" y1="310" x2="390" y2="80" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#3B82F6" stopOpacity="0" />
+            <stop offset="50%" stopColor="#60A5FA" stopOpacity="0.6" />
+            <stop offset="100%" stopColor="#3B82F6" stopOpacity="0" />
+          </linearGradient>
+          <linearGradient id="neuralPathGold" x1="70" y1="360" x2="400" y2="145" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#DFB95B" stopOpacity="0" />
+            <stop offset="55%" stopColor="#DFB95B" stopOpacity="0.55" />
+            <stop offset="100%" stopColor="#DFB95B" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+      </svg>
+
+      <div className="space-y-9 relative z-10">
+        {/* Precision Brand Mark + Sora Wordmark */}
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-[var(--accent)] text-[#1c1b18] flex items-center justify-center shrink-0">
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-            >
-              <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
-              <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+          <div className="w-9 h-9 rounded-xl bg-[#0b1327] border border-[rgba(186,206,240,0.18)] flex items-center justify-center shrink-0">
+            <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="5" cy="14" r="2.2" fill="#60A5FA" />
+              <circle cx="15" cy="6" r="2.2" fill="#DFB95B" />
+              <path d="M6.8 12.6C9.4 10.6 10.6 9.4 13.2 7.4" stroke="#98A6BD" strokeWidth="1.4" strokeLinecap="round" />
             </svg>
           </div>
           <div>
-            <span className="block text-[16px] font-semibold text-[var(--text-primary)] leading-none">
+            <span
+              className="block text-[15px] font-semibold text-[#F3F6FB] leading-none tracking-[-0.015em]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
               Recruiter AI Pro
             </span>
-            <span className="block text-xs text-[var(--text-muted)] font-mono mt-1">
-              Interview Studio
+            <span className="block text-[11px] font-mono text-[#7C8BA6] mt-1">
+              Interview &amp; Operations Suite
             </span>
           </div>
         </div>
 
-        {/* Headline & Plain Description */}
-        <div className="space-y-3">
-          <h1 className="text-2xl sm:text-3xl font-medium text-[var(--text-primary)] tracking-tight leading-[1.15]">
+        {/* Editorial Headline */}
+        <div className="space-y-3.5">
+          <h1
+            className="text-2xl sm:text-[32px] font-semibold text-[#F3F6FB] tracking-[-0.03em] leading-[1.12]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Mock interviews, ATS resume audits, and role tracking in one studio
           </h1>
-          <p className="text-[var(--text-secondary)] text-[14px] leading-relaxed max-w-[400px]">
+          <p className="text-[#98A6BD] text-[14.5px] leading-relaxed max-w-[400px]">
             Practice structured technical and behavioral rounds with live speech pace measurement and detailed scoring rubrics.
           </p>
         </div>
 
-        {/* Capabilities */}
-        <div className="space-y-3 pt-2">
-          <div className="glass-benefit-card p-4 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] shrink-0">
-              <Mic className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
-                Voice-first mock interviews
-              </h2>
-              <p className="text-[13px] text-[var(--text-secondary)] leading-snug">
-                Run technical, system design, and behavioral rounds with follow-up probing.
-              </p>
-            </div>
-          </div>
-
-          <div className="glass-benefit-card p-4 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] shrink-0">
-              <FileText className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
-                Deterministic ATS resume audit
-              </h2>
-              <p className="text-[13px] text-[var(--text-secondary)] leading-snug">
-                Compare your resume against target job descriptions and fix missing keywords.
-              </p>
-            </div>
-          </div>
-
-          <div className="glass-benefit-card p-4 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--text-secondary)] shrink-0">
-              <TrendingUp className="h-4 w-4" strokeWidth={1.5} />
-            </div>
-            <div className="space-y-1">
-              <h2 className="text-[14px] font-medium text-[var(--text-primary)]">
-                Persisted competency tracking
-              </h2>
-              <p className="text-[13px] text-[var(--text-secondary)] leading-snug">
-                Review rubric breakdowns, STAR coverage, and WPM delivery over time.
-              </p>
-            </div>
-          </div>
+        {/* Clean Divider-Separated Capabilities (zero nested box chrome) */}
+        <div className="pt-1">
+          {pillars.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div key={item.title} className="glass-benefit-card py-4 flex items-start gap-3.5">
+                <Icon className="h-4 w-4 text-[#7BB0FF] mt-0.5 shrink-0" strokeWidth={1.6} />
+                <div className="space-y-1 min-w-0">
+                  <h2 className="text-[13.5px] font-medium text-[#F3F6FB] tracking-[-0.01em]">
+                    {item.title}
+                  </h2>
+                  <p className="text-[12.5px] text-[#8E9DB5] leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
-      <div className="pt-5 border-t border-[var(--border-hairline)] mt-8 relative z-10">
-        <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-          <span>SQLite workspace with local session history</span>
-        </div>
+      <div className="pt-5 border-t border-[rgba(186,206,240,0.09)] mt-8 relative z-10 flex items-center justify-between text-[11px] font-mono text-[#65748E]">
+        <span>Encrypted SQLite &amp; RBAC session layer</span>
+        <span className="text-[#DFB95B]">Neural Obsidian</span>
       </div>
     </div>
   );

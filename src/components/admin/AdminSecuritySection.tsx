@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { ShieldAlert, LogOut, Lock } from "lucide-react";
+import { ShieldAlert, LogOut, Lock, KeyRound, AlertTriangle, ShieldCheck } from "lucide-react";
 import { UserProfile } from "../../types";
 import { formatDisplayDateTime } from "../../lib/dateUtils";
-import { hasAdminPermission, ReasonPromptState } from "./AdminShared";
+import { hasAdminPermission, NeuralDataTable, NeuralStatCard, ReasonPromptState, TableColumn } from "./AdminShared";
 
 export interface AdminSessionRowUI {
   id: string;
@@ -51,13 +51,19 @@ export function AdminSecuritySection({
   posture: SecurityPostureUI | null;
   policy: SecurityPolicyUI | null;
   sessions: AdminSessionRowUI[];
-  onSavePolicy: (patch: { require_admin_mfa: boolean; max_failed_logins: number; lockout_minutes: number; reason: string }) => Promise<void>;
+  onSavePolicy: (patch: {
+    require_admin_mfa: boolean;
+    max_failed_logins: number;
+    lockout_minutes: number;
+    reason: string;
+  }) => Promise<void>;
   onRevokeSession: (sessionId: string) => Promise<void>;
   onRequestReason: (prompt: ReasonPromptState) => void;
 }) {
   const [requireMfa, setRequireMfa] = useState(Boolean(policy?.require_admin_mfa));
   const [maxFailed, setMaxFailed] = useState(policy?.max_failed_logins ?? 5);
   const [lockoutMins, setLockoutMins] = useState(policy?.lockout_minutes ?? 15);
+  const [sessionFilter, setSessionFilter] = useState("");
 
   useEffect(() => {
     if (policy) {
@@ -70,62 +76,161 @@ export function AdminSecuritySection({
   const canConfigure = hasAdminPermission(currentUser, "security:configure");
   const canRevoke = hasAdminPermission(currentUser, "sessions:revoke");
 
+  const filteredSessions = sessions.filter((s) => {
+    if (!sessionFilter.trim()) return true;
+    const q = sessionFilter.toLowerCase();
+    return (
+      s.userEmail.toLowerCase().includes(q) ||
+      s.userRole.toLowerCase().includes(q) ||
+      s.ipAddress.toLowerCase().includes(q) ||
+      s.browser.toLowerCase().includes(q)
+    );
+  });
+
+  const sessionColumns: TableColumn<AdminSessionRowUI>[] = [
+    {
+      key: "userEmail",
+      label: "Account",
+      sortable: true,
+      sortValue: (s) => s.userEmail,
+      render: (s) => (
+        <div>
+          <span className="font-mono text-[#F4F7FC]">{s.userEmail}</span>
+          <p className="text-[11px] font-mono text-[#6E7F9B]">{s.userName}</p>
+        </div>
+      )
+    },
+    {
+      key: "userRole",
+      label: "Role",
+      sortable: true,
+      sortValue: (s) => s.userRole,
+      render: (s) => (
+        <span className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${s.userRole === "candidate" ? "neural-blue-pill" : "neural-gold-pill"}`}>
+          {s.userRole}
+        </span>
+      )
+    },
+    {
+      key: "device",
+      label: "Client / IP",
+      render: (s) => (
+        <span className="text-[11px] font-mono text-[#A2AEC1]">
+          {s.browser} · {s.operatingSystem} ({s.device}) · {s.ipAddress}
+        </span>
+      )
+    },
+    {
+      key: "isActive",
+      label: "State",
+      sortable: true,
+      sortValue: (s) => (s.isActive ? 1 : 0),
+      render: (s) => (
+        <span
+          className={`px-2 py-0.5 rounded-full text-[11px] font-mono border ${
+            s.isActive
+              ? "bg-[rgba(52,211,153,0.12)] border-[rgba(52,211,153,0.34)] text-[#34D399]"
+              : "bg-[rgba(148,179,232,0.08)] border-[rgba(148,179,232,0.18)] text-[#A2AEC1]"
+          }`}
+        >
+          {s.isActive ? "Active" : s.revokeReason || "Closed"}
+        </span>
+      )
+    },
+    {
+      key: "loginTime",
+      label: "Issued",
+      sortable: true,
+      sortValue: (s) => s.loginTime,
+      render: (s) => (
+        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums">
+          {formatDisplayDateTime(s.loginTime)}
+        </span>
+      )
+    },
+    {
+      key: "actions",
+      label: "Action",
+      align: "right",
+      render: (s) =>
+        s.isActive && canRevoke ? (
+          <button
+            type="button"
+            onClick={() => onRevokeSession(s.id)}
+            className="h-8 px-2.5 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.34)] text-[#F87171] text-xs inline-flex items-center gap-1 cursor-pointer"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Revoke</span>
+          </button>
+        ) : (
+          <span className="text-[11px] font-mono text-[#6E7F9B]">—</span>
+        )
+    }
+  ];
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 neural-enter">
       {posture && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Admin MFA Coverage</span>
-            <p className="text-xl font-semibold text-[var(--text-primary)] tabular-nums mt-1">
-              {posture.adminsWithMfa} / {posture.totalAdmins}
-            </p>
-          </div>
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Failed Logins (24h)</span>
-            <p className="text-xl font-semibold text-[var(--text-primary)] tabular-nums mt-1">
-              {posture.failedLogins24h}
-            </p>
-          </div>
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Denied Authz (24h)</span>
-            <p className="text-xl font-semibold text-[var(--warning)] tabular-nums mt-1">
-              {posture.deniedAuthz24h}
-            </p>
-          </div>
-          <div className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Reuse Alerts (7d)</span>
-            <p className="text-xl font-semibold text-[var(--negative)] tabular-nums mt-1">
-              {posture.tokenReuseAlerts7d}
-            </p>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <NeuralStatCard
+            label="Admin MFA Coverage"
+            value={`${posture.adminsWithMfa} / ${posture.totalAdmins}`}
+            sub={`${posture.pendingInvitations} pending invitations`}
+            icon={ShieldCheck}
+            tone="emerald"
+          />
+          <NeuralStatCard
+            label="Failed Logins (24h)"
+            value={posture.failedLogins24h}
+            sub={`${posture.lockedAccounts} currently locked`}
+            icon={KeyRound}
+            tone="blue"
+          />
+          <NeuralStatCard
+            label="Denied Authz (24h)"
+            value={posture.deniedAuthz24h}
+            sub={`${posture.passwordResetPending} reset required`}
+            icon={ShieldAlert}
+            tone="gold"
+          />
+          <NeuralStatCard
+            label="Token Reuse Alerts (7d)"
+            value={posture.tokenReuseAlerts7d}
+            sub="Family revocation triggers"
+            icon={AlertTriangle}
+            tone={posture.tokenReuseAlerts7d > 0 ? "rose" : "emerald"}
+          />
         </div>
       )}
 
       {policy && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-              <ShieldAlert className="h-4 w-4 text-[var(--accent-ink)]" />
-              <span>Security Policy Controls</span>
-            </h3>
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">
-              Bootstrap Locked: {policy.initial_setup_completed ? "Yes" : "Pending"} · DB Reset Env: {policy.dbResetEnabledInEnv ? "Enabled" : "Blocked"}
-            </span>
+        <div className="neural-glass-card rounded-2xl p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-medium text-[#F4F7FC] flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-[#60A5FA]" />
+                <span>Security Policy Configuration</span>
+              </h3>
+              <p className="text-xs text-[#A2AEC1] mt-0.5">
+                Bootstrap Locked: {policy.initial_setup_completed ? "Yes" : "Pending"} · DB Reset Env:{" "}
+                {policy.dbResetEnabledInEnv ? "Enabled" : "Blocked"}
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-            <label className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-2 cursor-pointer">
-              <span className="text-[var(--text-primary)]">Require Admin MFA for Critical Ops</span>
+            <label className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] flex items-center justify-between gap-2 cursor-pointer">
+              <span className="text-[#F4F7FC]">Require Admin MFA for Critical Ops</span>
               <input
                 type="checkbox"
                 disabled={!canConfigure}
                 checked={requireMfa}
                 onChange={(e) => setRequireMfa(e.target.checked)}
-                className="w-4 h-4 accent-[var(--accent)]"
+                className="w-4 h-4 accent-[#3B82F6]"
               />
             </label>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1">
-              <label htmlFor="sec-max-failed" className="text-[var(--text-muted)] font-mono">
+            <div className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] space-y-1.5">
+              <label htmlFor="sec-max-failed" className="text-[#A2AEC1] font-mono text-[11px] block">
                 Max Failed Logins Before Lockout
               </label>
               <input
@@ -136,11 +241,11 @@ export function AdminSecuritySection({
                 disabled={!canConfigure}
                 value={maxFailed}
                 onChange={(e) => setMaxFailed(Number(e.target.value))}
-                className="w-full h-8 px-2 rounded bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)]"
+                className="w-full h-9 px-3 rounded-lg neural-input text-xs"
               />
             </div>
-            <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1">
-              <label htmlFor="sec-lockout-mins" className="text-[var(--text-muted)] font-mono">
+            <div className="p-3.5 rounded-xl bg-[rgba(5,9,20,0.58)] border border-[rgba(148,179,232,0.14)] space-y-1.5">
+              <label htmlFor="sec-lockout-mins" className="text-[#A2AEC1] font-mono text-[11px] block">
                 Account Lockout Duration (Minutes)
               </label>
               <input
@@ -151,7 +256,7 @@ export function AdminSecuritySection({
                 disabled={!canConfigure}
                 value={lockoutMins}
                 onChange={(e) => setLockoutMins(Number(e.target.value))}
-                className="w-full h-8 px-2 rounded bg-[var(--bg-card)] border border-[var(--border-strong)] text-[var(--text-primary)]"
+                className="w-full h-9 px-3 rounded-lg neural-input text-xs"
               />
             </div>
           </div>
@@ -174,7 +279,7 @@ export function AdminSecuritySection({
                       })
                   })
                 }
-                className="h-9 px-4 rounded-lg btn-primary text-xs font-medium cursor-pointer"
+                className="h-9 px-4 rounded-xl neural-btn-primary text-xs font-medium cursor-pointer"
               >
                 Save Security Policy
               </button>
@@ -183,51 +288,19 @@ export function AdminSecuritySection({
         </div>
       )}
 
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
-        <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-          <Lock className="h-4 w-4 text-[var(--accent-ink)]" />
-          <span>Tracked Authentication Sessions ({sessions.length})</span>
-        </h3>
-        <div className="space-y-2 max-h-[380px] overflow-y-auto pr-1">
-          {sessions.map((s) => (
-            <div
-              key={s.id}
-              className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-            >
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-[var(--text-primary)]">{s.userEmail}</span>
-                  <span className="px-2 py-0.5 rounded bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--accent-ink)] font-mono text-[11px]">
-                    {s.userRole}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded font-mono text-[11px] border ${
-                      s.isActive
-                        ? "border-[var(--positive)]/40 text-[var(--positive)]"
-                        : "border-[var(--border-hairline)] text-[var(--text-muted)]"
-                    }`}
-                  >
-                    {s.isActive ? "Active" : s.revokeReason || "Closed"}
-                  </span>
-                </div>
-                <p className="text-[11px] font-mono text-[var(--text-muted)]">
-                  {s.browser} · {s.operatingSystem} ({s.device}) · IP {s.ipAddress} · Login {formatDisplayDateTime(s.loginTime)}
-                </p>
-              </div>
-              {s.isActive && canRevoke && (
-                <button
-                  type="button"
-                  onClick={() => onRevokeSession(s.id)}
-                  className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs flex items-center gap-1 cursor-pointer shrink-0"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  <span>Revoke</span>
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      </div>
+      <NeuralDataTable
+        title="Tracked Authentication Sessions"
+        subtitle="Active and historical refresh session families across accounts"
+        icon={Lock}
+        rows={filteredSessions}
+        columns={sessionColumns}
+        rowKey={(s) => s.id}
+        searchValue={sessionFilter}
+        onSearchChange={setSessionFilter}
+        searchPlaceholder="Filter email, IP, role..."
+        defaultSortKey="loginTime"
+        defaultSortDir="desc"
+      />
     </div>
   );
 }

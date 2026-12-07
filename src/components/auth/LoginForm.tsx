@@ -39,11 +39,14 @@ export function LoginForm({
     <div className="w-full max-w-[420px] mx-auto space-y-6 text-left relative z-10">
       {/* Heading & Subtitle */}
       <div className="space-y-1.5">
-        <h2 className="text-[28px] font-medium text-[var(--text-primary)] tracking-tight leading-tight">
+        <h2
+          className="text-[28px] font-semibold text-[#F3F6FB] tracking-[-0.025em] leading-tight"
+          style={{ fontFamily: "var(--font-display)" }}
+        >
           Sign in
         </h2>
-        <p className="text-[14px] text-[var(--text-secondary)]">
-          Access your Recruiter AI Pro studio workspace
+        <p className="text-[14px] text-[#98A6BD]">
+          Access your Recruiter AI Pro workspace
         </p>
       </div>
 

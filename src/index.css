@@ -1,42 +1,44 @@
 @import "tailwindcss";
 @import "./components/auth-future.css";
+@import "./components/admin/neural-admin.css";
 
 @theme {
   --font-sans: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-display: "Instrument Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Sora", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 /* ==========================================================================
-   DESIGN TOKENS — CREXTIO STUDIO RAMP (Charcoal + Warm Alabaster + Sunlit Gold)
+   DESIGN TOKENS — NEURAL OBSIDIAN DARK + NORDIC SLATE LIGHT
    ========================================================================== */
 :root,
 .theme-cosmic-dark {
   color-scheme: dark;
-  --bg-sidebar: #161618;
-  --bg-app: #1c1c1e;
-  --bg-card: #242427;
-  --bg-raised: #303032;
-  --bg-inverted: #303032;
-  --text-on-inverted: #f5f4f0;
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text-primary: #f5f4f0;
-  --text-secondary: #b6b3aa;
-  --text-muted: #8e8b82;
-  --text-main: #f5f4f0;
-  --accent: #f5c518;
-  --accent-fill: #eab308;
-  --accent-ink: #f5c518;
-  --accent-soft: rgba(245, 197, 24, 0.16);
-  --btn-primary-bg: #f5c518;
-  --btn-primary-bg-hover: #fbd34d;
-  --btn-primary-fg: #1c1c1e;
-  --positive: #4cc38a;
+  --bg-sidebar: #070b15;
+  --bg-app: #040711;
+  --bg-card: #0a1020;
+  --bg-raised: #111a2e;
+  --bg-inverted: #0d1527;
+  --text-on-inverted: #f3f6fb;
+  --border-hairline: rgba(186, 206, 240, 0.08);
+  --border-strong: rgba(186, 206, 240, 0.16);
+  --text-primary: #f3f6fb;
+  --text-secondary: #98a6bd;
+  --text-muted: #65748e;
+  --text-main: #f3f6fb;
+  --accent: #3b82f6;
+  --accent-fill: #2563eb;
+  --accent-ink: #7bb0ff;
+  --accent-gold: #dfb95b;
+  --accent-soft: rgba(59, 130, 246, 0.14);
+  --btn-primary-bg: #f3f6fb;
+  --btn-primary-bg-hover: #dbe6f6;
+  --btn-primary-fg: #050914;
+  --positive: #34d399;
   --negative: #f87171;
-  --warning: #f5c518;
-  --shadow-card: 0 2px 14px rgba(0, 0, 0, 0.22);
-  --shadow-float: 0 16px 40px rgba(0, 0, 0, 0.45);
+  --warning: #dfb95b;
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px rgba(1, 4, 14, 0.45);
+  --shadow-float: inset 0 1px 0 rgba(255, 255, 255, 0.07), 0 24px 56px rgba(1, 4, 14, 0.65);
   --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
 }
 

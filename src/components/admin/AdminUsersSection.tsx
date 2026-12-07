@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { Users, Search, Ban, UserCheck, Trash2, KeyRound, LogOut, Shield } from "lucide-react";
+import { Users, Ban, UserCheck, Trash2, KeyRound, LogOut, Shield } from "lucide-react";
 import { UserProfile, UserRole } from "../../types";
 import { formatDisplayDateTime } from "../../lib/dateUtils";
-import { hasAdminPermission, ReasonPromptState } from "./AdminShared";
+import { hasAdminPermission, NeuralDataTable, ReasonPromptState, TableColumn } from "./AdminShared";
 
 export interface AdminUserRow {
   id: string;
@@ -32,6 +32,7 @@ export function AdminUsersSection({
   currentUser,
   users,
   total,
+  loading,
   piiUnmasked,
   search,
   roleFilter,
@@ -50,6 +51,7 @@ export function AdminUsersSection({
   currentUser: UserProfile;
   users: AdminUserRow[];
   total: number;
+  loading?: boolean;
   piiUnmasked: boolean;
   search: string;
   roleFilter: string;
@@ -81,37 +83,245 @@ export function AdminUsersSection({
     return false;
   };
 
-  return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-4">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-[var(--accent-ink)]" />
-          <h3 className="text-sm font-medium text-[var(--text-primary)] tabular-nums">
-            Registered Accounts ({total})
-          </h3>
-          {!piiUnmasked && (
-            <span className="px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[11px] font-mono text-[var(--text-muted)]">
-              Phone PII Masked
-            </span>
+  const columns: TableColumn<AdminUserRow>[] = [
+    {
+      key: "fullName",
+      label: "User",
+      sortable: true,
+      sortValue: (u) => u.fullName.toLowerCase(),
+      render: (u) => (
+        <div className="min-w-[180px]">
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-[#F4F7FC]">{u.fullName}</span>
+            {u.mfaEnabled && (
+              <span className="px-1.5 py-0.5 rounded bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.3)] text-[#34D399] text-[10px] font-mono">
+                MFA
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] font-mono text-[#A2AEC1]">
+            {u.email}
+            {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
+          </p>
+        </div>
+      )
+    },
+    {
+      key: "role",
+      label: "Role",
+      sortable: true,
+      sortValue: (u) => u.role,
+      render: (u) => {
+        const isSelf = u.id === currentUser.id;
+        const pendingRole = roleTargets[u.id] ?? u.role;
+        if (canAssignRole && !isSelf) {
+          return (
+            <div className="flex items-center gap-1.5">
+              <select
+                aria-label={`Select role for ${u.email}`}
+                value={pendingRole}
+                onChange={(e) =>
+                  setRoleTargets((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))
+                }
+                className="h-8 px-2 rounded-lg neural-input text-xs"
+              >
+                {ASSIGNABLE_ROLES.map((r) => (
+                  <option key={r.value} value={r.value}>
+                    {r.label}
+                  </option>
+                ))}
+              </select>
+              {pendingRole !== u.role && (
+                <button
+                  type="button"
+                  disabled={busyUserId === u.id}
+                  onClick={() =>
+                    onRequestReason({
+                      title: "Confirm Role Assignment",
+                      description: `Change ${u.email} from ${u.role} to ${pendingRole}. Active sessions will be revoked immediately.`,
+                      confirmLabel: "Assign Role",
+                      onSubmit: (reason) => onAssignRole(u.id, u.email, pendingRole, reason)
+                    })
+                  }
+                  className="h-8 px-2.5 rounded-lg neural-btn-primary text-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <Shield className="h-3 w-3" />
+                  <span>Apply</span>
+                </button>
+              )}
+            </div>
+          );
+        }
+        return (
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-mono ${
+              u.role === "candidate" ? "neural-blue-pill" : "neural-gold-pill"
+            }`}
+          >
+            {u.role}
+          </span>
+        );
+      }
+    },
+    {
+      key: "accountStatus",
+      label: "Status",
+      sortable: true,
+      sortValue: (u) => u.accountStatus,
+      render: (u) => (
+        <div className="flex flex-col gap-1">
+          <span
+            className={`inline-flex w-fit px-2 py-0.5 rounded-full text-[11px] font-mono border ${
+              u.accountStatus === "active"
+                ? "bg-[rgba(52,211,153,0.12)] border-[rgba(52,211,153,0.34)] text-[#34D399]"
+                : "bg-[rgba(248,113,113,0.12)] border-[rgba(248,113,113,0.34)] text-[#F87171]"
+            }`}
+          >
+            {u.accountStatus}
+          </span>
+          {u.passwordResetRequired && (
+            <span className="text-[10px] font-mono text-[#E5C158]">Reset Pending</span>
           )}
         </div>
+      )
+    },
+    {
+      key: "createdAt",
+      label: "Joined",
+      sortable: true,
+      sortValue: (u) => u.createdAt,
+      render: (u) => (
+        <span className="text-[11px] font-mono text-[#A2AEC1] tabular-nums whitespace-nowrap">
+          {formatDisplayDateTime(u.createdAt)}
+        </span>
+      )
+    },
+    {
+      key: "actions",
+      label: "Actions",
+      align: "right",
+      render: (u) => {
+        const isSelf = u.id === currentUser.id;
+        const allowedOnTarget = !isSelf && canManageTarget(u.role);
+        if (!allowedOnTarget) {
+          return <span className="text-[11px] font-mono text-[#6E7F9B]">{isSelf ? "Current Actor" : "Restricted"}</span>;
+        }
+        return (
+          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+            {canSuspend && (
+              u.accountStatus !== "active" ? (
+                <button
+                  type="button"
+                  disabled={busyUserId === u.id}
+                  onClick={() => onStatusChange(u.id, "active")}
+                  className="h-8 px-2.5 rounded-lg bg-[rgba(52,211,153,0.12)] border border-[rgba(52,211,153,0.34)] text-[#34D399] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  <span>Activate</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busyUserId === u.id}
+                  onClick={() => onStatusChange(u.id, "blocked")}
+                  className="h-8 px-2.5 rounded-lg bg-[rgba(229,193,88,0.12)] border border-[rgba(229,193,88,0.34)] text-[#E5C158] text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Ban className="h-3.5 w-3.5" />
+                  <span>Suspend</span>
+                </button>
+              )
+            )}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="h-3.5 w-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search name or email"
-              className="h-9 pl-8 pr-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
-            />
+            {canResetPwd && (
+              <button
+                type="button"
+                disabled={busyUserId === u.id}
+                onClick={() =>
+                  onRequestReason({
+                    title: "Force Password Reset",
+                    description: `Invalidate active sessions and send a single-use password recovery token to ${u.email}.`,
+                    confirmLabel: "Send Recovery Token",
+                    minLength: 3,
+                    onSubmit: (reason) => onForceReset(u.id, u.email, reason)
+                  })
+                }
+                className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <KeyRound className="h-3.5 w-3.5 text-[#60A5FA]" />
+                <span>Force Reset</span>
+              </button>
+            )}
+
+            {canRevokeSess && (
+              <button
+                type="button"
+                disabled={busyUserId === u.id}
+                onClick={() =>
+                  onRequestReason({
+                    title: "Revoke All Sessions",
+                    description: `Terminate all active refresh & access sessions for ${u.email}.`,
+                    confirmLabel: "Revoke Sessions",
+                    minLength: 3,
+                    onSubmit: (reason) => onRevokeSessions(u.id, u.email, reason)
+                  })
+                }
+                className="h-8 px-2.5 rounded-lg neural-btn-secondary text-xs inline-flex items-center gap-1 cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5 text-[#A2AEC1]" />
+                <span>Sign Out</span>
+              </button>
+            )}
+
+            {canDelete && (
+              <button
+                type="button"
+                disabled={busyUserId === u.id}
+                aria-label={`Delete user ${u.email}`}
+                onClick={() =>
+                  onRequestReason({
+                    title: "Delete User Account",
+                    description: `Permanently delete ${u.email} (${u.role}) and all workspace records. Immutable audit records are retained.`,
+                    confirmLabel: "Delete Permanently",
+                    minLength: 3,
+                    destructive: true,
+                    onSubmit: (reason) => onDeleteUser(u.id, u.email, reason)
+                  })
+                }
+                className="p-1.5 rounded-lg bg-[rgba(248,113,113,0.12)] border border-[rgba(248,113,113,0.34)] text-[#F87171] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
+        );
+      }
+    }
+  ];
+
+  return (
+    <NeuralDataTable
+      title="User Directory"
+      subtitle={
+        piiUnmasked
+          ? "Full user directory with unmasked PII (users:pii_read authorized)"
+          : "User directory with masked phone PII (least-privilege active)"
+      }
+      icon={Users}
+      rows={users}
+      columns={columns}
+      rowKey={(u) => u.id}
+      totalOverride={total > users.length ? total : undefined}
+      loading={loading}
+      searchValue={search}
+      onSearchChange={onSearchChange}
+      searchPlaceholder="Search name or email..."
+      filterSlot={
+        <>
           <select
             aria-label="Filter by role"
             value={roleFilter}
             onChange={(e) => onRoleFilterChange(e.target.value)}
-            className="h-9 px-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
+            className="h-9 px-2.5 rounded-xl neural-input text-xs"
           >
             <option value="">All Roles</option>
             {ASSIGNABLE_ROLES.map((r) => (
@@ -124,193 +334,15 @@ export function AdminUsersSection({
             aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => onStatusFilterChange(e.target.value)}
-            className="h-9 px-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
+            className="h-9 px-2.5 rounded-xl neural-input text-xs"
           >
             <option value="">All Statuses</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
             <option value="blocked">Blocked</option>
           </select>
-        </div>
-      </div>
-
-      <div className="space-y-3 max-h-[580px] overflow-y-auto pr-1">
-        {users.map((u) => {
-          const isSelf = u.id === currentUser.id;
-          const allowedOnTarget = !isSelf && canManageTarget(u.role);
-          const pendingRole = roleTargets[u.id] ?? u.role;
-
-          return (
-            <div
-              key={u.id}
-              className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-hairline)] flex flex-col lg:flex-row lg:items-center justify-between gap-3"
-            >
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-sm font-medium text-[var(--text-primary)] truncate">{u.fullName}</span>
-                  <span className="px-2 py-0.5 rounded bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--accent-ink)] text-xs font-mono">
-                    {u.role}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 rounded text-xs font-mono border bg-[var(--bg-card)] ${
-                      u.accountStatus === "active"
-                        ? "border-[var(--positive)]/40 text-[var(--positive)]"
-                        : "border-[var(--negative)]/40 text-[var(--negative)]"
-                    }`}
-                  >
-                    {u.accountStatus}
-                  </span>
-                  {u.mfaEnabled && (
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--positive)]/35 text-[var(--positive)] text-[11px] font-mono">
-                      MFA On
-                    </span>
-                  )}
-                  {u.passwordResetRequired && (
-                    <span className="px-2 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--warning)]/40 text-[var(--warning)] text-[11px] font-mono">
-                      Reset Required
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[var(--text-secondary)] font-mono truncate">
-                  {u.email}
-                  {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
-                </p>
-                <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
-                  Joined {formatDisplayDateTime(u.createdAt)}
-                  {u.lastLogin ? ` · Last login ${formatDisplayDateTime(u.lastLogin)}` : ""}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                {canAssignRole && !isSelf && (
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      aria-label={`Select role for ${u.email}`}
-                      value={pendingRole}
-                      onChange={(e) =>
-                        setRoleTargets((prev) => ({ ...prev, [u.id]: e.target.value as UserRole }))
-                      }
-                      className="h-8 px-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
-                    >
-                      {ASSIGNABLE_ROLES.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
-                    {pendingRole !== u.role && (
-                      <button
-                        type="button"
-                        disabled={busyUserId === u.id}
-                        onClick={() =>
-                          onRequestReason({
-                            title: "Confirm Role Assignment",
-                            description: `Change ${u.email} from ${u.role} to ${pendingRole}. Active sessions will be revoked immediately.`,
-                            confirmLabel: "Assign Role",
-                            onSubmit: (reason) => onAssignRole(u.id, u.email, pendingRole, reason)
-                          })
-                        }
-                        className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--accent)]/50 text-[var(--accent-ink)] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        <span>Apply</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {canSuspend && allowedOnTarget && (
-                  u.accountStatus !== "active" ? (
-                    <button
-                      type="button"
-                      disabled={busyUserId === u.id}
-                      onClick={() => onStatusChange(u.id, "active")}
-                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--positive)]/40 text-[var(--positive)] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <UserCheck className="h-3.5 w-3.5" />
-                      <span>Activate</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={busyUserId === u.id}
-                      onClick={() => onStatusChange(u.id, "blocked")}
-                      className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--warning)]/40 text-[var(--warning)] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                    >
-                      <Ban className="h-3.5 w-3.5" />
-                      <span>Suspend</span>
-                    </button>
-                  )
-                )}
-
-                {canResetPwd && allowedOnTarget && (
-                  <button
-                    type="button"
-                    disabled={busyUserId === u.id}
-                    onClick={() =>
-                      onRequestReason({
-                        title: "Force Password Reset",
-                        description: `Invalidate active sessions and send a single-use password recovery token to ${u.email}.`,
-                        confirmLabel: "Send Recovery Token",
-                        minLength: 3,
-                        onSubmit: (reason) => onForceReset(u.id, u.email, reason)
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-strong)] text-[var(--text-primary)] text-xs font-medium flex items-center gap-1 cursor-pointer"
-                  >
-                    <KeyRound className="h-3.5 w-3.5" />
-                    <span>Force Reset</span>
-                  </button>
-                )}
-
-                {canRevokeSess && allowedOnTarget && (
-                  <button
-                    type="button"
-                    disabled={busyUserId === u.id}
-                    onClick={() =>
-                      onRequestReason({
-                        title: "Revoke All Sessions",
-                        description: `Terminate all active refresh & access sessions for ${u.email}.`,
-                        confirmLabel: "Revoke Sessions",
-                        minLength: 3,
-                        onSubmit: (reason) => onRevokeSessions(u.id, u.email, reason)
-                      })
-                    }
-                    className="h-8 px-2.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-strong)] text-[var(--text-secondary)] text-xs flex items-center gap-1 cursor-pointer"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    <span>Sign Out</span>
-                  </button>
-                )}
-
-                {canDelete && allowedOnTarget && (
-                  <button
-                    type="button"
-                    disabled={busyUserId === u.id}
-                    aria-label={`Delete user ${u.email}`}
-                    onClick={() =>
-                      onRequestReason({
-                        title: "Delete User Account",
-                        description: `Permanently delete ${u.email} (${u.role}) and all workspace records. Immutable audit records are retained.`,
-                        confirmLabel: "Delete Permanently",
-                        minLength: 3,
-                        destructive: true,
-                        onSubmit: (reason) => onDeleteUser(u.id, u.email, reason)
-                      })
-                    }
-                    className="p-1.5 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--negative)]/40 text-[var(--negative)] cursor-pointer"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-        {users.length === 0 && (
-          <p className="text-xs text-[var(--text-muted)] font-mono">No matching accounts returned.</p>
-        )}
-      </div>
-    </div>
+        </>
+      }
+    />
   );
 }

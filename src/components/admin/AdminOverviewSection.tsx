@@ -1,15 +1,23 @@
 import React from "react";
-import { Users, ShieldCheck, Activity, Sparkles, Database, AlertTriangle, Lock } from "lucide-react";
+import { Activity, ShieldAlert } from "lucide-react";
 import { formatDisplayDateTime } from "../../lib/dateUtils";
 
 export interface AdminOverviewData {
   totalUsers: number;
+  activeUsers?: number;
+  newRegistrations24h?: number;
+  newRegistrations7d?: number;
   activeAdmins: number;
   suspendedUsers: number;
   activeSessions: number;
   interviewsCount: number;
+  activeInterviewsCount?: number;
+  completedInterviewsCount?: number;
   resumesCount: number;
   aiCalls24h: number;
+  aiCalls7d?: number;
+  aiTokens7d?: number;
+  aiDailySeries?: Array<{ day: string; calls: number; tokens: number }>;
   ragDocsCount: number;
   deniedOrFailed24h: number;
   roleBreakdown: Array<{ role: string; count: number }>;
@@ -42,84 +50,250 @@ export function AdminOverviewSection({
 }) {
   if (!overview) {
     return (
-      <div className="p-6 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] text-xs text-[var(--text-muted)] font-mono">
-        Loading real platform telemetry...
+      <div className="neural-data-surface rounded-xl p-6 text-xs text-[#98A6BD]">
+        Synchronizing live SQLite &amp; AI operations telemetry...
       </div>
     );
   }
 
-  const cards = [
-    { label: "Total Accounts", value: overview.totalUsers, sub: `${overview.suspendedUsers} suspended`, icon: Users },
-    { label: "Active Admins", value: overview.activeAdmins, sub: `MFA ${highlights?.mfaAdoption.enabled ?? 0}/${highlights?.mfaAdoption.totalAdmins ?? 0}`, icon: ShieldCheck },
-    { label: "Active Sessions", value: overview.activeSessions, sub: `${highlights?.lockedAccounts ?? 0} locked accounts`, icon: Lock },
-    { label: "Security Alerts (24h)", value: overview.deniedOrFailed24h, sub: `${highlights?.tokenReuseAlerts7d ?? 0} token reuse alerts (7d)`, icon: AlertTriangle },
-    { label: "AI Evaluations (24h)", value: overview.aiCalls24h, sub: `${overview.interviewsCount} interviews · ${overview.resumesCount} resumes`, icon: Sparkles },
-    { label: "RAG Knowledge Docs", value: overview.ragDocsCount, sub: "Indexed in active store", icon: Database }
+  const activeUsersCount = overview.activeUsers ?? Math.max(0, overview.totalUsers - overview.suspendedUsers);
+  const completedInterviews = overview.completedInterviewsCount ?? overview.interviewsCount;
+  const activeInterviews = overview.activeInterviewsCount ?? 0;
+  const dailySeries = overview.aiDailySeries || [];
+  const maxDailyCalls = Math.max(1, ...dailySeries.map((d) => d.calls));
+
+  const primaryRibbon = [
+    {
+      label: "Total Users",
+      value: overview.totalUsers,
+      detail: `${overview.activeAdmins} admins · ${overview.suspendedUsers} suspended`,
+      accent: "text-[#F3F6FB]"
+    },
+    {
+      label: "Active Users",
+      value: activeUsersCount,
+      detail: `${overview.activeSessions} active sessions`,
+      accent: "text-[#34D399]"
+    },
+    {
+      label: "Completed Interviews",
+      value: completedInterviews,
+      detail: `${activeInterviews} live · ${overview.interviewsCount} total`,
+      accent: "text-[#7BB0FF]"
+    },
+    {
+      label: "AI Token Usage (7d)",
+      value: (overview.aiTokens7d ?? 0).toLocaleString(),
+      detail: `${overview.aiCalls24h} calls (24h) · ${overview.aiCalls7d ?? overview.aiCalls24h} (7d)`,
+      accent: "text-[#DFB95B]"
+    }
+  ];
+
+  const secondaryMetrics = [
+    {
+      label: "New Registrations (7d)",
+      value: overview.newRegistrations7d ?? 0,
+      note: `${overview.newRegistrations24h ?? 0} in 24h`
+    },
+    {
+      label: "Active Interviews",
+      value: activeInterviews,
+      note: "In progress"
+    },
+    {
+      label: "Resume Scans",
+      value: overview.resumesCount,
+      note: `${overview.ragDocsCount} RAG corpus docs`
+    },
+    {
+      label: "AI Requests (24h)",
+      value: overview.aiCalls24h,
+      note: `${overview.deniedOrFailed24h} denied / failed`
+    }
   ];
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-        {cards.map((card) => {
-          const Icon = card.icon;
-          return (
-            <div
-              key={card.label}
-              className="p-4 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-start justify-between gap-3"
-            >
-              <div className="space-y-1">
-                <span className="text-xs font-mono text-[var(--text-muted)]">{card.label}</span>
-                <p className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums">{card.value}</p>
-                <p className="text-xs text-[var(--text-secondary)] font-mono">{card.sub}</p>
-              </div>
-              <div className="w-9 h-9 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center text-[var(--accent-ink)] shrink-0">
-                <Icon className="h-4 w-4" strokeWidth={1.6} />
-              </div>
-            </div>
-          );
-        })}
-      </div>
+    <div className="space-y-6 neural-enter">
+      {/* Executive 4-Column Hairline Telemetry Ribbon (zero boxy icon clutter) */}
+      <section
+        aria-label="Primary telemetry summary"
+        className="neural-glass-card rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-[rgba(186,206,240,0.08)]"
+      >
+        {primaryRibbon.map((stat) => (
+          <div key={stat.label} className="p-5 sm:p-6 flex flex-col justify-between gap-2">
+            <span className="text-xs font-medium text-[#98A6BD]">{stat.label}</span>
+            <p className={`text-2xl sm:text-[28px] font-semibold tabular-nums tracking-[-0.03em] leading-none ${stat.accent}`}>
+              {stat.value}
+            </p>
+            <span className="text-xs text-[#65748E] tabular-nums pt-1">{stat.detail}</span>
+          </div>
+        ))}
+      </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div className="lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">Role Distribution</h3>
-          <div className="space-y-2">
-            {overview.roleBreakdown.map((item) => (
-              <div
-                key={item.role}
-                className="flex items-center justify-between px-3 py-2 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] text-xs font-mono"
-              >
-                <span className="text-[var(--text-primary)]">{item.role}</span>
-                <span className="text-[var(--accent-ink)] tabular-nums">{item.count}</span>
+      {/* Main Split: 7-Day Telemetry Chart (65%) + Governance & Security Posture (35%) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-8 neural-data-surface rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <h3 className="text-[15px] font-semibold text-[#F3F6FB] tracking-[-0.01em]">
+                AI Operations Throughput
+              </h3>
+              <p className="text-xs text-[#98A6BD] mt-0.5">
+                Daily recorded AI invocations from persisted SQLite telemetry (last 7 days)
+              </p>
+            </div>
+            <span className="text-xs font-mono text-[#7BB0FF] tabular-nums">
+              {overview.aiCalls7d ?? overview.aiCalls24h} total calls
+            </span>
+          </div>
+
+          {dailySeries.length === 0 ? (
+            <div className="h-44 rounded-lg bg-[#040711] border border-[rgba(186,206,240,0.07)] flex items-center justify-center text-xs text-[#65748E]">
+              No AI usage events recorded during the last 7 days.
+            </div>
+          ) : (
+            <div className="rounded-lg bg-[#040711]/90 border border-[rgba(186,206,240,0.07)] px-4 pt-5 pb-3">
+              <svg viewBox="0 0 560 164" className="w-full h-40 overflow-visible" role="img" aria-label="AI daily usage bar chart">
+                <defs>
+                  <linearGradient id="neuralBarGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#60A5FA" stopOpacity="0.92" />
+                    <stop offset="100%" stopColor="#1D4ED8" stopOpacity="0.22" />
+                  </linearGradient>
+                </defs>
+                <line x1="16" y1="132" x2="544" y2="132" stroke="rgba(186,206,240,0.14)" strokeWidth="1" />
+                {dailySeries.map((pt, idx) => {
+                  const slotW = 508 / Math.max(1, dailySeries.length);
+                  const barW = Math.min(40, slotW * 0.52);
+                  const x = 26 + idx * slotW + (slotW - barW) / 2;
+                  const h = Math.max(6, Math.round((pt.calls / maxDailyCalls) * 102));
+                  const y = 132 - h;
+                  return (
+                    <g key={pt.day}>
+                      <rect x={x} y={y} width={barW} height={h} rx="4" fill="url(#neuralBarGrad)" />
+                      <text
+                        x={x + barW / 2}
+                        y={y - 6}
+                        textAnchor="middle"
+                        fill="#DFB95B"
+                        fontSize="10"
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {pt.calls}
+                      </text>
+                      <text
+                        x={x + barW / 2}
+                        y="150"
+                        textAnchor="middle"
+                        fill="#65748E"
+                        fontSize="10"
+                        fontFamily="IBM Plex Mono, monospace"
+                      >
+                        {pt.day.slice(5)}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+            </div>
+          )}
+
+          {/* Compact Secondary Operational Counters */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-[rgba(186,206,240,0.08)]">
+            {secondaryMetrics.map((m) => (
+              <div key={m.label} className="space-y-0.5 min-w-0">
+                <span className="text-[11px] text-[#65748E] block truncate">{m.label}</span>
+                <p className="text-base font-semibold text-[#F3F6FB] tabular-nums">{m.value}</p>
+                <span className="text-[11px] text-[#98A6BD] block truncate">{m.note}</span>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-              <Activity className="h-4 w-4 text-[var(--text-muted)]" />
-              <span>Recent Candidate Activity ({activities.length})</span>
-            </h3>
-            <span className="text-[11px] font-mono text-[var(--text-muted)]">Workspace Telemetry (Separate from Admin Audit)</span>
+        {/* Governance & Security Snapshot */}
+        <div className="lg:col-span-4 neural-data-surface rounded-xl p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[15px] font-semibold text-[#F3F6FB] tracking-[-0.01em]">
+                Role Allocation
+              </h3>
+              {highlights && (
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-[#DFB95B]">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  MFA {highlights.mfaAdoption.enabled}/{highlights.mfaAdoption.totalAdmins}
+                </span>
+              )}
+            </div>
+
+            <div className="divide-y divide-[rgba(186,206,240,0.07)]">
+              {overview.roleBreakdown.map((item) => {
+                const pct = overview.totalUsers > 0 ? Math.round((item.count / overview.totalUsers) * 100) : 0;
+                const isPriv = item.role !== "candidate";
+                return (
+                  <div key={item.role} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-mono text-[#F3F6FB]">{item.role}</span>
+                      <span className="font-mono text-[#98A6BD] tabular-nums">
+                        {item.count} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-1 rounded-full bg-[rgba(186,206,240,0.08)] overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${isPriv ? "bg-[#DFB95B]" : "bg-[#3B82F6]"}`}
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <div className="space-y-2 max-h-[320px] overflow-y-auto pr-1">
-            {activities.map((act) => (
-              <div key={act.id} className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-medium font-mono text-[var(--accent-ink)]">{act.activityName}</span>
-                  <span className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
-                    {formatDisplayDateTime(act.timestamp)}
-                  </span>
-                </div>
-                <p className="text-xs text-[var(--text-secondary)]">{act.description}</p>
+
+          {highlights && (
+            <div className="grid grid-cols-3 divide-x divide-[rgba(186,206,240,0.08)] pt-4 border-t border-[rgba(186,206,240,0.08)] text-center">
+              <div className="px-1">
+                <span className="text-[11px] text-[#65748E] block">Locked</span>
+                <span className="text-sm font-semibold text-[#F3F6FB] tabular-nums font-mono">{highlights.lockedAccounts}</span>
               </div>
-            ))}
-            {activities.length === 0 && (
-              <p className="text-xs text-[var(--text-muted)] font-mono">No candidate workspace activity recorded yet.</p>
-            )}
-          </div>
+              <div className="px-1">
+                <span className="text-[11px] text-[#65748E] block">Denied 24h</span>
+                <span className="text-sm font-semibold text-[#DFB95B] tabular-nums font-mono">{highlights.deniedAuthz24h}</span>
+              </div>
+              <div className="px-1">
+                <span className="text-[11px] text-[#65748E] block">Reuse 7d</span>
+                <span className="text-sm font-semibold text-[#F87171] tabular-nums font-mono">{highlights.tokenReuseAlerts7d}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Candidate Workspace Activity Stream (Clean Hairline Rows) */}
+      <div className="neural-data-surface rounded-xl p-5 sm:p-6 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-[15px] font-semibold text-[#F3F6FB] flex items-center gap-2 tracking-[-0.01em]">
+            <Activity className="h-4 w-4 text-[#7BB0FF]" />
+            <span>Recent Candidate Activity ({activities.length})</span>
+          </h3>
+          <span className="text-xs text-[#65748E]">
+            Separate from immutable Admin Audit Logs
+          </span>
+        </div>
+
+        <div className="divide-y divide-[rgba(186,206,240,0.07)] max-h-[280px] overflow-y-auto pr-1">
+          {activities.map((act) => (
+            <div key={act.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+              <div className="min-w-0">
+                <span className="text-[13px] font-medium text-[#F3F6FB] block">{act.activityName}</span>
+                <p className="text-xs text-[#98A6BD] truncate">{act.description}</p>
+              </div>
+              <span className="text-[11px] text-[#65748E] font-mono tabular-nums shrink-0">
+                {formatDisplayDateTime(act.timestamp)}
+              </span>
+            </div>
+          ))}
+          {activities.length === 0 && (
+            <p className="text-xs text-[#65748E] py-3">No candidate workspace activity recorded yet.</p>
+          )}
         </div>
       </div>
     </div>

@@ -88,42 +88,44 @@ export default function HomeDashboard({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Crextio Greeting Strip + Quick Pill Metrics */}
+      {/* Greeting Strip + Compact Hairline Progress Summary */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="space-y-1.5">
           <p className="text-sm text-[var(--text-secondary)]">
             Welcome in, <span className="font-medium text-[var(--text-primary)]">{firstName}</span>
           </p>
-          <h1 className="text-3xl md:text-[36px] font-semibold text-[var(--text-primary)] tracking-[-0.03em] leading-[1.1]">
+          <h1
+            className="text-3xl md:text-[36px] font-semibold text-[var(--text-primary)] tracking-[-0.03em] leading-[1.1]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Structured mock interviews and ATS resume audits
           </h1>
         </div>
 
-        {/* Crextio KPI Progress Pills */}
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="px-4 py-2.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[140px]">
+          <div className="px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[140px]">
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
               <span>Mock runs</span>
               <span className="text-[var(--text-primary)] font-medium tabular-nums">{validScores.length}</span>
             </div>
-            <div className="mt-2 h-2 w-full rounded-full bg-[var(--bg-raised)] overflow-hidden">
+            <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--bg-raised)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[var(--btn-primary-bg)]"
+                className="h-full rounded-full bg-[var(--accent)]"
                 style={{ width: `${sessionFillPct}%` }}
               />
             </div>
           </div>
 
-          <div className="px-4 py-2.5 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[155px]">
+          <div className="px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[155px]">
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
               <span>Avg score</span>
               <span className="text-[var(--accent-ink)] font-medium tabular-nums">
                 {averageScore !== null ? `${averageScore}%` : "—"}
               </span>
             </div>
-            <div className="mt-2 h-2 w-full rounded-full crextio-stripe-bar overflow-hidden border border-[var(--border-hairline)]">
+            <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--bg-raised)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[var(--accent)]"
+                className="h-full rounded-full bg-[var(--accent-gold,var(--accent))]"
                 style={{ width: `${scoreFillPct}%` }}
               />
             </div>
@@ -131,15 +133,16 @@ export default function HomeDashboard({
         </div>
       </div>
 
-      {/* Primary Crextio Bento Row: 7 / 5 Asymmetric Split */}
+      {/* Primary Asymmetric Split: Studio Action (7) + Telemetry Console (5) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left Bento Card: Studio Action & Readiness Summary */}
         <section className="lg:col-span-7 bento-card p-6 md:p-8 flex flex-col justify-between space-y-6">
           <div className="space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] text-xs font-mono font-medium">
-              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-              <span>Interview studio</span>
-            </div>
+            <h2
+              className="text-lg font-semibold text-[var(--text-primary)] tracking-[-0.015em]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Interview studio
+            </h2>
 
             <p className="text-[15px] text-[var(--text-secondary)] leading-relaxed max-w-xl">
               Practice technical, system design, and behavioral rounds with live speech pace tracking and rubric scoring tailored to your target role.
@@ -148,7 +151,7 @@ export default function HomeDashboard({
             <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 onClick={onStartInterview}
-                className="h-10 px-5 btn-primary rounded-full text-[13.5px] font-medium flex items-center gap-2 cursor-pointer"
+                className="h-10 px-5 btn-primary rounded-xl text-[13.5px] font-medium flex items-center gap-2 cursor-pointer"
                 id="btn-start-simulation"
               >
                 <Mic className="h-4 w-4" strokeWidth={1.7} />
@@ -158,7 +161,7 @@ export default function HomeDashboard({
 
               <button
                 onClick={onNavigateToResume}
-                className="h-10 px-5 btn-secondary rounded-full text-[13.5px] font-medium flex items-center gap-2 cursor-pointer"
+                className="h-10 px-5 btn-secondary rounded-xl text-[13.5px] font-medium flex items-center gap-2 cursor-pointer"
               >
                 <FileText className="h-4 w-4 text-[var(--text-secondary)]" strokeWidth={1.6} />
                 <span>Audit resume</span>
@@ -166,7 +169,7 @@ export default function HomeDashboard({
 
               <button
                 onClick={onExploreCompanies}
-                className="h-10 px-3.5 rounded-full text-[13.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] transition-colors cursor-pointer flex items-center gap-1"
+                className="h-10 px-3.5 rounded-xl text-[13.5px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-raised)] transition-colors cursor-pointer flex items-center gap-1"
                 id="btn-explore-companies"
               >
                 <span>Explore roles</span>
@@ -175,55 +178,50 @@ export default function HomeDashboard({
             </div>
           </div>
 
-          {/* Crextio-style Striped Readiness Track */}
-          <div className="pt-5 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-2">
+          <div className="pt-5 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
-                <span className="text-[var(--text-secondary)] font-medium">Voice & STAR</span>
+                <span className="text-[var(--text-secondary)] font-medium">Voice &amp; STAR</span>
                 <span className="font-mono text-[var(--text-muted)]">Live</span>
               </div>
-              <div className="h-2 rounded-full bg-[var(--bg-raised)] overflow-hidden">
+              <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
                 <div className="h-full w-4/5 rounded-full bg-[var(--accent)]" />
               </div>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-2">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[var(--text-secondary)] font-medium">ATS Parser</span>
                 <span className="font-mono text-[var(--text-muted)]">PDF/DOCX</span>
               </div>
-              <div className="h-2 rounded-full crextio-stripe-bar overflow-hidden border border-[var(--border-hairline)]">
-                <div className="h-full w-3/4 rounded-full bg-[var(--btn-primary-bg)]" />
+              <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
+                <div className="h-full w-3/4 rounded-full bg-[var(--accent-ink)]" />
               </div>
             </div>
 
-            <div className="p-3.5 rounded-2xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-2">
+            <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[var(--text-secondary)] font-medium">RAG Grounding</span>
                 <span className="font-mono text-[var(--positive)]">Ready</span>
               </div>
-              <div className="h-2 rounded-full bg-[var(--bg-raised)] overflow-hidden">
+              <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
                 <div className="h-full w-full rounded-full bg-[var(--positive)]" />
               </div>
             </div>
           </div>
         </section>
 
-        {/* Right Bento Card: Inverted Charcoal Studio Telemetry Console */}
+        {/* Right Telemetry Card */}
         <section className="lg:col-span-5 bento-card-dark p-6 flex flex-col justify-between space-y-5">
           <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
-            <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-[#f5c518]" />
-              <span className="text-xs font-mono text-white/75">Studio telemetry</span>
-            </div>
-            <span className="text-xs font-mono text-[#f5c518] bg-white/10 px-2.5 py-1 rounded-full tabular-nums">
+            <span className="text-xs font-mono text-white/75">Studio telemetry</span>
+            <span className="text-xs font-mono text-[#7bb0ff] bg-white/[0.06] border border-white/10 px-2.5 py-1 rounded-lg tabular-nums">
               {averageScore !== null
                 ? `${averageScore}% Avg (${validScores.length} runs)`
                 : "No sessions yet"}
             </span>
           </div>
 
-          {/* Key Figure */}
           <div className="flex items-baseline justify-between gap-4">
             <div>
               <div className="text-xs text-white/60">Latest benchmark</div>
@@ -239,20 +237,19 @@ export default function HomeDashboard({
             </div>
           </div>
 
-          {/* Golden Cadence Meter */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-mono text-white/65">
               <span>Target speaking pace</span>
-              <span className="tabular-nums text-[#f5c518] font-medium">130–160 WPM</span>
+              <span className="tabular-nums text-[#dfb95b] font-medium">130–160 WPM</span>
             </div>
-            <div className="h-16 flex items-end gap-1.5 pt-2 px-3 pb-2 rounded-2xl bg-black/25 border border-white/10">
+            <div className="h-16 flex items-end gap-1.5 pt-2 px-3 pb-2 rounded-xl bg-black/30 border border-white/10">
               {cadenceSamples.map((height, idx) => {
                 const isInTargetBand = idx >= 4 && idx <= 11;
                 return (
                   <div
                     key={idx}
                     className={`flex-1 rounded-full transition-all ${
-                      isInTargetBand ? "bg-[#f5c518]" : "bg-white/20"
+                      isInTargetBand ? "bg-[#60a5fa]" : "bg-white/20"
                     }`}
                     style={{ height: `${Math.round(height * 0.45)}px` }}
                   />
@@ -262,13 +259,13 @@ export default function HomeDashboard({
           </div>
 
           <div className="flex items-center justify-between pt-3 border-t border-white/10 text-xs text-white/75">
-            <span>Live voice & whiteboard ready</span>
+            <span>Live voice &amp; whiteboard ready</span>
             <div className="flex items-center gap-2">
               {onNavigateToCalibrate && (
                 <button
                   type="button"
                   onClick={onNavigateToCalibrate}
-                  className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/20 text-white/90 text-xs font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 text-xs font-mono flex items-center gap-1 cursor-pointer transition-colors"
                 >
                   <Sliders className="h-3 w-3" strokeWidth={1.6} />
                   <span>Audio check</span>
@@ -277,7 +274,7 @@ export default function HomeDashboard({
               <button
                 type="button"
                 onClick={onStartInterview}
-                className="px-3 py-1 rounded-full bg-[#f5c518] hover:bg-[#fbd34d] text-[#1c1b18] font-mono text-xs font-medium cursor-pointer transition-colors"
+                className="px-3 py-1 rounded-lg bg-[#f3f6fb] hover:bg-[#dbe6f6] text-[#040711] font-mono text-xs font-medium cursor-pointer transition-colors"
               >
                 Open boardroom
               </button>
@@ -308,13 +305,11 @@ export default function HomeDashboard({
                   key={item.title}
                   type="button"
                   onClick={item.action}
-                  className="p-4 rounded-2xl bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex flex-col justify-between gap-4 text-left transition-colors cursor-pointer group"
+                  className="p-4 rounded-xl bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex flex-col justify-between gap-4 text-left transition-colors cursor-pointer group"
                 >
                   <div className="flex items-center justify-between w-full">
-                    <div className="w-9 h-9 rounded-full bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
-                      <Icon className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.6} />
-                    </div>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[var(--bg-card)] border border-[var(--border-hairline)] text-[11px] font-mono text-[var(--text-muted)]">
+                    <Icon className="h-4 w-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.6} />
+                    <span className="text-[11px] font-mono text-[var(--text-muted)]">
                       {item.meta}
                     </span>
                   </div>
@@ -339,26 +334,24 @@ export default function HomeDashboard({
           </div>
         </section>
 
-        {/* Curated Company Tracks Bento Card (4 cols) */}
+        {/* Curated Company Tracks Card (4 cols) */}
         <section className="lg:col-span-4 bento-card p-6 flex flex-col justify-between space-y-4">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-semibold text-[var(--text-primary)] tracking-tight">Role patterns</h2>
-              <span className="w-8 h-8 rounded-full bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-center">
-                <Briefcase className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.6} />
-              </span>
+              <Briefcase className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.6} />
             </div>
 
-            <div className="space-y-2">
+            <div className="divide-y divide-[var(--border-hairline)]">
               {targetCompanies.map((company) => (
                 <button
                   key={company.name}
                   type="button"
                   onClick={onExploreCompanies || onStartInterview}
-                  className="w-full h-10 px-3 rounded-full bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
+                  className="w-full py-2.5 px-2 hover:bg-[var(--bg-raised)] rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 h-6 rounded-full bg-[var(--bg-card)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-mono font-medium text-[var(--text-primary)] shrink-0">
+                    <span className="w-6 h-6 rounded-md bg-[var(--bg-app)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-mono font-medium text-[var(--text-primary)] shrink-0">
                       {company.code}
                     </span>
                     <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
@@ -376,7 +369,7 @@ export default function HomeDashboard({
           <button
             type="button"
             onClick={onExploreCompanies}
-            className="w-full h-10 btn-secondary rounded-full text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full h-10 btn-secondary rounded-xl text-[13px] font-medium flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Browse all role templates</span>
           </button>

@@ -1,21 +1,15 @@
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import {
-  ShieldAlert,
-  RefreshCw,
-  CheckCircle2,
-  LayoutDashboard,
-  Users,
-  Shield,
-  Lock,
-  ScrollText,
-  Sparkles,
-  FileText,
-  Server,
-  KeyRound
-} from "lucide-react";
+import { CheckCircle2, AlertCircle } from "lucide-react";
 import { apiFetch } from "../lib/api";
 import { UserProfile, UserRole } from "../types";
 import { hasAdminPermission, ReasonModal, ReasonPromptState, StepUpModal } from "./admin/AdminShared";
+import {
+  AdminNeuralSidebar,
+  AdminNeuralTopbar,
+  AdminSectionId,
+  AlertSummaryItem,
+  buildAdminNavItems
+} from "./admin/AdminSidebarTopbar";
 import {
   AdminOverviewSection,
   AdminOverviewData,
@@ -24,6 +18,7 @@ import {
 } from "./admin/AdminOverviewSection";
 import { AdminUsersSection, AdminUserRow } from "./admin/AdminUsersSection";
 import {
+  AdminManagersSection,
   AdminRolesSection,
   RoleRecordUI,
   PermissionMetaUI,
@@ -36,10 +31,12 @@ import {
   SecurityPostureUI
 } from "./admin/AdminSecuritySection";
 import { AdminAuditLogsSection, AdminAuditLogRowUI } from "./admin/AdminAuditLogsSection";
-import { AdminAiRagSection, AiUsageDataUI, RagAdminDataUI } from "./admin/AdminAiRagSection";
+import { AdminAiSection, AdminRagSection, AiUsageDataUI, RagAdminDataUI } from "./admin/AdminAiRagSection";
 import {
-  AdminCandidatesSection,
-  AdminSystemSettingsSection,
+  AdminInterviewsSection,
+  AdminResumesSection,
+  AdminSystemMonitoringSection,
+  AdminPlatformSettingsSection,
   AdminInterviewMetaUI,
   AdminResumeMetaUI,
   SystemHealthUI
@@ -48,38 +45,32 @@ import { AdminAccountMfaSection, MyAdminSecurityUI } from "./admin/AdminAccountM
 
 interface AdminPanelProps {
   currentUser: UserProfile;
+  onNavigateHome?: () => void;
+  onLogout?: () => void;
 }
 
-type AdminSubTab =
-  | "overview"
-  | "users"
-  | "roles"
-  | "security"
-  | "audit"
-  | "ai_rag"
-  | "candidates"
-  | "system"
-  | "my_security";
-
-export default function AdminPanel({ currentUser }: AdminPanelProps) {
-  const [activeSubTab, setActiveSubTab] = useState<AdminSubTab>("overview");
+export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: AdminPanelProps) {
+  const [activeSection, setActiveSection] = useState<AdminSectionId>("overview");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
 
-  // Security & step-up state
+  // Step-up state
   const [stepUpToken, setStepUpToken] = useState("");
   const [stepUpOpen, setStepUpOpen] = useState(false);
   const [stepUpSubmitting, setStepUpSubmitting] = useState(false);
   const [stepUpError, setStepUpError] = useState("");
   const [pendingRetry, setPendingRetry] = useState<((token: string) => Promise<void>) | null>(null);
 
-  // Reason prompt modal state
+  // Reason dialog state
   const [reasonPrompt, setReasonPrompt] = useState<ReasonPromptState | null>(null);
   const [reasonSubmitting, setReasonSubmitting] = useState(false);
 
-  // Section states
+  // Section data states
   const [overview, setOverview] = useState<AdminOverviewData | null>(null);
   const [securityHighlights, setSecurityHighlights] = useState<SecurityHighlights | null>(null);
   const [activities, setActivities] = useState<WorkspaceActivityItem[]>([]);
@@ -122,26 +113,24 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
 
   const [mySecurity, setMySecurity] = useState<MyAdminSecurityUI | null>(null);
 
-  const visibleTabs = useMemo(() => {
-    const tabs: Array<{ id: AdminSubTab; label: string; icon: React.ComponentType<any>; allowed: boolean }> = [
-      { id: "overview", label: "Overview", icon: LayoutDashboard, allowed: hasAdminPermission(currentUser, "overview:read") },
-      { id: "users", label: "Users", icon: Users, allowed: hasAdminPermission(currentUser, "users:read") },
-      { id: "roles", label: "Roles & Invites", icon: Shield, allowed: hasAdminPermission(currentUser, "roles:read") || hasAdminPermission(currentUser, "admin:invite") },
-      { id: "security", label: "Security & Sessions", icon: Lock, allowed: hasAdminPermission(currentUser, "security:read") || hasAdminPermission(currentUser, "sessions:read") },
-      { id: "audit", label: "Audit Logs", icon: ScrollText, allowed: hasAdminPermission(currentUser, "audit:read") },
-      { id: "ai_rag", label: "AI & RAG", icon: Sparkles, allowed: hasAdminPermission(currentUser, "ai:read") || hasAdminPermission(currentUser, "rag:read") },
-      { id: "candidates", label: "Candidates", icon: FileText, allowed: hasAdminPermission(currentUser, "candidates:metadata_read") },
-      { id: "system", label: "System & Settings", icon: Server, allowed: hasAdminPermission(currentUser, "system:health_read") || hasAdminPermission(currentUser, "platform:configure") },
-      { id: "my_security", label: "My MFA", icon: KeyRound, allowed: true }
-    ];
-    return tabs.filter((t) => t.allowed);
-  }, [currentUser]);
+  const navItems = useMemo(
+    () => buildAdminNavItems((perm) => hasAdminPermission(currentUser, perm)),
+    [currentUser]
+  );
 
   useEffect(() => {
-    if (!visibleTabs.some((t) => t.id === activeSubTab) && visibleTabs.length > 0) {
-      setActiveSubTab(visibleTabs[0].id);
+    if (!navItems.some((item) => item.id === activeSection) && navItems.length > 0) {
+      setActiveSection(navItems[0].id);
     }
-  }, [visibleTabs, activeSubTab]);
+  }, [navItems, activeSection]);
+
+  const activeNavItem = navItems.find((item) => item.id === activeSection) || navItems[0];
+
+  const handleGlobalSearch = (val: string) => {
+    setGlobalSearch(val);
+    setUserSearch(val);
+    setAuditSearch(val);
+  };
 
   const adminFetch = useCallback(
     async (url: string, init: RequestInit = {}, overrideStepUp?: string): Promise<Response> => {
@@ -156,7 +145,10 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
   );
 
   const executeWithStepUp = useCallback(
-    async (actionFn: (overrideToken?: string) => Promise<Response>, onSuccess: (data: any) => Promise<void> | void) => {
+    async (
+      actionFn: (overrideToken?: string) => Promise<Response>,
+      onSuccess: (data: any) => Promise<void> | void
+    ) => {
       setError("");
       setNotice("");
       const res = await actionFn();
@@ -216,7 +208,7 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
       }
 
       if (hasAdminPermission(currentUser, "users:read")) {
-        const params = new URLSearchParams({ limit: "50", offset: "0" });
+        const params = new URLSearchParams({ limit: "100", offset: "0" });
         if (userSearch) params.set("search", userSearch);
         if (userRoleFilter) params.set("role", userRoleFilter);
         if (userStatusFilter) params.set("status", userStatusFilter);
@@ -259,7 +251,7 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
 
       if (hasAdminPermission(currentUser, "sessions:read")) {
         requests.push(
-          adminFetch("/api/admin/sessions?limit=50&offset=0").then(async (res) => {
+          adminFetch("/api/admin/sessions?limit=100&offset=0").then(async (res) => {
             if (res.ok) {
               const json = await res.json();
               setSessions(Array.isArray(json.sessions) ? json.sessions : []);
@@ -281,7 +273,7 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
       }
 
       if (hasAdminPermission(currentUser, "audit:read")) {
-        const params = new URLSearchParams({ limit: "100", offset: "0" });
+        const params = new URLSearchParams({ limit: "150", offset: "0" });
         if (auditSearch) params.set("search", auditSearch);
         if (auditResultFilter) params.set("result", auditResultFilter);
         requests.push(
@@ -308,7 +300,7 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
 
       if (hasAdminPermission(currentUser, "rag:read")) {
         requests.push(
-          adminFetch("/api/admin/rag?limit=50&offset=0").then(async (res) => {
+          adminFetch("/api/admin/rag?limit=100&offset=0").then(async (res) => {
             if (res.ok) {
               const json = await res.json();
               setRagData({ pythonService: json.pythonService, corpus: json.corpus });
@@ -319,13 +311,13 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
 
       if (hasAdminPermission(currentUser, "candidates:metadata_read")) {
         requests.push(
-          adminFetch("/api/admin/interviews?limit=50").then(async (res) => {
+          adminFetch("/api/admin/interviews?limit=100").then(async (res) => {
             if (res.ok) {
               const json = await res.json();
               setInterviews(Array.isArray(json.interviews) ? json.interviews : []);
             }
           }),
-          adminFetch("/api/admin/resumes?limit=50").then(async (res) => {
+          adminFetch("/api/admin/resumes?limit=100").then(async (res) => {
             if (res.ok) {
               const json = await res.json();
               setResumes(Array.isArray(json.resumes) ? json.resumes : []);
@@ -397,521 +389,623 @@ export default function AdminPanel({ currentUser }: AdminPanelProps) {
     }
   };
 
+  const alerts = useMemo<AlertSummaryItem[]>(() => {
+    const list: AlertSummaryItem[] = [];
+    if (securityHighlights?.tokenReuseAlerts7d) {
+      list.push({
+        id: "reuse",
+        label: `${securityHighlights.tokenReuseAlerts7d} Refresh Token Reuse Alert(s)`,
+        detail: "Session family revocations occurred in the last 7 days.",
+        severity: "critical"
+      });
+    }
+    if (securityHighlights?.deniedAuthz24h) {
+      list.push({
+        id: "denied",
+        label: `${securityHighlights.deniedAuthz24h} Denied Authz Attempt(s)`,
+        detail: "RBAC denied unauthorized route requests in the last 24h.",
+        severity: "warning"
+      });
+    }
+    if (mySecurity && !mySecurity.mfaEnabled) {
+      list.push({
+        id: "mfa",
+        label: "Admin MFA Not Enrolled",
+        detail: "Enable TOTP verification under My MFA & Step-Up.",
+        severity: "info"
+      });
+    }
+    return list;
+  }, [securityHighlights, mySecurity]);
+
+  const systemHealthy = !error && (securityHighlights?.tokenReuseAlerts7d ?? 0) === 0;
+
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--warning)] flex items-center justify-center shrink-0">
-            <ShieldAlert className="h-5 w-5" strokeWidth={1.5} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-medium text-[var(--text-primary)]">Administrator Console</h2>
-              <span className="px-2 py-0.5 rounded bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-xs font-mono text-[var(--accent-ink)]">
-                {currentUser.roleTitle || currentUser.role}
-              </span>
+    <div className="neural-admin-shell neural-ambient-canvas flex w-full">
+      <AdminNeuralSidebar
+        items={navItems}
+        activeId={activeSection}
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileNavOpen}
+        onSelect={setActiveSection}
+        onToggleCollapse={() => setSidebarCollapsed((c) => !c)}
+        onCloseMobile={() => setMobileNavOpen(false)}
+        onNavigateStudio={onNavigateHome}
+      />
+
+      <div className="flex-1 flex flex-col min-w-0 neural-pathway-grid">
+        <AdminNeuralTopbar
+          currentUser={currentUser}
+          pageTitle={activeNavItem?.label || "Administrator Console"}
+          globalSearch={globalSearch}
+          onGlobalSearchChange={handleGlobalSearch}
+          loading={loading}
+          systemHealthy={systemHealthy}
+          alerts={alerts}
+          onRefresh={() => void loadConsoleData()}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onSelectSection={setActiveSection}
+          onNavigateStudio={onNavigateHome}
+          onLogout={onLogout}
+        />
+
+        {/* Mobile Quick Horizontal Section Bar */}
+        <div className="md:hidden px-4 pt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+          {navItems.map((item) => {
+            const active = activeSection === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveSection(item.id)}
+                className={`h-8 px-3 rounded-full text-xs shrink-0 transition-colors cursor-pointer ${
+                  active ? "neural-btn-primary font-medium" : "neural-btn-secondary"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <main className="flex-1 p-4 sm:p-6 max-w-[1520px] w-full mx-auto space-y-6">
+          {error && (
+            <div className="p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.34)] text-[#F87171] text-xs font-mono flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
             </div>
-            <p className="text-xs text-[var(--text-secondary)] font-mono mt-0.5">
-              Authenticated as {currentUser.email} · Least-privilege RBAC &amp; append-only auditing active
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadConsoleData()}
-          disabled={loading}
-          className="h-9 px-4 btn-secondary rounded-lg text-xs font-medium flex items-center gap-2 cursor-pointer"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} strokeWidth={1.5} />
-          <span>Refresh Console</span>
-        </button>
-      </div>
+          )}
+          {notice && (
+            <div className="p-3.5 rounded-xl bg-[rgba(52,211,153,0.10)] border border-[rgba(52,211,153,0.34)] text-[#34D399] text-xs font-mono flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span className="break-all">{notice}</span>
+            </div>
+          )}
 
-      {/* Role-scoped module navigation */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-        {visibleTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`h-9 px-3.5 rounded-full text-xs font-medium flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer ${
-                active
-                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] shadow-sm"
-                  : "bg-[var(--bg-card)] border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Icon className="h-3.5 w-3.5" strokeWidth={1.6} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+          {activeSection === "overview" && (
+            <AdminOverviewSection overview={overview} highlights={securityHighlights} activities={activities} />
+          )}
 
-      {error && (
-        <div className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--negative)]/40 text-[var(--negative)] text-xs font-mono">
-          {error}
-        </div>
-      )}
-      {notice && (
-        <div className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--positive)]/40 text-[var(--positive)] text-xs font-mono flex items-center gap-2">
-          <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-          <span className="break-all">{notice}</span>
-        </div>
-      )}
-
-      {activeSubTab === "overview" && (
-        <AdminOverviewSection overview={overview} highlights={securityHighlights} activities={activities} />
-      )}
-
-      {activeSubTab === "users" && (
-        <AdminUsersSection
-          currentUser={currentUser}
-          users={users}
-          total={usersTotal}
-          piiUnmasked={piiUnmasked}
-          search={userSearch}
-          roleFilter={userRoleFilter}
-          statusFilter={userStatusFilter}
-          busyUserId={busyUserId}
-          onSearchChange={setUserSearch}
-          onRoleFilterChange={setUserRoleFilter}
-          onStatusFilterChange={setUserStatusFilter}
-          onRequestReason={setReasonPrompt}
-          onStatusChange={async (userId, status) => {
-            setBusyUserId(userId);
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/users/${encodeURIComponent(userId)}/status`,
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) },
-                    t
-                  ),
-                async (data) => {
-                  setUsers((prev) => prev.map((u) => (u.id === userId ? { ...u, accountStatus: status } : u)));
-                  setNotice(data.message || `Account status updated to ${status}.`);
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Status update failed.");
-            } finally {
-              setBusyUserId(null);
-            }
-          }}
-          onForceReset={async (userId, _email, reason) => {
-            setBusyUserId(userId);
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
-                    t
-                  ),
-                async (data) => {
-                  setNotice(
-                    data.resetLink ? `${data.message} Recovery Link: ${data.resetLink}` : data.message
+          {activeSection === "users" && (
+            <AdminUsersSection
+              currentUser={currentUser}
+              users={users}
+              total={usersTotal}
+              loading={loading}
+              piiUnmasked={piiUnmasked}
+              search={userSearch}
+              roleFilter={userRoleFilter}
+              statusFilter={userStatusFilter}
+              busyUserId={busyUserId}
+              onSearchChange={setUserSearch}
+              onRoleFilterChange={setUserRoleFilter}
+              onStatusFilterChange={setUserStatusFilter}
+              onRequestReason={setReasonPrompt}
+              onStatusChange={async (userId, status) => {
+                setBusyUserId(userId);
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/users/${encodeURIComponent(userId)}/status`,
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ status })
+                        },
+                        t
+                      ),
+                    async (data) => {
+                      setUsers((prev) =>
+                        prev.map((u) => (u.id === userId ? { ...u, accountStatus: status } : u))
+                      );
+                      setNotice(data.message || `Account status updated to ${status}.`);
+                    }
                   );
-                  await loadConsoleData();
+                } catch (err: any) {
+                  setError(err?.message || "Status update failed.");
+                } finally {
+                  setBusyUserId(null);
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed to initiate password reset.");
-            } finally {
-              setBusyUserId(null);
-            }
-          }}
-          onRevokeSessions={async (userId, _email, reason) => {
-            setBusyUserId(userId);
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/users/${encodeURIComponent(userId)}/revoke-sessions`,
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
-                    t
-                  ),
-                async (data) => {
-                  setNotice(data.message || "All sessions revoked.");
-                  await loadConsoleData();
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Session revocation failed.");
-            } finally {
-              setBusyUserId(null);
-            }
-          }}
-          onAssignRole={async (userId, _email, role: UserRole, reason: string) => {
-            setBusyUserId(userId);
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/users/${encodeURIComponent(userId)}/role`,
-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ role, reason }) },
-                    t
-                  ),
-                async (data) => {
-                  setNotice(data.message || "Role updated.");
-                  await loadConsoleData();
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Role update failed.");
-            } finally {
-              setBusyUserId(null);
-            }
-          }}
-          onDeleteUser={async (userId, email, reason) => {
-            setBusyUserId(userId);
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/users/${encodeURIComponent(userId)}`,
-                    { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) },
-                    t
-                  ),
-                async () => {
-                  setUsers((prev) => prev.filter((u) => u.id !== userId));
-                  setNotice(`Removed user ${email}.`);
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "User removal failed.");
-            } finally {
-              setBusyUserId(null);
-            }
-          }}
-        />
-      )}
-
-      {activeSubTab === "roles" && (
-        <AdminRolesSection
-          currentUser={currentUser}
-          roles={roles}
-          permissionCatalog={permissionCatalog}
-          invitations={invitations}
-          onRequestReason={setReasonPrompt}
-          onSaveRolePermissions={async (roleKey, permissions, reason) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/roles/${encodeURIComponent(roleKey)}/permissions`,
-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ permissions, reason }) },
-                    t
-                  ),
-                async () => {
-                  setNotice(`Saved permissions for ${roleKey}.`);
-                  await loadConsoleData();
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed updating permissions.");
-            }
-          }}
-          onCreateInvite={async (email, targetRole, reason) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    "/api/admin/invitations",
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, targetRole, reason }) },
-                    t
-                  ),
-                async (data) => {
-                  setNotice(
-                    data.inviteLink
-                      ? `Invitation created for ${email}. Dev link: ${data.inviteLink}`
-                      : `Administrator invitation sent to ${email}.`
+              }}
+              onForceReset={async (userId, _email, reason) => {
+                setBusyUserId(userId);
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/users/${encodeURIComponent(userId)}/reset-password`,
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ reason })
+                        },
+                        t
+                      ),
+                    async (data) => {
+                      setNotice(data.resetLink ? `${data.message} Recovery Link: ${data.resetLink}` : data.message);
+                      await loadConsoleData();
+                    }
                   );
-                  await loadConsoleData();
+                } catch (err: any) {
+                  setError(err?.message || "Failed to initiate password reset.");
+                } finally {
+                  setBusyUserId(null);
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed creating invitation.");
-            }
-          }}
-          onRevokeInvite={async (id) => {
-            try {
-              await executeWithStepUp(
-                (t) => adminFetch(`/api/admin/invitations/${encodeURIComponent(id)}`, { method: "DELETE" }, t),
-                async () => {
-                  setNotice("Invitation revoked.");
-                  await loadConsoleData();
+              }}
+              onRevokeSessions={async (userId, _email, reason) => {
+                setBusyUserId(userId);
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/users/${encodeURIComponent(userId)}/revoke-sessions`,
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ reason })
+                        },
+                        t
+                      ),
+                    async (data) => {
+                      setNotice(data.message || "All sessions revoked.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Session revocation failed.");
+                } finally {
+                  setBusyUserId(null);
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed revoking invitation.");
-            }
-          }}
-        />
-      )}
+              }}
+              onAssignRole={async (userId, _email, role: UserRole, reason: string) => {
+                setBusyUserId(userId);
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/users/${encodeURIComponent(userId)}/role`,
+                        {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ role, reason })
+                        },
+                        t
+                      ),
+                    async (data) => {
+                      setNotice(data.message || "Role updated.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Role update failed.");
+                } finally {
+                  setBusyUserId(null);
+                }
+              }}
+              onDeleteUser={async (userId, email, reason) => {
+                setBusyUserId(userId);
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/users/${encodeURIComponent(userId)}`,
+                        {
+                          method: "DELETE",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ reason })
+                        },
+                        t
+                      ),
+                    async () => {
+                      setUsers((prev) => prev.filter((u) => u.id !== userId));
+                      setNotice(`Removed user ${email}.`);
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "User removal failed.");
+                } finally {
+                  setBusyUserId(null);
+                }
+              }}
+            />
+          )}
 
-      {activeSubTab === "security" && (
-        <AdminSecuritySection
-          currentUser={currentUser}
-          posture={posture}
-          policy={securityPolicy}
-          sessions={sessions}
-          onRequestReason={setReasonPrompt}
-          onSavePolicy={async (patch) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    "/api/admin/security",
-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) },
-                    t
-                  ),
-                async () => {
-                  setNotice("Security policy updated.");
-                  await loadConsoleData();
+          {activeSection === "admins" && (
+            <AdminManagersSection
+              currentUser={currentUser}
+              users={users}
+              invitations={invitations}
+              onRequestReason={setReasonPrompt}
+              onCreateInvite={async (email, targetRole, reason) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        "/api/admin/invitations",
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ email, targetRole, reason })
+                        },
+                        t
+                      ),
+                    async (data) => {
+                      setNotice(
+                        data.inviteLink
+                          ? `Invitation created for ${email}. Dev link: ${data.inviteLink}`
+                          : `Administrator invitation sent to ${email}.`
+                      );
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed creating invitation.");
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed saving security policy.");
-            }
-          }}
-          onRevokeSession={async (sessionId) => {
-            try {
-              await executeWithStepUp(
-                (t) => adminFetch(`/api/admin/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" }, t),
-                async () => {
-                  setNotice("Session revoked.");
-                  await loadConsoleData();
+              }}
+              onRevokeInvite={async (id) => {
+                try {
+                  await executeWithStepUp(
+                    (t) => adminFetch(`/api/admin/invitations/${encodeURIComponent(id)}`, { method: "DELETE" }, t),
+                    async () => {
+                      setNotice("Invitation revoked.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed revoking invitation.");
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed revoking session.");
-            }
-          }}
-        />
-      )}
+              }}
+            />
+          )}
 
-      {activeSubTab === "audit" && (
-        <AdminAuditLogsSection
-          currentUser={currentUser}
-          logs={auditLogs}
-          total={auditTotal}
-          search={auditSearch}
-          resultFilter={auditResultFilter}
-          onSearchChange={setAuditSearch}
-          onResultFilterChange={setAuditResultFilter}
-          onExport={async (format) => {
-            try {
-              await executeWithStepUp(
-                (t) => adminFetch(`/api/admin/audit-logs/export?format=${format}`, {}, t),
-                async (data) => {
-                  setNotice(`Audit logs exported (${format.toUpperCase()}) · ${data?.count ?? auditLogs.length} entries recorded in audit log.`);
-                  await loadConsoleData();
+          {activeSection === "roles" && (
+            <AdminRolesSection
+              currentUser={currentUser}
+              roles={roles}
+              permissionCatalog={permissionCatalog}
+              onRequestReason={setReasonPrompt}
+              onSaveRolePermissions={async (roleKey, permissions, reason) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/roles/${encodeURIComponent(roleKey)}/permissions`,
+                        {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ permissions, reason })
+                        },
+                        t
+                      ),
+                    async () => {
+                      setNotice(`Saved permissions for ${roleKey}.`);
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed updating permissions.");
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Audit export failed.");
-            }
-          }}
-        />
-      )}
+              }}
+            />
+          )}
 
-      {activeSubTab === "ai_rag" && (
-        <AdminAiRagSection
-          currentUser={currentUser}
-          aiData={aiData}
-          ragData={ragData}
-          onRequestReason={setReasonPrompt}
-          onSaveAiConfig={async (cfg) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    "/api/admin/ai-config",
-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cfg) },
-                    t
-                  ),
-                async () => {
-                  setNotice("AI operational settings updated.");
-                  await loadConsoleData();
+          {activeSection === "audit" && (
+            <AdminAuditLogsSection
+              currentUser={currentUser}
+              logs={auditLogs}
+              total={auditTotal}
+              loading={loading}
+              search={auditSearch}
+              resultFilter={auditResultFilter}
+              onSearchChange={setAuditSearch}
+              onResultFilterChange={setAuditResultFilter}
+              onExport={async (format) => {
+                try {
+                  await executeWithStepUp(
+                    (t) => adminFetch(`/api/admin/audit-logs/export?format=${format}`, {}, t),
+                    async (data) => {
+                      setNotice(
+                        `Audit logs exported (${format.toUpperCase()}) · ${data?.count ?? auditLogs.length} entries recorded.`
+                      );
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Audit export failed.");
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed updating AI config.");
-            }
-          }}
-          onIngestGlobalRag={async (doc) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    "/api/admin/rag/global",
-                    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(doc) },
-                    t
-                  ),
-                async () => {
-                  setNotice(`Global document "${doc.title}" indexed.`);
-                  await loadConsoleData();
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed ingesting global RAG document.");
-            }
-          }}
-          onDeleteRagDoc={async (docId) => {
-            try {
-              await executeWithStepUp(
-                (t) => adminFetch(`/api/admin/rag/${encodeURIComponent(docId)}`, { method: "DELETE" }, t),
-                async () => {
-                  setNotice("RAG document removed.");
-                  await loadConsoleData();
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed deleting RAG document.");
-            }
-          }}
-        />
-      )}
+              }}
+            />
+          )}
 
-      {activeSubTab === "candidates" && (
-        <AdminCandidatesSection
-          currentUser={currentUser}
-          interviews={interviews}
-          resumes={resumes}
-          inspectedContent={inspectedContent}
-          onClearInspected={() => setInspectedContent(null)}
-          onRequestReason={setReasonPrompt}
-          onInspectInterview={async (id, reason) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/interviews/${encodeURIComponent(id)}/content?reason=${encodeURIComponent(reason)}`,
-                    {},
-                    t
-                  ),
-                async (data) => {
-                  setInspectedContent({
-                    type: "interview",
-                    title: `${data.interview.company} — ${data.interview.role}`,
-                    payload: data.interview
+          {activeSection === "interviews" && (
+            <AdminInterviewsSection
+              currentUser={currentUser}
+              interviews={interviews}
+              inspectedContent={inspectedContent}
+              onClearInspected={() => setInspectedContent(null)}
+              onRequestReason={setReasonPrompt}
+              onInspectInterview={async (id, reason) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/interviews/${encodeURIComponent(id)}/content?reason=${encodeURIComponent(reason)}`,
+                        {},
+                        t
+                      ),
+                    async (data) => {
+                      setInspectedContent({
+                        type: "interview",
+                        title: `${data.interview.company} — ${data.interview.role}`,
+                        payload: data.interview
+                      });
+                      setNotice("Audited interview access logged.");
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed reading interview content.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "resumes" && (
+            <AdminResumesSection
+              currentUser={currentUser}
+              resumes={resumes}
+              inspectedContent={inspectedContent}
+              onClearInspected={() => setInspectedContent(null)}
+              onRequestReason={setReasonPrompt}
+              onInspectResume={async (id, reason) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        `/api/admin/resumes/${encodeURIComponent(id)}/content?reason=${encodeURIComponent(reason)}`,
+                        {},
+                        t
+                      ),
+                    async (data) => {
+                      setInspectedContent({
+                        type: "resume",
+                        title: data.resume.resumeName,
+                        payload: data.resume
+                      });
+                      setNotice("Audited resume content access logged.");
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed reading resume content.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "ai" && (
+            <AdminAiSection
+              currentUser={currentUser}
+              aiData={aiData}
+              onRequestReason={setReasonPrompt}
+              onSaveAiConfig={async (cfg) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        "/api/admin/ai-config",
+                        {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify(cfg)
+                        },
+                        t
+                      ),
+                    async () => {
+                      setNotice("AI operational settings updated.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed updating AI config.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "rag" && (
+            <AdminRagSection
+              currentUser={currentUser}
+              ragData={ragData}
+              onIngestGlobalRag={async (doc) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        "/api/admin/rag/global",
+                        {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify(doc)
+                        },
+                        t
+                      ),
+                    async () => {
+                      setNotice(`Global document "${doc.title}" indexed.`);
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed ingesting global RAG document.");
+                }
+              }}
+              onDeleteRagDoc={async (docId) => {
+                try {
+                  await executeWithStepUp(
+                    (t) => adminFetch(`/api/admin/rag/${encodeURIComponent(docId)}`, { method: "DELETE" }, t),
+                    async () => {
+                      setNotice("RAG document removed.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed deleting RAG document.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "system" && <AdminSystemMonitoringSection health={systemHealth} />}
+
+          {activeSection === "security" && (
+            <AdminSecuritySection
+              currentUser={currentUser}
+              posture={posture}
+              policy={securityPolicy}
+              sessions={sessions}
+              onRequestReason={setReasonPrompt}
+              onSavePolicy={async (patch) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        "/api/admin/security",
+                        {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify(patch)
+                        },
+                        t
+                      ),
+                    async () => {
+                      setNotice("Security policy updated.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed saving security policy.");
+                }
+              }}
+              onRevokeSession={async (sessionId) => {
+                try {
+                  await executeWithStepUp(
+                    (t) => adminFetch(`/api/admin/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" }, t),
+                    async () => {
+                      setNotice("Session revoked.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed revoking session.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "settings" && (
+            <AdminPlatformSettingsSection
+              currentUser={currentUser}
+              settings={platformSettings}
+              onRequestReason={setReasonPrompt}
+              onSaveSettings={async (patch) => {
+                try {
+                  await executeWithStepUp(
+                    (t) =>
+                      adminFetch(
+                        "/api/admin/settings",
+                        {
+                          method: "PATCH",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify(patch)
+                        },
+                        t
+                      ),
+                    async () => {
+                      setNotice("Platform settings saved.");
+                      await loadConsoleData();
+                    }
+                  );
+                } catch (err: any) {
+                  setError(err?.message || "Failed saving platform settings.");
+                }
+              }}
+            />
+          )}
+
+          {activeSection === "my_security" && (
+            <AdminAccountMfaSection
+              security={mySecurity}
+              stepUpActive={Boolean(stepUpToken)}
+              onOpenStepUp={() => {
+                setStepUpError("");
+                setPendingRetry(null);
+                setStepUpOpen(true);
+              }}
+              onInitializeMfa={async () => {
+                try {
+                  const res = await adminFetch("/api/admin/me/mfa/setup", { method: "POST" });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) throw new Error(data?.error?.message || "Failed initializing MFA setup.");
+                  return { secret: data.secret, otpauthUri: data.otpauthUri, recoveryCodes: data.recoveryCodes };
+                } catch (err: any) {
+                  setError(err?.message || "MFA initialization failed.");
+                  return null;
+                }
+              }}
+              onConfirmMfa={async (code) => {
+                try {
+                  const res = await adminFetch("/api/admin/me/mfa/confirm", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ code })
                   });
-                  setNotice("Audited interview access logged.");
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed reading interview content.");
-            }
-          }}
-          onInspectResume={async (id, reason) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    `/api/admin/resumes/${encodeURIComponent(id)}/content?reason=${encodeURIComponent(reason)}`,
-                    {},
-                    t
-                  ),
-                async (data) => {
-                  setInspectedContent({
-                    type: "resume",
-                    title: data.resume.resumeName,
-                    payload: data.resume
-                  });
-                  setNotice("Audited resume content access logged.");
-                }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed reading resume content.");
-            }
-          }}
-        />
-      )}
-
-      {activeSubTab === "system" && (
-        <AdminSystemSettingsSection
-          currentUser={currentUser}
-          health={systemHealth}
-          settings={platformSettings}
-          onRequestReason={setReasonPrompt}
-          onSaveSettings={async (patch) => {
-            try {
-              await executeWithStepUp(
-                (t) =>
-                  adminFetch(
-                    "/api/admin/settings",
-                    { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) },
-                    t
-                  ),
-                async () => {
-                  setNotice("Platform settings saved.");
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) throw new Error(data?.error?.message || "Invalid verification code.");
+                  if (data.stepUpToken) setStepUpToken(data.stepUpToken);
+                  setNotice(data.message || "TOTP MFA enabled.");
                   await loadConsoleData();
+                } catch (err: any) {
+                  setError(err?.message || "MFA activation failed.");
                 }
-              );
-            } catch (err: any) {
-              setError(err?.message || "Failed saving platform settings.");
-            }
-          }}
-        />
-      )}
-
-      {activeSubTab === "my_security" && (
-        <AdminAccountMfaSection
-          security={mySecurity}
-          stepUpActive={Boolean(stepUpToken)}
-          onOpenStepUp={() => {
-            setStepUpError("");
-            setPendingRetry(null);
-            setStepUpOpen(true);
-          }}
-          onInitializeMfa={async () => {
-            try {
-              const res = await adminFetch("/api/admin/me/mfa/setup", { method: "POST" });
-              const data = await res.json().catch(() => ({}));
-              if (!res.ok) throw new Error(data?.error?.message || "Failed initializing MFA setup.");
-              return { secret: data.secret, otpauthUri: data.otpauthUri, recoveryCodes: data.recoveryCodes };
-            } catch (err: any) {
-              setError(err?.message || "MFA initialization failed.");
-              return null;
-            }
-          }}
-          onConfirmMfa={async (code) => {
-            try {
-              const res = await adminFetch("/api/admin/me/mfa/confirm", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code })
-              });
-              const data = await res.json().catch(() => ({}));
-              if (!res.ok) throw new Error(data?.error?.message || "Invalid verification code.");
-              if (data.stepUpToken) setStepUpToken(data.stepUpToken);
-              setNotice(data.message || "TOTP MFA enabled.");
-              await loadConsoleData();
-            } catch (err: any) {
-              setError(err?.message || "MFA activation failed.");
-            }
-          }}
-          onDisableMfa={async (password, code) => {
-            try {
-              const res = await adminFetch("/api/admin/me/mfa/disable", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ password, code })
-              });
-              const data = await res.json().catch(() => ({}));
-              if (!res.ok) throw new Error(data?.error?.message || "Failed disabling MFA.");
-              setNotice(data.message || "MFA disabled.");
-              await loadConsoleData();
-            } catch (err: any) {
-              setError(err?.message || "Failed disabling MFA.");
-            }
-          }}
-        />
-      )}
+              }}
+              onDisableMfa={async (password, code) => {
+                try {
+                  const res = await adminFetch("/api/admin/me/mfa/disable", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ password, code })
+                  });
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) throw new Error(data?.error?.message || "Failed disabling MFA.");
+                  setNotice(data.message || "MFA disabled.");
+                  await loadConsoleData();
+                } catch (err: any) {
+                  setError(err?.message || "Failed disabling MFA.");
+                }
+              }}
+            />
+          )}
+        </main>
+      </div>
 
       <StepUpModal
         open={stepUpOpen}
