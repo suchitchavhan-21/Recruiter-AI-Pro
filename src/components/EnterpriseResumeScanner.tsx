@@ -492,7 +492,7 @@ export default function EnterpriseResumeScanner({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className={`fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl border text-xs font-mono flex items-center gap-3 ${
+            className={`fixed bottom-20 md:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl border text-xs font-mono flex items-center gap-3 ${
               toastMessage.type === "success"
                 ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
                 : toastMessage.type === "error"

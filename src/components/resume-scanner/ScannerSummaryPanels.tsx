@@ -66,7 +66,14 @@ export default function ScannerSummaryPanels({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       {/* LEFT PANEL: Original Resume Viewer */}
-      <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl overflow-hidden flex flex-col h-[680px]">
+      <div
+        className={`${
+          isFullscreen
+            ? "fixed inset-4 z-50 h-auto"
+            : "lg:col-span-4 lg:h-[680px] min-h-[340px] max-h-[540px] lg:max-h-none"
+        } bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl overflow-hidden flex flex-col`}
+        style={isFullscreen ? { boxShadow: "var(--shadow-float)" } : undefined}
+      >
         <div className="p-4 border-b border-[var(--border-hairline)] flex items-center justify-between shrink-0 bg-[var(--bg-app)]">
           <div className="flex items-center gap-2 min-w-0">
             <FileText className="h-4 w-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
@@ -99,14 +106,25 @@ export default function ScannerSummaryPanels({
           </div>
 
           <div className="flex items-center gap-1.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-md px-2 py-1">
-            <Search className="h-3.5 w-3.5 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <Search className="h-3.5 w-3.5 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
             <input
               type="text"
+              aria-label="Find in extracted resume"
               placeholder="Find"
-              className="bg-transparent border-none text-xs font-mono text-[var(--text-primary)] focus:outline-none w-20"
+              className="bg-transparent border-none text-xs font-mono text-[var(--text-primary)] placeholder-[var(--text-muted)] focus:outline-none w-20 sm:w-24"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
+            {searchQuery.trim() && (
+              <button
+                type="button"
+                aria-label="Clear search"
+                onClick={() => setSearchQuery("")}
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              >
+                <X className="h-3 w-3" strokeWidth={1.5} />
+              </button>
+            )}
           </div>
 
           <div className="flex gap-1">
@@ -135,7 +153,25 @@ export default function ScannerSummaryPanels({
         >
           {realScanData?.parsedText ? (
             <pre className="whitespace-pre-wrap font-mono text-[var(--text-secondary)] leading-relaxed break-words">
-              {realScanData.parsedText}
+              {(() => {
+                const q = searchQuery.trim();
+                const text: string = realScanData.parsedText;
+                if (!q) return text;
+                const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                const parts = text.split(new RegExp(`(${escaped})`, "gi"));
+                return parts.map((part, i) =>
+                  part.toLowerCase() === q.toLowerCase() ? (
+                    <mark
+                      key={i}
+                      className="bg-[var(--accent-soft)] text-[var(--text-primary)] rounded px-0.5"
+                    >
+                      {part}
+                    </mark>
+                  ) : (
+                    part
+                  )
+                );
+              })()}
             </pre>
           ) : (
             <p className="text-[var(--text-muted)] text-xs">
@@ -151,7 +187,7 @@ export default function ScannerSummaryPanels({
       </div>
 
       {/* CENTER PANEL: Score Circular & Metrics Breakdown */}
-      <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5 h-[680px] overflow-y-auto">
+      <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5 lg:h-[680px] overflow-y-auto">
         <div className="flex flex-col items-center justify-center p-5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl text-center space-y-4">
           <span className="text-xs text-[var(--text-muted)] font-mono">
             Aggregate ATS match score
@@ -253,7 +289,7 @@ export default function ScannerSummaryPanels({
       </div>
 
       {/* RIGHT PANEL: Recruiter Screen Review */}
-      <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5 h-[680px] overflow-y-auto">
+      <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5 lg:h-[680px] overflow-y-auto">
         <div className="border-b border-[var(--border-hairline)] pb-3.5">
           <span className="text-xs font-mono text-[var(--text-muted)] block">
             Recruiter review

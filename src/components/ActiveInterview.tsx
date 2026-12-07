@@ -705,7 +705,7 @@ export default function ActiveInterview({
   return (
     <div 
       id="active-interview-boardroom"
-      className="boardroom-stage min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto select-none"
+      className="boardroom-stage min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto"
     >
       {/* 1. TOP BAR */}
       <BoardroomTopBar 
@@ -730,7 +730,7 @@ export default function ActiveInterview({
         <div className={`${sidebarType ? "lg:col-span-8" : "lg:col-span-12"} space-y-4 transition-all duration-500`}>
           
           {/* Executive Panelists Stage Frame */}
-          <div className="bg-[var(--bg-card)] rounded-xl p-3 sm:p-4 border border-[var(--border-hairline)] relative overflow-hidden min-h-[380px] sm:min-h-[440px] flex flex-col justify-between">
+          <div className="bg-[var(--bg-card)] rounded-xl p-3 sm:p-4 border border-[var(--border-hairline)] relative overflow-hidden flex flex-col justify-between gap-3">
             
             {/* Floating Reactions Overlay */}
             <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
@@ -775,48 +775,50 @@ export default function ActiveInterview({
               ))}
             </div>
 
-            {/* Candidate Mini Tile Overlay (in corner of stage) */}
-            <div className="absolute bottom-4 right-4 z-20 w-40 sm:w-48 hidden sm:block">
-              <CandidateVideoTile 
-                cameraOn={cameraOn}
-                onToggleCamera={() => setCameraOn(!cameraOn)}
-                micOn={micOn}
-                onToggleMic={() => setMicOn(!micOn)}
-                isListening={isListening}
-                soundBars={soundBars}
-                candidateName={currentUser?.name ? `${currentUser.name} (You)` : "You (Candidate)"}
-              />
+            {/* Bottom Stage Shelf: Live Subtitles + Non-overlapping Candidate Tile */}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-end justify-between gap-3 pt-1 relative z-20">
+              <div className="flex-1 space-y-2 min-w-0">
+                {showCaptions && visibleSubtitle && (
+                  <div className="bg-[var(--bg-app)] px-4 py-2.5 rounded-xl border border-[var(--border-hairline)] flex items-start gap-2.5 animate-fade-in">
+                    <MessageSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" strokeWidth={1.5} />
+                    <div className="text-left flex-1 min-w-0">
+                      <span className="text-xs font-mono font-medium text-[var(--accent-ink)] block mb-0.5">
+                        {isSpeaking ? `${activeSpeaker.name} (Speaking)` : activeSpeaker.name}
+                      </span>
+                      <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                        {visibleSubtitle}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {isHandRaised && (
+                  <div className="bg-[var(--bg-app)] border border-[var(--warning)]/40 px-4 py-2 rounded-xl flex items-center justify-between text-[var(--warning)] text-xs animate-slide-up">
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium">Hand Raised: Asking panelist for clarification</span>
+                    </div>
+                    <button
+                      onClick={() => setIsHandRaised(false)}
+                      className="px-2.5 py-1 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] rounded-md text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-hairline)] cursor-pointer"
+                    >
+                      Lower Hand
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="w-full sm:w-48 shrink-0 self-end">
+                <CandidateVideoTile 
+                  cameraOn={cameraOn}
+                  onToggleCamera={() => setCameraOn(!cameraOn)}
+                  micOn={micOn}
+                  onToggleMic={() => setMicOn(!micOn)}
+                  isListening={isListening}
+                  soundBars={soundBars}
+                  candidateName={currentUser?.name ? `${currentUser.name} (You)` : "You (Candidate)"}
+                />
+              </div>
             </div>
-
-            {/* Live Subtitles Ticker */}
-            {showCaptions && visibleSubtitle && (
-              <div className="mt-3 bg-[var(--bg-app)] px-4 py-2.5 rounded-xl border border-[var(--border-hairline)] flex items-start gap-2.5 max-w-2xl mx-auto animate-fade-in relative z-20">
-                <MessageSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" strokeWidth={1.5} />
-                <div className="text-left flex-1">
-                  <span className="text-xs font-mono font-medium text-[var(--accent-ink)] block mb-0.5">
-                    {isSpeaking ? `${activeSpeaker.name} (Speaking)` : activeSpeaker.name}
-                  </span>
-                  <p className="text-xs text-[var(--text-primary)] leading-relaxed">
-                    {visibleSubtitle}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Hand Raised Banner */}
-            {isHandRaised && (
-              <div className="mt-2 bg-[var(--bg-app)] border border-[var(--warning)]/40 px-4 py-2 rounded-xl flex items-center justify-between text-[var(--warning)] text-xs animate-slide-up z-20">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium">Hand Raised: Asking panelist for clarification</span>
-                </div>
-                <button
-                  onClick={() => setIsHandRaised(false)}
-                  className="px-2.5 py-1 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] rounded-md text-xs font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-[var(--border-hairline)] cursor-pointer"
-                >
-                  Lower Hand
-                </button>
-              </div>
-            )}
 
           </div>
 

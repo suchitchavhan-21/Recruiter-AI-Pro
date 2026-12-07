@@ -98,7 +98,7 @@ export function PresentationModal({
       id,
       label,
       kind: newNodeKind,
-      x: 15 + col * 32,
+      x: 10 + col * 30,
       y: Math.min(82, 22 + row * 30)
     };
     setNodes((prev) => [...prev, nextNode]);

@@ -286,25 +286,25 @@ export default function AnalyticsView({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
                 <span className="text-xs text-[var(--text-muted)] block">Sessions run</span>
-                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
+                <span className="text-xl sm:text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
                   {totalInterviews} Completed
                 </span>
               </div>
               <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
                 <span className="text-xs text-[var(--text-muted)] block">Average score</span>
-                <span className="text-2xl font-medium text-[var(--positive)] tabular-nums block">
+                <span className="text-xl sm:text-2xl font-medium text-[var(--positive)] tabular-nums block">
                   {totalInterviews > 0 ? `${averageScore}% Proficiency` : "No runs yet"}
                 </span>
               </div>
               <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
                 <span className="text-xs text-[var(--text-muted)] block">Current streak</span>
-                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
+                <span className="text-xl sm:text-2xl font-medium text-[var(--text-primary)] tabular-nums block">
                   {currentStreak} {currentStreak === 1 ? "Day" : "Days"}
                 </span>
               </div>
               <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] p-4 rounded-xl space-y-1.5">
                 <span className="text-xs text-[var(--text-muted)] block">Weakest track</span>
-                <span className="text-lg font-medium text-[var(--text-primary)] block pt-1 truncate">
+                <span className="text-base sm:text-lg font-medium text-[var(--text-primary)] block pt-1 truncate">
                   {weakArea}
                 </span>
               </div>
@@ -436,6 +436,27 @@ export default function AnalyticsView({
                         stroke="var(--bg-card)"
                         strokeWidth="1.5"
                       />
+                    );
+                  })}
+                  {angles.map((angle, idx) => {
+                    const angleRad = (angle * Math.PI) / 180 - Math.PI / 2;
+                    const labelRadius = r + 18;
+                    const lx = cx + labelRadius * Math.cos(angleRad);
+                    const ly = cy + labelRadius * Math.sin(angleRad);
+                    const shortLabels = ["Tech", "STAR", "Arch", "Product", "ATS"];
+                    return (
+                      <text
+                        key={`lbl-${idx}`}
+                        x={lx}
+                        y={ly}
+                        textAnchor="middle"
+                        dominantBaseline="middle"
+                        fill="var(--text-muted)"
+                        fontSize="10"
+                        fontFamily="var(--font-mono)"
+                      >
+                        {shortLabels[idx]}
+                      </text>
                     );
                   })}
                 </svg>

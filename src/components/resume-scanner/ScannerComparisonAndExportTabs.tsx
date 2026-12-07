@@ -84,7 +84,7 @@ export default function ScannerComparisonAndExportTabs({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 h-[500px]">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 md:h-[500px]">
           <div className="bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl flex flex-col h-full overflow-hidden">
             <div className="px-4 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-card)] flex justify-between items-center shrink-0">
               <span className="text-xs font-medium text-[var(--negative)] font-mono">Original resume output</span>

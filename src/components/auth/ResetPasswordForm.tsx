@@ -41,36 +41,29 @@ export function ResetPasswordForm({
 
   return (
     <div className="w-full max-w-[420px] mx-auto space-y-5 text-left relative z-10">
-      
-      {/* Header */}
       <div className="space-y-1.5">
-        <h2 className="text-[28px] font-medium text-[#ededed] tracking-tight leading-tight">
+        <h2 className="text-[28px] font-medium text-[var(--text-primary)] tracking-tight leading-tight">
           Set new password
         </h2>
-        <p className="text-[14px] text-[#a1a1a6]">
+        <p className="text-[14px] text-[var(--text-secondary)]">
           Enter your verification token and select a new secure password.
         </p>
       </div>
 
-      {/* Optional Success Information Notice */}
       {successNotice && (
-        <div className="p-3.5 bg-[#141415] border border-[#3b82f6]/35 text-xs text-[#60a5fa] rounded-xl leading-relaxed">
+        <div className="p-3.5 bg-[var(--bg-app)] border border-[var(--accent)]/40 text-xs text-[var(--accent-ink)] rounded-xl leading-relaxed">
           {successNotice}
         </div>
       )}
 
-      {/* Error Announcement */}
       {errorMessage && (
-        <div className="p-3.5 bg-[#141415] border border-[#e5484d]/35 rounded-xl flex items-start gap-2.5 text-xs text-[#e5484d]">
+        <div className="p-3.5 bg-[var(--bg-app)] border border-[var(--negative)]/40 rounded-xl flex items-start gap-2.5 text-xs text-[var(--negative)]">
           <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" strokeWidth={1.5} />
           <span>{errorMessage}</span>
         </div>
       )}
 
-      {/* Form */}
       <form onSubmit={handleSubmit} className="space-y-3.5">
-        
-        {/* Token Input */}
         <AuthInput
           id="reset-token"
           label="Reset token"
@@ -81,7 +74,6 @@ export function ResetPasswordForm({
           icon={KeyRound}
         />
 
-        {/* New Password */}
         <AuthInput
           id="reset-new-password"
           type={showPassword ? "text" : "password"}
@@ -93,7 +85,6 @@ export function ResetPasswordForm({
           icon={Lock}
         />
 
-        {/* Confirm Password */}
         <AuthInput
           id="reset-confirm-password"
           type={showPassword ? "text" : "password"}
@@ -108,7 +99,7 @@ export function ResetPasswordForm({
               type="button"
               onClick={() => setShowPassword(!showPassword)}
               aria-label={showPassword ? "Hide password" : "Show password"}
-              className="text-[#85858b] hover:text-[#ededed] p-1 cursor-pointer transition-colors"
+              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 cursor-pointer transition-colors"
             >
               {showPassword ? <EyeOff className="h-4 w-4" strokeWidth={1.5} /> : <Eye className="h-4 w-4" strokeWidth={1.5} />}
             </button>
@@ -122,28 +113,25 @@ export function ResetPasswordForm({
         >
           {isLoading ? (
             <>
-              <Loader2 className="h-4 w-4 animate-spin text-[#141415]" strokeWidth={1.75} />
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
               <span>Updating password...</span>
             </>
           ) : (
             <span>Update password</span>
           )}
         </button>
-
       </form>
 
-      {/* Return to Sign In */}
       <div className="text-center pt-2">
         <button
           type="button"
           onClick={onNavigateLogin}
-          className="inline-flex items-center gap-1.5 text-sm text-[#a1a1a6] hover:text-[#ededed] font-medium cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1.5 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] font-medium cursor-pointer transition-colors"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={1.5} />
           <span>Cancel and return to sign in</span>
         </button>
       </div>
-
     </div>
   );
 }

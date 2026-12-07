@@ -179,13 +179,24 @@ export default function HomeDashboard({
 
             <div className="flex items-center justify-between pt-2 border-t border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
               <span>Live voice & whiteboard ready</span>
-              <button
-                type="button"
-                onClick={onStartInterview}
-                className="font-mono text-xs text-[var(--accent-ink)] hover:underline cursor-pointer"
-              >
-                Open boardroom
-              </button>
+              <div className="flex items-center gap-3">
+                {onNavigateToCalibrate && (
+                  <button
+                    type="button"
+                    onClick={onNavigateToCalibrate}
+                    className="font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline cursor-pointer"
+                  >
+                    Audio check
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onStartInterview}
+                  className="font-mono text-xs text-[var(--accent-ink)] hover:underline cursor-pointer"
+                >
+                  Open boardroom
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -217,7 +228,7 @@ export default function HomeDashboard({
                     <div className="text-[14px] font-medium text-[var(--text-primary)]">
                       {item.title}
                     </div>
-                    <p className="text-[13px] text-[var(--text-secondary)] truncate mt-0.5">
+                    <p className="text-[13px] text-[var(--text-secondary)] line-clamp-2 mt-0.5 leading-snug">
                       {item.description}
                     </p>
                   </div>
@@ -244,9 +255,11 @@ export default function HomeDashboard({
 
             <div className="space-y-1.5">
               {targetCompanies.map((company) => (
-                <div
+                <button
                   key={company.name}
-                  className="h-9 px-2.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] flex items-center justify-between gap-3"
+                  type="button"
+                  onClick={onExploreCompanies || onStartInterview}
+                  className="w-full h-9 px-2.5 rounded-lg bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span className="w-5 h-5 rounded bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center text-[11px] font-mono text-[var(--text-primary)] shrink-0">
@@ -259,7 +272,7 @@ export default function HomeDashboard({
                   <span className="text-xs font-mono text-[var(--text-muted)] truncate">
                     {company.focus}
                   </span>
-                </div>
+                </button>
               ))}
             </div>
           </div>

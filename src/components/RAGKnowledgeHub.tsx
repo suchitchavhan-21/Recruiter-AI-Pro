@@ -565,9 +565,11 @@ export default function RAGKnowledgeHub() {
               <tbody className="divide-y divide-[var(--border-hairline)] text-[var(--text-secondary)]">
                 {documents.map((doc) => (
                   <tr key={doc.document_id} className="hover:bg-[var(--bg-raised)]/60 transition-colors">
-                    <td className="py-3 px-4 font-medium text-[var(--text-primary)] flex items-center gap-2">
-                      <FileText className="h-4 w-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
-                      <span className="truncate max-w-xs">{doc.title}</span>
+                    <td className="py-3 px-4 font-medium text-[var(--text-primary)]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <FileText className="h-4 w-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />
+                        <span className="truncate max-w-xs">{doc.title}</span>
+                      </div>
                     </td>
                     <td className="py-3 px-4">
                       <span className="px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)] text-xs font-mono text-[var(--text-secondary)]">

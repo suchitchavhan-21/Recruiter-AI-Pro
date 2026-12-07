@@ -36,7 +36,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-3 left-3 right-3 h-16 bg-[var(--bg-sidebar)] border border-[var(--border-strong)] rounded-xl flex items-center justify-between overflow-x-auto px-2 z-40 gap-1"
+      className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[var(--bg-sidebar)] border-t border-[var(--border-strong)] flex items-center overflow-x-auto snap-x px-2 z-40 gap-1"
       style={{ boxShadow: "var(--shadow-float)" }}
     >
       {menuItems.map((item) => {
@@ -48,7 +48,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
             type="button"
             aria-current={isActive ? "page" : undefined}
             onClick={() => setActiveTab(item.id)}
-            className="flex flex-col items-center justify-center min-w-[48px] flex-1 h-12 py-1 rounded-lg focus:outline-none cursor-pointer relative transition-colors"
+            className="flex flex-col items-center justify-center min-w-[60px] shrink-0 snap-start h-12 py-1 px-1.5 rounded-lg focus-visible:outline-2 cursor-pointer relative transition-colors"
           >
             <div
               className={`p-1.5 rounded-lg transition-colors ${
@@ -60,7 +60,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
               <Icon className="h-4 w-4" strokeWidth={1.5} />
             </div>
             <span
-              className={`text-[11px] leading-none mt-1 transition-colors ${
+              className={`text-[10px] leading-none mt-1 whitespace-nowrap transition-colors ${
                 isActive ? "text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)]"
               }`}
             >

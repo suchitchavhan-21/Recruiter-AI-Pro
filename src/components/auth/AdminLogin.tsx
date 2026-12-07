@@ -12,14 +12,14 @@ export function AdminLogin({ adminKey, onAdminKeyChange, onClose }: AdminLoginPr
   return (
     <div className="p-4 glass-sub-panel space-y-3 text-left">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-[#60a5fa]">
+        <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--accent-ink)]">
           <KeyRound className="h-3.5 w-3.5" strokeWidth={1.5} />
           <span>Administrator Access</span>
         </div>
         <button
           type="button"
           onClick={onClose}
-          className="text-xs text-[#85858b] hover:text-[#ededed] cursor-pointer transition-colors"
+          className="text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer transition-colors"
         >
           Hide
         </button>

@@ -73,13 +73,15 @@ export default function Sidebar({
       <div className="px-2 mb-2">
         <span className="text-xs text-[var(--text-muted)]">Workspace</span>
       </div>
-      <nav className="flex-1 space-y-1">
+      <nav aria-label="Workspace navigation" className="flex-1 space-y-1 overflow-y-auto pr-0.5">
         {menuItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
           return (
             <button
               key={item.id}
+              type="button"
+              aria-current={isActive ? "page" : undefined}
               onClick={() => setActiveTab(item.id)}
               className={`w-full h-9 flex items-center gap-2.5 px-3 rounded-lg text-[14px] transition-colors cursor-pointer ${
                 isActive
@@ -117,6 +119,7 @@ export default function Sidebar({
       <div className="border-t border-[var(--border-hairline)] pt-3 mt-auto">
         <button
           type="button"
+          aria-label={`Profile Active: ${currentUser?.name || "Candidate"}`}
           onClick={onOpenProfile}
           className="w-full flex items-center gap-3 p-2 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] cursor-pointer transition-colors text-left"
         >
@@ -134,10 +137,10 @@ export default function Sidebar({
           </div>
           <div className="flex-1 min-w-0">
             <h4 className="text-[13px] font-medium text-[var(--text-primary)] truncate">
-              {activeTab === "home" ? "Profile Active" : currentUser?.name || "Candidate"}
+              {currentUser?.name || "Candidate"}
             </h4>
             <p className="text-xs text-[var(--text-muted)] truncate font-mono">
-              {currentUser?.roleTitle || "Systems Architect"}
+              {currentUser?.role === "admin" ? "Administrator" : currentUser?.roleTitle || "Candidate Engineer"}
             </p>
           </div>
           <ChevronRight className="h-4 w-4 text-[var(--text-muted)] shrink-0" strokeWidth={1.5} />

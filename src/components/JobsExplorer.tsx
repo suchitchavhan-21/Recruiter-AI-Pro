@@ -408,6 +408,7 @@ export default function JobsExplorer({
 
                         <button
                           type="button"
+                          aria-expanded={isExpanded}
                           aria-label={isExpanded ? "Collapse role description" : "Expand role description"}
                           onClick={() => setExpandedId(isExpanded ? null : job.id)}
                           className="p-2 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
@@ -540,6 +541,7 @@ export default function JobsExplorer({
 
                         <button
                           type="button"
+                          aria-expanded={isExpanded}
                           aria-label="Toggle application notes"
                           onClick={() => setExpandedId(isExpanded ? null : app.id)}
                           className="p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
@@ -614,8 +616,9 @@ export default function JobsExplorer({
 
             <form onSubmit={handleSaveApplicationLog} className="space-y-3">
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-secondary)] font-mono">Company *</label>
+                <label htmlFor="log-app-company" className="text-xs text-[var(--text-secondary)] font-mono">Company *</label>
                 <input
+                  id="log-app-company"
                   type="text"
                   required
                   value={logCompany}
@@ -626,8 +629,9 @@ export default function JobsExplorer({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-secondary)] font-mono">Role title *</label>
+                <label htmlFor="log-app-role" className="text-xs text-[var(--text-secondary)] font-mono">Role title *</label>
                 <input
+                  id="log-app-role"
                   type="text"
                   required
                   value={logRole}
@@ -639,8 +643,9 @@ export default function JobsExplorer({
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-secondary)] font-mono">Category</label>
+                  <label htmlFor="log-app-category" className="text-xs text-[var(--text-secondary)] font-mono">Category</label>
                   <select
+                    id="log-app-category"
                     value={logCategory}
                     onChange={(e) => setLogCategory(e.target.value)}
                     className="w-full surface-input rounded-lg px-3 h-9 text-xs"
@@ -653,8 +658,9 @@ export default function JobsExplorer({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs text-[var(--text-secondary)] font-mono">Status</label>
+                  <label htmlFor="log-app-status" className="text-xs text-[var(--text-secondary)] font-mono">Status</label>
                   <select
+                    id="log-app-status"
                     value={logStatus}
                     onChange={(e) => setLogStatus(e.target.value as JobApplication["status"])}
                     className="w-full surface-input rounded-lg px-3 h-9 text-xs"
@@ -669,8 +675,9 @@ export default function JobsExplorer({
               </div>
 
               <div className="space-y-1">
-                <label className="text-xs text-[var(--text-secondary)] font-mono">Notes / referral / link</label>
+                <label htmlFor="log-app-notes" className="text-xs text-[var(--text-secondary)] font-mono">Notes / referral / link</label>
                 <textarea
+                  id="log-app-notes"
                   rows={3}
                   value={logNotes}
                   onChange={(e) => setLogNotes(e.target.value)}

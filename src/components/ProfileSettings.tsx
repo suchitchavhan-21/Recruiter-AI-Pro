@@ -28,6 +28,7 @@ import {
 import VoiceCalibrator from "./VoiceCalibrator";
 import { COUNTRY_CODES } from "./AuthPage";
 import { formatDisplayDate, formatDisplayDateTime } from "../lib/dateUtils";
+import { useEscapeClose } from "../hooks/useEscapeClose";
 
 interface ActiveSessionItem {
   id: string;
@@ -90,6 +91,7 @@ export default function ProfileSettings({
   const [editStatus, setEditStatus] = useState<{ message: string; type: "success" | "error" | "" }>({ message: "", type: "" });
   const [isUpdating, setIsUpdating] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  useEscapeClose(isPreviewOpen, () => setIsPreviewOpen(false));
 
   // Active Sessions & Account Deletion
   const [activeSessions, setActiveSessions] = useState<ActiveSessionItem[]>([]);
@@ -463,7 +465,7 @@ export default function ProfileSettings({
               {/* Avatar Selector */}
               <div className="space-y-2">
                 <label className="block text-xs text-[var(--text-secondary)] font-mono">Profile avatar</label>
-                <div className="flex items-center gap-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 w-fit">
+                <div className="flex flex-wrap items-center gap-4 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl p-3 w-full sm:w-fit">
                   <div
                     onClick={() => setIsPreviewOpen(true)}
                     className="w-14 h-14 rounded-lg overflow-hidden border border-[var(--border-strong)] hover:border-[var(--accent)] cursor-pointer transition-colors relative group/preview shrink-0 bg-[var(--bg-card)]"
@@ -732,6 +734,9 @@ export default function ProfileSettings({
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
           <div className="absolute inset-0 cursor-zoom-out" onClick={() => setIsPreviewOpen(false)} />
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Profile photo preview"
             className="relative bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl max-w-lg w-full overflow-hidden flex flex-col z-10"
             style={{ boxShadow: "var(--shadow-float)" }}
           >

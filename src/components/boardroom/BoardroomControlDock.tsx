@@ -49,7 +49,7 @@ export function BoardroomControlDock({
   return (
     <div 
       id="boardroom-control-dock"
-      className="bg-[var(--bg-card)] px-3.5 py-2 rounded-full border border-[var(--border-strong)] flex items-center justify-center gap-2 max-w-fit mx-auto transition-colors z-30"
+      className="bg-[var(--bg-card)] px-3 py-2 rounded-2xl sm:rounded-full border border-[var(--border-strong)] flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 max-w-full sm:max-w-fit mx-auto transition-colors z-30"
       style={{ boxShadow: "var(--shadow-float)" }}
     >
       {/* 1. Microphone Toggle */}

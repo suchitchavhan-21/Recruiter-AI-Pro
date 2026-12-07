@@ -223,24 +223,24 @@ export function HumanAvatar({
   const getExpressionText = () => {
     if (!isActive) {
       if (candidateIsSpeaking) {
-        if (expression === 'agreeing') return "🤝 Nodding in agreement...";
-        if (expression === 'curious') return "👂 Registering complexity...";
-        if (expression === 'smiling') return "😊 Encouraging posture...";
-        return "👂 Active listening...";
+        if (expression === 'agreeing') return "Nodding";
+        if (expression === 'curious') return "Analyzing";
+        if (expression === 'smiling') return "Encouraging";
+        return "Listening";
       }
-      return "○ Boardroom Standby";
+      return "Standby";
     }
     if (isThinking) {
-      if (id === 0) return "🤔 Formulating behavioral evaluation...";
-      if (id === 1) return "🤔 Analyzing engineering patterns...";
-      return "🤔 Measuring organizational strategic value...";
+      if (id === 0) return "Formulating prompt";
+      if (id === 1) return "Reviewing architecture";
+      return "Reviewing strategy";
     }
     if (isSpeaking) {
-      if (id === 0) return "💬 Presenting behavioral prompt...";
-      if (id === 1) return "💬 Exploring technical architecture...";
-      return "💬 Evaluating executive posture...";
+      if (id === 0) return "Behavioral prompt";
+      if (id === 1) return "Technical probe";
+      return "Executive prompt";
     }
-    return "👁️ Concentrated assessment...";
+    return "Focused";
   };
 
   const eyeSquint = (expression === 'thinking' || expression === 'curious') ? 0.82 : 1.0;
@@ -256,20 +256,13 @@ export function HumanAvatar({
     >
       {/* Executive Studio Backdrop */}
       <div className="absolute inset-0 z-0 overflow-hidden select-none pointer-events-none bg-[var(--bg-sidebar)]">
-        {/* Soft architectural dividers */}
-        <div className="absolute inset-y-0 left-1/3 w-px bg-white/[0.04]" />
-        <div className="absolute inset-y-0 right-1/3 w-px bg-white/[0.04]" />
-        <div className="absolute h-px inset-x-0 bottom-1/4 bg-white/[0.04]" />
-        
-        {/* Subtle Watermark */}
-        <div className="absolute top-3.5 right-4 opacity-15 flex items-center gap-1.5">
-          <Activity className="w-3.5 h-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
-          <span className="text-[9px] font-mono tracking-wider text-[var(--text-muted)]">STUDIO</span>
-        </div>
+        <div className="absolute inset-y-0 left-1/3 w-px bg-[var(--border-hairline)] opacity-60" />
+        <div className="absolute inset-y-0 right-1/3 w-px bg-[var(--border-hairline)] opacity-60" />
+        <div className="absolute h-px inset-x-0 bottom-1/4 bg-[var(--border-hairline)] opacity-60" />
       </div>
 
       {/* Main Avatar Stage */}
-      <div className="relative w-full h-full flex flex-col justify-center items-center z-10 pb-8 select-none">
+      <div className="relative w-full h-full flex flex-col justify-center items-center z-10 pt-6 pb-14 select-none">
         
         {/* Halo Frame around the recruiter portrait */}
         <div 
@@ -280,12 +273,12 @@ export function HumanAvatar({
                 ? "avatar-thinking-glow scale-[1.01]"
                 : candidateIsSpeaking
                   ? "avatar-listening-glow"
-                  : "ring-1 ring-white/10"
+                  : "ring-1 ring-[var(--border-hairline)]"
           }`}
           style={isActive && isSpeaking ? { transform: `scale(${1.02 + (mouthMumble * 0.002)})` } : undefined}
         >
           {/* Portrait composite frame */}
-          <div className="w-48 h-56 md:w-56 md:h-64 lg:w-64 lg:h-72 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-app)] relative select-none">
+          <div className="w-36 h-40 sm:w-44 sm:h-48 lg:w-48 lg:h-52 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-app)] relative select-none">
             
             {/* Rigged Facial Layer */}
             <div 
@@ -505,31 +498,30 @@ export function HumanAvatar({
         </div>
 
         {/* Top Floating Status */}
-        <div className="absolute top-3.5 inset-x-4 flex justify-between items-start z-20 pointer-events-none">
-          <span className={`px-2.5 py-1 rounded-md text-[10px] font-medium font-mono border flex items-center gap-1.5 transition-colors ${
+        <div className="absolute top-3 inset-x-3 flex justify-between items-center z-20 pointer-events-none">
+          <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium font-mono border flex items-center gap-1.5 transition-colors ${
             isActive && isSpeaking
               ? "bg-[var(--accent)] text-white border-transparent" 
               : isActive && isThinking
                 ? "bg-[var(--warning)] text-[#141415] border-transparent"
                 : candidateIsSpeaking
-                  ? "bg-[var(--positive)] text-[#141415] border-transparent"
+                  ? "bg-[var(--positive)] text-white border-transparent"
                   : "bg-[var(--bg-card)] text-[var(--text-muted)] border-[var(--border-hairline)]"
           }`}>
             <span className={`w-1.5 h-1.5 rounded-full ${
-              isActive && isSpeaking ? "bg-white animate-live-pulse" : isActive && isThinking ? "bg-[#141415] animate-live-pulse" : candidateIsSpeaking ? "bg-[#141415] animate-live-pulse" : "bg-[var(--text-muted)]"
+              isActive && isSpeaking ? "bg-white animate-live-pulse" : isActive && isThinking ? "bg-[#141415] animate-live-pulse" : candidateIsSpeaking ? "bg-white animate-live-pulse" : "bg-[var(--text-muted)]"
             }`} />
             <span>{isActive && isSpeaking ? "Speaking" : isActive && isThinking ? "Evaluating" : candidateIsSpeaking ? "Listening" : "Standby"}</span>
           </span>
 
-          <span className="text-[10px] font-mono text-[var(--text-secondary)] bg-[var(--bg-card)] px-2.5 py-1 rounded-md flex items-center gap-1.5 border border-[var(--border-hairline)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
-            <span>1080p</span>
+          <span className="text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-card)] px-2 py-0.5 rounded-md border border-[var(--border-hairline)]">
+            {getExpressionText()}
           </span>
         </div>
 
         {/* Bottom Nameplate */}
-        <div className="absolute bottom-3.5 inset-x-4 z-20 flex justify-between items-end pointer-events-none">
-          <div className="bg-[var(--bg-card)] px-3 py-2 rounded-lg flex items-center gap-2.5 max-w-[85%] border border-[var(--border-strong)]">
+        <div className="absolute bottom-3 inset-x-3 z-20 pointer-events-none">
+          <div className="bg-[var(--bg-card)] px-3 py-2 rounded-lg flex items-center gap-2.5 border border-[var(--border-strong)]">
             <div className="flex items-center justify-center w-6 h-6 rounded-md bg-[var(--bg-app)] border border-[var(--border-hairline)] shrink-0">
               {isActive && isSpeaking ? (
                 <div className="flex items-end gap-0.5 h-3">
@@ -542,21 +534,15 @@ export function HumanAvatar({
               )}
             </div>
             
-            <div className="flex flex-col min-w-0">
-              <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--text-primary)] leading-none truncate">{name}</span>
                 <span className="text-[10px] font-mono bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--accent-ink)] px-1.5 py-0.5 rounded shrink-0">
                   {focus}
                 </span>
               </div>
-              <span className="text-[11px] text-[var(--text-muted)] font-mono mt-1 leading-none truncate">{role}</span>
+              <span className="text-[11px] text-[var(--text-muted)] font-mono mt-1 leading-none truncate block">{role}</span>
             </div>
-          </div>
-
-          <div className="hidden sm:block max-w-[45%] text-right bg-[var(--bg-card)] border border-[var(--border-hairline)] px-2.5 py-1.5 rounded-lg">
-            <span className="text-[10px] font-mono text-[var(--text-secondary)] leading-tight block">
-              {getExpressionText()}
-            </span>
           </div>
         </div>
 

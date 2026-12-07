@@ -298,6 +298,45 @@ Requirements:
     });
   };
 
+  const styleLabels: Record<string, string> = {
+    behavioral: "STAR Behavioral",
+    technical: "Technical Core",
+    system_design: "System Design",
+    coding: "Live Coding",
+    leadership: "Engineering Leadership",
+    hybrid: "Mixed Hybrid"
+  };
+
+  const difficultyLabels: Record<string, string> = {
+    easy: "Easy · Associate",
+    medium: "Medium · L4",
+    hard: "Hard · Senior / L5",
+    faang: "FAANG Caliber",
+    staff: "Staff Engineer · L6",
+    principal: "Principal Architect · L7"
+  };
+
+  const personaLabels: Record<string, string> = {
+    mentor: "Growth Mentor",
+    architect: "Strict Architect",
+    director: "Product Director",
+    recruiter: "Behavioral Recruiter",
+    strict_faang: "Strict FAANG",
+    friendly_startup: "Friendly Startup",
+    executive: "Executive VP"
+  };
+
+  const stepLabels = [
+    "Company",
+    "Role",
+    "Requirements",
+    "Style",
+    "Difficulty",
+    "Panel",
+    "Persona",
+    "Launch"
+  ];
+
   return (
     <div className="max-w-4xl mx-auto space-y-6 animate-fade-in">
       {/* Step Header */}
@@ -336,8 +375,39 @@ Requirements:
         </div>
       </div>
 
+      {/* Clickable Step Breadcrumb Strip */}
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+        {stepLabels.map((label, idx) => {
+          const stepNum = idx + 1;
+          const isCurrent = stepNum === currentStep;
+          const canJump = stepNum < currentStep && !isAnalyzing;
+          return (
+            <button
+              key={label}
+              type="button"
+              disabled={!canJump && !isCurrent}
+              onClick={() => {
+                if (canJump) {
+                  setValidationError(null);
+                  setCurrentStep(stepNum);
+                }
+              }}
+              className={`h-7 px-2.5 rounded-md text-xs font-mono shrink-0 transition-colors border ${
+                isCurrent
+                  ? "bg-[var(--bg-raised)] border-[var(--accent)] text-[var(--text-primary)] font-medium"
+                  : canJump
+                  ? "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                  : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)] opacity-60 cursor-default"
+              }`}
+            >
+              {stepNum}. {label}
+            </button>
+          );
+        })}
+      </div>
+
       {/* Main Form Box */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 md:p-8 min-h-[440px] flex flex-col justify-between relative overflow-hidden">
+      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 md:p-8 min-h-[400px] flex flex-col justify-between relative">
         <input
           type="file"
           ref={fileInputRef}
@@ -853,17 +923,17 @@ Requirements:
 
                 <div className="flex justify-between">
                   <span className="text-[var(--text-muted)]">Interview style</span>
-                  <span className="text-[var(--accent-ink)] font-medium">{selectedStyle}</span>
+                  <span className="text-[var(--accent-ink)] font-medium">{styleLabels[selectedStyle] || selectedStyle}</span>
                 </div>
 
                 <div className="flex justify-between">
                   <span className="text-[var(--text-muted)]">Difficulty</span>
-                  <span className="text-[var(--positive)] font-medium">{selectedDifficulty}</span>
+                  <span className="text-[var(--positive)] font-medium">{difficultyLabels[selectedDifficulty] || selectedDifficulty}</span>
                 </div>
 
                 <div className="flex justify-between">
                   <span className="text-[var(--text-muted)]">Persona</span>
-                  <span className="text-[var(--text-primary)] font-medium">{selectedPersona}</span>
+                  <span className="text-[var(--text-primary)] font-medium">{personaLabels[selectedPersona] || selectedPersona}</span>
                 </div>
 
                 <div className="flex justify-between">

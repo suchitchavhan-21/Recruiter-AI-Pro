@@ -14,7 +14,8 @@ import {
   Play, 
   Square,
   HelpCircle,
-  Info
+  Info,
+  X
 } from "lucide-react";
 
 interface VoiceCalibratorProps {
@@ -424,7 +425,14 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
             : "border-[var(--accent)]/40 text-[var(--accent-ink)]"
         }`}>
           <span>{statusToast.message}</span>
-          <button onClick={() => setStatusToast(null)} className="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setStatusToast(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer p-0.5"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
         </div>
       )}
 
@@ -463,41 +471,41 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
       </div>
 
       {/* Step Tabs */}
-      <div className="grid grid-cols-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)] text-xs font-mono text-center">
+      <div className="grid grid-cols-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)] text-[11px] sm:text-xs font-mono text-center">
         <button
           onClick={() => { setActiveStep("hardware"); startMicStream(); }}
-          className={`py-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-2 ${
+          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeStep === "hardware"
               ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Activity className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
-          <span>1. Hardware Setup</span>
+          <Activity className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
+          <span className="truncate">1. Hardware Setup</span>
         </button>
 
         <button
           onClick={() => { setActiveStep("fidelity"); startMicStream(); }}
-          className={`py-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-2 ${
+          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeStep === "fidelity"
               ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Mic className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
-          <span>2. Speech Metrics</span>
+          <Mic className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
+          <span className="truncate">2. Speech Metrics</span>
         </button>
 
         <button
           onClick={() => setActiveStep("synth")}
-          className={`py-3 transition-colors cursor-pointer font-medium flex items-center justify-center gap-2 ${
+          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
             activeStep === "synth"
               ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
               : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           }`}
         >
-          <Volume2 className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.5} />
-          <span>3. Synthesis Tuner</span>
+          <Volume2 className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
+          <span className="truncate">3. Synthesis Tuner</span>
         </button>
       </div>
 

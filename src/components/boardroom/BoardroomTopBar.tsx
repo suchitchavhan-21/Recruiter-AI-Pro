@@ -45,7 +45,7 @@ export function BoardroomTopBar({
   return (
     <header 
       id="boardroom-top-bar"
-      className="bg-[var(--bg-card)] px-4 sm:px-5 py-3 rounded-xl flex items-center justify-between gap-4 border border-[var(--border-hairline)] relative z-30"
+      className="bg-[var(--bg-card)] px-4 sm:px-5 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 border border-[var(--border-hairline)] relative z-30"
     >
       {/* Left: Branding & Role Target */}
       <div className="flex items-center gap-3">

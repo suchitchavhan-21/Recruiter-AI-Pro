@@ -8,7 +8,8 @@ import {
   ArrowRight,
   Layers,
   GitBranch,
-  Archive
+  Archive,
+  X
 } from "lucide-react";
 import { SavedSTARStory, UserProfile } from "../types";
 
@@ -530,7 +531,14 @@ Requirements:
             : "border-[var(--accent)]/40 text-[var(--accent-ink)]"
         }`}>
           <span>{statusNotice.text}</span>
-          <button onClick={() => setStatusNotice(null)} className="opacity-70 hover:opacity-100 cursor-pointer">✕</button>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setStatusNotice(null)}
+            className="opacity-70 hover:opacity-100 cursor-pointer p-0.5"
+          >
+            <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+          </button>
         </div>
       )}
 

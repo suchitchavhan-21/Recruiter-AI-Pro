@@ -40,11 +40,13 @@ function ToastBanner({
 
   return (
     <div
-      className={`fixed ${topClass} right-6 z-50 px-4 py-3 rounded-xl border max-w-sm animate-slide-up flex gap-3 items-center text-xs font-mono ${toneClass}`}
+      role="status"
+      aria-live="polite"
+      className={`fixed ${topClass} right-4 sm:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl border sm:max-w-sm animate-slide-up flex gap-3 items-center text-xs font-mono ${toneClass}`}
       style={{ boxShadow: "var(--shadow-float)" }}
     >
       <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
-      <p>{notification.message}</p>
+      <p className="min-w-0 break-words">{notification.message}</p>
     </div>
   );
 }
@@ -104,10 +106,16 @@ export default function App() {
     setTheme(newTheme);
     localStorage.setItem("recruiter_theme", newTheme);
     showNotification(
-      `UI Theme switched to ${newTheme === "nordic-slate" ? "Light Mode" : "Present (Dark) Mode"}`,
+      `UI Theme switched to ${newTheme === "nordic-slate" ? "Light Mode" : "Dark Mode"}`,
       "success"
     );
   };
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove("theme-cosmic-dark", "theme-nordic-slate");
+    root.classList.add(`theme-${theme}`);
+  }, [theme]);
 
   const navigateTo = useCallback((tab: AppTab, interviewId?: string) => {
     setActiveTab(tab);
@@ -196,7 +204,7 @@ export default function App() {
 
   if (!workspace.currentUser || authResetRoute.active) {
     return (
-      <>
+      <div className={`min-h-screen theme-${theme} bg-[var(--bg-app)] text-[var(--text-primary)]`}>
         <ToastBanner notification={notification} topClass="top-5" />
         <AuthPage
           onLoginSuccess={() => {
@@ -214,13 +222,13 @@ export default function App() {
             setAuthResetRoute({ active: false, token: "" });
           }}
         />
-      </>
+      </div>
     );
   }
 
   if (workspace.currentUser && interviewFlow.activeSessionQuestions) {
     return (
-      <>
+      <div className={`min-h-screen w-full theme-${theme} bg-[var(--bg-app)] text-[var(--text-primary)]`}>
         <ToastBanner notification={notification} topClass="top-5" />
         {interviewFlow.isEvaluationLoading && <EvaluationLoadingState fullscreen />}
         <WorkspaceErrorBoundary
@@ -247,14 +255,26 @@ export default function App() {
             }}
           />
         </WorkspaceErrorBoundary>
-      </>
+      </div>
     );
   }
 
   const currentUser = workspace.currentUser;
+  const tabTitleMap: Record<AppTab, string> = {
+    home: "Overview",
+    interview: "Interview Studio",
+    rag: "RAG Knowledge",
+    resume: "Resume Scanner",
+    jobs: "Roles & Tracker",
+    dashboard: "Analytics",
+    study: "Study Hub",
+    calibrate: "Voice Calibration",
+    profile: "Profile & Settings",
+    admin: "Admin Console"
+  };
 
   return (
-    <div className={`flex min-h-screen text-[var(--text-main,#F4F4F5)] font-sans theme-${theme} bg-[var(--bg-app,#09090B)]`}>
+    <div className={`flex min-h-screen text-[var(--text-primary)] font-sans theme-${theme} bg-[var(--bg-app)]`}>
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSetTab}
@@ -263,13 +283,28 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
-        <header className="sticky top-0 z-40 h-14 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-6 flex items-center justify-between">
-          <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
-            <span className="font-mono">Session ready</span>
+        <header className="sticky top-0 z-40 h-14 bg-[var(--bg-app)] border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="md:hidden w-7 h-7 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 16 16"
+                fill="none"
+                aria-hidden="true"
+                className="text-[var(--accent-ink)]"
+              >
+                <rect x="2" y="2" width="5" height="12" rx="1.5" stroke="currentColor" strokeWidth="1.5" />
+                <path d="M10 4.5H14M10 8H13M10 11.5H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+              </svg>
+            </div>
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] shrink-0 hidden md:inline-block" />
+            <span className="text-xs font-mono text-[var(--text-secondary)] truncate">
+              {tabTitleMap[activeTab] || "Workspace"}
+            </span>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="flex items-center gap-1 bg-[var(--bg-raised)] border border-[var(--border-hairline)] p-1 rounded-lg">
               <button
                 type="button"
@@ -299,7 +334,11 @@ export default function App() {
               </button>
             </div>
 
-            <div className="flex items-center gap-2 bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-3 py-1.5 rounded-lg">
+            <button
+              type="button"
+              onClick={() => handleSetTab("profile")}
+              className="flex items-center gap-2 bg-[var(--bg-raised)] hover:border-[var(--border-strong)] border border-[var(--border-hairline)] px-2.5 sm:px-3 py-1.5 rounded-lg cursor-pointer transition-colors"
+            >
               <div className="w-5 h-5 rounded-full overflow-hidden bg-[var(--bg-card)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
                 {currentUser.profilePhoto ? (
                   <img
@@ -314,14 +353,15 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <span className="text-xs font-mono text-[var(--text-primary)]">
-                Candidate: {currentUser.name}
+              <span className="text-xs font-mono text-[var(--text-primary)] truncate max-w-[110px] sm:max-w-[200px]">
+                <span className="hidden sm:inline text-[var(--text-muted)]">Candidate: </span>
+                {currentUser.name}
               </span>
-            </div>
+            </button>
           </div>
         </header>
 
-        <main className="flex-1 flex flex-col p-6 max-w-[1440px] w-full mx-auto space-y-6">
+        <main className="flex-1 flex flex-col p-4 sm:p-6 max-w-[1440px] w-full mx-auto space-y-6">
           <ToastBanner notification={notification} topClass="top-18" />
 
           {interviewFlow.isEvaluationLoading && <EvaluationLoadingState />}
@@ -458,19 +498,17 @@ export default function App() {
             </Suspense>
           </WorkspaceErrorBoundary>
 
-          {activeTab === "profile" && (
-            <footer
-              id="recruiter-footer"
-              className="mt-auto pt-6 pb-2 border-t border-[#1F2937]/40 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 font-mono tracking-wide gap-2"
-            >
-              <span>&copy; {new Date().getFullYear()} Recruiter AI Pro. All rights reserved.</span>
-              <div className="flex gap-3 text-[10px] text-slate-600">
-                <span>Session Auth &amp; Security Controls Active</span>
-                <span>•</span>
-                <span>SQLite Workspace</span>
-              </div>
-            </footer>
-          )}
+          <footer
+            id="recruiter-footer"
+            className="mt-auto pt-6 pb-2 border-t border-[var(--border-hairline)] flex flex-col sm:flex-row items-center justify-between text-[11px] text-[var(--text-muted)] font-mono tracking-wide gap-2"
+          >
+            <span>&copy; {new Date().getFullYear()} Recruiter AI Pro. All rights reserved.</span>
+            <div className="flex gap-3 text-[11px] text-[var(--text-muted)]">
+              <span>Session Auth &amp; Security Controls Active</span>
+              <span>·</span>
+              <span>SQLite Workspace</span>
+            </div>
+          </footer>
         </main>
       </div>
 

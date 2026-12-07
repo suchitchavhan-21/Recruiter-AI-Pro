@@ -18,9 +18,9 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
         {(label || labelRight) && (
           <div className="flex items-center justify-between">
             {label && (
-              <label 
-                htmlFor={id} 
-                className="block text-xs font-medium text-[#a1a1a6]"
+              <label
+                htmlFor={id}
+                className="block text-xs font-medium text-[var(--text-secondary)]"
               >
                 {label}
               </label>
@@ -31,7 +31,7 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
 
         <div className="relative">
           {Icon && (
-            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#85858b] pointer-events-none flex items-center justify-center">
+            <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] pointer-events-none flex items-center justify-center">
               <Icon className="h-4 w-4" strokeWidth={1.5} />
             </div>
           )}
@@ -40,11 +40,11 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
             ref={ref}
             id={id}
             className={`
-              w-full h-[44px] bg-[#141415] border rounded-[8px] text-sm text-[#ededed] placeholder-[#85858b]
-              transition-colors duration-150 focus:outline-none focus:border-[#3b82f6]
+              w-full h-[44px] bg-[var(--bg-app)] border rounded-[8px] text-sm text-[var(--text-primary)] placeholder-[var(--text-muted)]
+              transition-colors duration-150 focus:outline-none focus:border-[var(--accent)]
               ${Icon ? "pl-10" : "pl-3.5"}
               ${rightAction ? "pr-11" : "pr-3.5"}
-              ${error ? "border-[#e5484d] focus:border-[#e5484d]" : "border-white/12"}
+              ${error ? "border-[var(--negative)] focus:border-[var(--negative)]" : "border-[var(--border-strong)]"}
               ${className}
             `}
             {...props}
@@ -58,11 +58,11 @@ export const AuthInput = forwardRef<HTMLInputElement, AuthInputProps>(
         </div>
 
         {error ? (
-          <p className="text-xs text-[#e5484d] font-medium flex items-center gap-1" role="alert">
+          <p className="text-xs text-[var(--negative)] font-medium flex items-center gap-1" role="alert">
             {error}
           </p>
         ) : helperText ? (
-          <p className="text-xs text-[#85858b]">
+          <p className="text-xs text-[var(--text-muted)]">
             {helperText}
           </p>
         ) : null}
