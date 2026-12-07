@@ -47,13 +47,18 @@ export class WorkspaceErrorBoundary extends React.Component<
     return (
       <div
         role="alert"
-        className="max-w-lg mx-auto my-12 p-6 bg-[var(--bg-card)] rounded-xl border border-[var(--negative)]/40 space-y-4 text-center"
+        className="max-w-lg mx-auto my-12 p-7 neural-surface rounded-2xl border border-[var(--negative)]/35 space-y-4 text-center"
       >
-        <div className="w-11 h-11 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-[var(--negative)] flex items-center justify-center mx-auto">
-          <AlertTriangle className="h-5 w-5" strokeWidth={1.5} />
+        <div className="w-11 h-11 rounded-xl bg-[rgba(248,113,113,0.1)] border border-[var(--negative)]/35 text-[var(--negative)] flex items-center justify-center mx-auto">
+          <AlertTriangle className="h-5 w-5" strokeWidth={1.6} />
         </div>
-        <div className="space-y-1">
-          <h3 className="text-sm font-medium text-[var(--text-primary)]">Workspace Module Interrupted</h3>
+        <div className="space-y-1.5">
+          <h3
+            className="text-base font-semibold text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Workspace Module Interrupted
+          </h3>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             A component encountered an unexpected state. Your saved SQLite records remain intact.
           </p>
@@ -64,9 +69,9 @@ export class WorkspaceErrorBoundary extends React.Component<
         <button
           type="button"
           onClick={this.handleRecover}
-          className="h-9 px-4 btn-primary rounded-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          className="h-10 px-5 btn-primary rounded-xl text-xs font-medium inline-flex items-center gap-2 cursor-pointer"
         >
-          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} />
           <span>Recover Workspace</span>
         </button>
       </div>

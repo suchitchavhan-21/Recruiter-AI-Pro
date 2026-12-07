@@ -25,6 +25,7 @@ import {
   X
 } from "lucide-react";
 import { UserProfile } from "../../types";
+import { NeuralBrandMark } from "../neural/NeuralPrimitives";
 
 export type AdminSectionId =
   | "overview"
@@ -173,18 +174,17 @@ export function AdminNeuralSidebar({
         <div className="h-16 px-3.5 border-b border-[rgba(186,206,240,0.08)] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[#0b1327] border border-[rgba(186,206,240,0.16)] flex items-center justify-center shrink-0">
-              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <circle cx="5" cy="14" r="2.2" fill="#60A5FA" />
-                <circle cx="15" cy="6" r="2.2" fill="#DFB95B" />
-                <path d="M6.8 12.6C9.4 10.6 10.6 9.4 13.2 7.4" stroke="#98A6BD" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
+              <NeuralBrandMark size={18} />
             </div>
             {!collapsed && (
               <div className="min-w-0">
-                <span className="text-[14px] font-semibold text-[#F3F6FB] tracking-[-0.015em] block truncate">
+                <span
+                  className="text-[14px] font-semibold text-[#F3F6FB] tracking-[-0.015em] block truncate"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   AI Recruiter Pro
                 </span>
-                <span className="text-[11px] text-[#65748E] block truncate">
+                <span className="text-[11px] text-[#7B8BA6] block truncate">
                   Admin Console
                 </span>
               </div>
@@ -232,10 +232,15 @@ export function AdminNeuralSidebar({
           <aside className="relative w-72 max-w-[85vw] h-full neural-sidebar-surface flex flex-col z-10">
             <div className="h-16 px-4 border-b border-[rgba(148,179,232,0.12)] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#3B82F6] to-[#1D4ED8] flex items-center justify-center">
-                  <span className="w-2 h-2 rounded-full bg-[#E5C158]" />
+                <div className="w-8 h-8 rounded-lg bg-[#0b1327] border border-[rgba(186,206,240,0.16)] flex items-center justify-center shrink-0">
+                  <NeuralBrandMark size={18} />
                 </div>
-                <span className="text-sm font-semibold text-[#F4F7FC]">AI Recruiter Pro</span>
+                <span
+                  className="text-sm font-semibold text-[#F4F7FC]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  AI Recruiter Pro
+                </span>
               </div>
               <button
                 type="button"
@@ -357,17 +362,12 @@ export function AdminNeuralTopbar({
         </div>
 
         <div
-          className="hidden sm:inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[rgba(15,26,45,0.72)] border border-[rgba(148,179,232,0.16)] text-[11px] font-mono"
+          className={`hidden sm:inline-flex items-center text-[11px] font-mono ${
+            systemHealthy ? "text-[#34D399]" : "text-[#E5C158]"
+          }`}
           title="Live backend & SQLite status"
         >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              systemHealthy
-                ? "bg-[#34D399] shadow-[0_0_8px_#34D399]"
-                : "bg-[#E5C158] shadow-[0_0_8px_#E5C158]"
-            }`}
-          />
-          <span className="text-[#A2AEC1]">{systemHealthy ? "Systems Nominal" : "Attention"}</span>
+          <span>{systemHealthy ? "Systems Nominal" : "Attention"}</span>
         </div>
 
         <button
@@ -454,7 +454,7 @@ export function AdminNeuralTopbar({
             <div className="absolute right-0 mt-2 w-64 neural-glass rounded-2xl p-3 space-y-2 z-40">
               <div className="px-2 py-1.5 border-b border-[rgba(148,179,232,0.12)]">
                 <p className="text-xs font-medium text-[#F4F7FC] truncate">{currentUser.email}</p>
-                <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-mono neural-gold-pill">
+                <span className="inline-block mt-1 text-[10px] font-mono text-[#DFB95B]">
                   {currentUser.roleTitle || currentUser.role}
                 </span>
               </div>

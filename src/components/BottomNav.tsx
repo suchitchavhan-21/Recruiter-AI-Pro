@@ -1,4 +1,5 @@
 import React from "react";
+import { motion } from "motion/react";
 import {
   LayoutDashboard,
   Mic,
@@ -11,6 +12,7 @@ import {
   ShieldAlert
 } from "lucide-react";
 import { UserProfile, isClientAdminRole } from "../types";
+import { NEURAL_EASE } from "./neural/NeuralPrimitives";
 
 interface BottomNavProps {
   activeTab: string;
@@ -36,7 +38,7 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
   return (
     <nav
       aria-label="Mobile navigation"
-      className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#060a15]/92 backdrop-blur-md border-t border-[var(--border-strong)] flex items-center overflow-x-auto snap-x px-2 z-40 gap-1"
+      className="md:hidden fixed bottom-0 inset-x-0 h-16 bg-[#050914]/92 backdrop-blur-xl border-t border-[var(--border-strong)] flex items-center overflow-x-auto snap-x px-2 z-40 gap-1"
       style={{ boxShadow: "var(--shadow-float)" }}
     >
       {menuItems.map((item) => {
@@ -48,19 +50,25 @@ export default function BottomNav({ activeTab, setActiveTab, currentUser }: Bott
             type="button"
             aria-current={isActive ? "page" : undefined}
             onClick={() => setActiveTab(item.id)}
-            className="flex flex-col items-center justify-center min-w-[60px] shrink-0 snap-start h-12 py-1 px-1.5 rounded-lg focus-visible:outline-2 cursor-pointer relative transition-colors"
+            className="flex flex-col items-center justify-center min-w-[60px] shrink-0 snap-start h-12 py-1 px-1.5 rounded-xl focus-visible:outline-2 cursor-pointer relative transition-colors"
           >
+            {isActive && (
+              <motion.span
+                layoutId="neural-bottomnav-active"
+                transition={{ duration: 0.2, ease: NEURAL_EASE }}
+                className="absolute inset-x-1 inset-y-0.5 rounded-xl bg-[rgba(59,130,246,0.14)] border border-[rgba(123,176,255,0.28)]"
+                aria-hidden="true"
+              />
+            )}
             <div
-              className={`p-1.5 rounded-lg transition-colors ${
-                isActive
-                  ? "text-[var(--accent-ink)] bg-[var(--bg-raised)]"
-                  : "text-[var(--text-muted)]"
+              className={`relative z-10 p-1 rounded-lg transition-colors ${
+                isActive ? "text-[var(--accent-ink)]" : "text-[var(--text-muted)]"
               }`}
             >
-              <Icon className="h-4 w-4" strokeWidth={1.5} />
+              <Icon className="h-4 w-4" strokeWidth={1.6} />
             </div>
             <span
-              className={`text-[10px] leading-none mt-1 whitespace-nowrap transition-colors ${
+              className={`relative z-10 text-[10px] leading-none mt-0.5 whitespace-nowrap transition-colors ${
                 isActive ? "text-[var(--text-primary)] font-medium" : "text-[var(--text-muted)]"
               }`}
             >

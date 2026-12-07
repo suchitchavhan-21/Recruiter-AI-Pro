@@ -12,6 +12,7 @@ import {
   X
 } from "lucide-react";
 import { SavedSTARStory, UserProfile } from "../types";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface StudyHubProps {
   currentUser: UserProfile | null;
@@ -545,44 +546,45 @@ Requirements:
       {/* Tab selection header */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
-            Study & Preparation Hub
+          <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
+            Structured interview preparation
+          </span>
+          <h2
+            className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Study &amp; Preparation Hub
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
             Build STAR story sheets, browse role templates, review system design notes, and practice core patterns.
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full">
-          {[
+        <NeuralSegmentedTabs
+          layoutId="study-hub-tabs"
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          options={[
             { id: "star_builder", label: "STAR Worksheet" },
             { id: "templates", label: "Role Templates" },
             { id: "system_design", label: "System Design" },
             { id: "algorithmic", label: "Algorithms" },
             { id: "behavioral_bank", label: "Answer Bank" }
-          ].map((sub) => (
-            <button
-              key={sub.id}
-              onClick={() => setActiveSubTab(sub.id as any)}
-              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors cursor-pointer ${
-                activeSubTab === sub.id
-                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              {sub.label}
-            </button>
-          ))}
-        </div>
+          ]}
+        />
       </div>
 
       {/* SUB-TAB 1: STAR STORY WORKSHEET BUILDER */}
       {activeSubTab === "star_builder" && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
+          <div className="lg:col-span-7 bento-card relative overflow-hidden p-6 space-y-5">
+            <div className="neural-pathway-accent-line" />
             <div>
-              <span className="text-xs font-mono text-[var(--text-muted)]">STAR worksheet</span>
-              <h3 className="text-[var(--text-primary)] text-base font-medium tracking-tight mt-0.5">
+              <span className="text-xs font-mono text-[var(--accent-ink)]">STAR worksheet</span>
+              <h3
+                className="text-[var(--text-primary)] text-base font-semibold tracking-tight mt-0.5"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 Story Optimization Worksheet
               </h3>
             </div>
@@ -674,10 +676,16 @@ Requirements:
 
           <div className="lg:col-span-5 space-y-6">
             {evaluation ? (
-              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
+              <div className="bento-card relative overflow-hidden p-6 space-y-4">
+                <div className="neural-pathway-accent-line" />
                 <div className="flex justify-between items-center border-b border-[var(--border-hairline)] pb-3">
-                  <h4 className="text-sm font-medium text-[var(--text-primary)]">STAR Scorecard</h4>
-                  <span className="px-2.5 py-0.5 bg-[var(--bg-app)] border border-[var(--positive)]/40 text-[var(--positive)] text-xs font-medium rounded-md font-mono">
+                  <h4
+                    className="text-sm font-semibold text-[var(--text-primary)]"
+                    style={{ fontFamily: "var(--font-display)" }}
+                  >
+                    STAR Scorecard
+                  </h4>
+                  <span className="text-[var(--positive)] text-xs font-medium font-mono tabular-nums">
                     {evaluation.overallRating}
                   </span>
                 </div>
@@ -730,11 +738,16 @@ Requirements:
                 </button>
               </div>
             ) : (
-              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl text-center space-y-3 h-full flex flex-col justify-center items-center py-16">
+              <div className="bento-card p-6 text-center space-y-3 h-full flex flex-col justify-center items-center py-16">
                 <div className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] flex items-center justify-center">
-                  <FileText className="h-5 w-5 text-[var(--text-muted)]" strokeWidth={1.5} />
+                  <FileText className="h-5 w-5 text-[var(--accent-ink)]" strokeWidth={1.5} />
                 </div>
-                <h4 className="text-sm font-medium text-[var(--text-primary)]">Grading console ready</h4>
+                <h4
+                  className="text-sm font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Grading console ready
+                </h4>
                 <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto leading-relaxed">
                   Draft your Situation, Task, Action, and Result fields on the left to generate structured feedback and a benchmark rewrite.
                 </p>
@@ -747,7 +760,7 @@ Requirements:
       {/* SUB-TAB 2: ROLE TEMPLATES PAGE */}
       {activeSubTab === "templates" && (
         <div className="space-y-6 animate-fade-in">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl space-y-4">
+          <div className="bento-card p-5 space-y-4">
             <p className="text-xs text-[var(--text-secondary)]">
               Browse pre-configured role expectations across 9 tracks. Select a template to seed an interview session.
             </p>
@@ -786,13 +799,13 @@ Requirements:
               return (
                 <div
                   key={tmpl.id}
-                  className={`bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 flex flex-col justify-between min-h-[400px] transition-colors ${
+                  className={`bento-card neural-card-interactive p-5 flex flex-col justify-between min-h-[400px] ${
                     isExpanded ? "md:col-span-2 lg:col-span-3 border-[var(--accent)]" : ""
                   }`}
                 >
                   <div className="space-y-4">
                     <div className="flex justify-between items-center">
-                      <span className="text-xs font-mono text-[var(--accent-ink)] px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)]">
+                      <span className="text-xs font-mono text-[var(--accent-ink)]">
                         {tmpl.categoryLabel}
                       </span>
                       <span className="text-xs text-[var(--text-muted)] font-mono">
@@ -801,7 +814,12 @@ Requirements:
                     </div>
 
                     <div className="space-y-1">
-                      <h4 className="text-base font-medium text-[var(--text-primary)] leading-snug">{tmpl.role}</h4>
+                      <h4
+                        className="text-base font-semibold text-[var(--text-primary)] leading-snug"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        {tmpl.role}
+                      </h4>
                       <span className="text-xs text-[var(--text-muted)] font-mono block">{tmpl.department}</span>
                     </div>
 
@@ -916,12 +934,16 @@ Requirements:
       {/* SUB-TAB 3: SYSTEM DESIGN COMPENDIUM */}
       {activeSubTab === "system_design" && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
-            <span className="text-xs font-mono text-[var(--accent-ink)] bg-[var(--bg-app)] px-2.5 py-1 border border-[var(--border-hairline)] rounded inline-block">
+          <div className="bento-card relative overflow-hidden p-6 space-y-3">
+            <div className="neural-pathway-accent-line" />
+            <span className="text-xs font-mono text-[var(--accent-ink)] block">
               Distributed caching
             </span>
-            <h4 className="text-base font-medium text-[var(--text-primary)]">
-              Consistent Hashing & Dynamic Ring Topology
+            <h4
+              className="text-base font-semibold text-[var(--text-primary)]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Consistent Hashing &amp; Dynamic Ring Topology
             </h4>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
               When scaling Redis clusters under high concurrency, standard hash mod allocation causes widespread cache misses when nodes are added. Consistent hashing maps nodes and keys onto a ring so only K/N keys move on rebalance.
@@ -934,11 +956,15 @@ Requirements:
             </div>
           </div>
 
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
-            <span className="text-xs font-mono text-[var(--positive)] bg-[var(--bg-app)] px-2.5 py-1 border border-[var(--border-hairline)] rounded inline-block">
+          <div className="bento-card relative overflow-hidden p-6 space-y-3">
+            <div className="neural-pathway-accent-line" />
+            <span className="text-xs font-mono text-[var(--positive)] block">
               API operations
             </span>
-            <h4 className="text-base font-medium text-[var(--text-primary)]">
+            <h4
+              className="text-base font-semibold text-[var(--text-primary)]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
               Token Bucket Rate Limiting Architecture
             </h4>
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
@@ -956,10 +982,14 @@ Requirements:
 
       {/* SUB-TAB 4: ALGORITHMIC CORE */}
       {activeSubTab === "algorithmic" && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
+        <div className="bento-card relative overflow-hidden p-6 space-y-5">
+          <div className="neural-pathway-accent-line" />
           <div className="space-y-1">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Interviewer patterns</span>
-            <h3 className="text-[var(--text-primary)] text-base font-medium tracking-tight">
+            <span className="text-xs font-mono text-[var(--accent-ink)]">Interviewer patterns</span>
+            <h3
+              className="text-[var(--text-primary)] text-base font-semibold tracking-tight"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
               Algorithmic Problem-Solving Reference
             </h3>
           </div>
@@ -1002,7 +1032,7 @@ Requirements:
             savedStarStories.map((story) => (
               <div
                 key={story.id}
-                className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl space-y-4"
+                className="bento-card p-5 space-y-4"
               >
                 <div className="flex justify-between items-start gap-4 border-b border-[var(--border-hairline)] pb-3">
                   <div>
@@ -1059,11 +1089,16 @@ Requirements:
               </div>
             ))
           ) : (
-            <div className="p-8 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-3 py-16">
+            <div className="p-8 text-center bento-card space-y-3 py-16">
               <div className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] mx-auto flex items-center justify-center">
-                <Archive className="h-5 w-5 text-[var(--text-muted)]" strokeWidth={1.5} />
+                <Archive className="h-5 w-5 text-[var(--accent-ink)]" strokeWidth={1.5} />
               </div>
-              <h4 className="text-sm font-medium text-[var(--text-primary)]">Answer bank empty</h4>
+              <h4
+                className="text-sm font-semibold text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Answer bank empty
+              </h4>
               <p className="text-xs text-[var(--text-secondary)] max-w-xs mx-auto leading-relaxed">
                 Save formatted STAR stories from the STAR Worksheet tab to build your behavioral library.
               </p>

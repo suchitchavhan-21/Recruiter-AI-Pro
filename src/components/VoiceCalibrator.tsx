@@ -17,6 +17,7 @@ import {
   Info,
   X
 } from "lucide-react";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface VoiceCalibratorProps {
   onCalibrationComplete?: (settings: {
@@ -420,7 +421,8 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
   };
 
   return (
-    <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl overflow-hidden space-y-0 animate-fade-in max-w-3xl mx-auto">
+    <div className="bento-card relative overflow-hidden space-y-0 animate-fade-in max-w-3xl mx-auto">
+      <div className="neural-pathway-accent-line" />
       {/* Toast Notification Banner */}
       {statusToast && (
         <div className={`p-3.5 border-b bg-[var(--bg-app)] text-xs flex items-center justify-between gap-3 animate-fade-in ${
@@ -449,8 +451,11 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
             <span className="p-1.5 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--accent-ink)]">
               <Sliders className="h-4 w-4" strokeWidth={1.5} />
             </span>
-            <h3 className="text-lg font-medium text-[var(--text-primary)] tracking-tight">
-              Voice & Microphone Calibration
+            <h3
+              className="text-lg font-semibold text-[var(--text-primary)] tracking-tight"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Voice &amp; Microphone Calibration
             </h3>
           </div>
           <p className="text-xs text-[var(--text-secondary)]">
@@ -458,61 +463,35 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs font-mono">
-          <span
-            className={`px-3 py-1 rounded-lg border flex items-center gap-2 ${
-              micStream
-                ? "bg-[var(--bg-app)] border-[var(--positive)]/40 text-[var(--positive)]"
-                : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)]"
-            }`}
-          >
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                micStream ? "bg-[var(--positive)] animate-live-pulse" : "bg-[var(--text-muted)]"
-              }`}
-            />
-            <span>{micStream ? "Hardware connected" : "Hardware offline"}</span>
-          </span>
+        <div className="flex items-center gap-2 text-xs font-mono shrink-0">
+          {micStream ? (
+            <span className="inline-flex items-center gap-2 text-[var(--positive)]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)] animate-live-pulse" />
+              <span>Hardware connected</span>
+            </span>
+          ) : (
+            <span className="text-[var(--text-muted)]">Hardware offline</span>
+          )}
         </div>
       </div>
 
       {/* Step Tabs */}
-      <div className="grid grid-cols-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)] text-[11px] sm:text-xs font-mono text-center">
-        <button
-          onClick={() => { setActiveStep("hardware"); startMicStream(); }}
-          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
-            activeStep === "hardware"
-              ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
-              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <Activity className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
-          <span className="truncate">1. Hardware Setup</span>
-        </button>
-
-        <button
-          onClick={() => { setActiveStep("fidelity"); startMicStream(); }}
-          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer border-r border-[var(--border-hairline)] font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
-            activeStep === "fidelity"
-              ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
-              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <Mic className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
-          <span className="truncate">2. Speech Metrics</span>
-        </button>
-
-        <button
-          onClick={() => setActiveStep("synth")}
-          className={`py-3 px-1.5 sm:px-3 transition-colors cursor-pointer font-medium flex items-center justify-center gap-1.5 sm:gap-2 ${
-            activeStep === "synth"
-              ? "bg-[var(--bg-card)] text-[var(--text-primary)] border-b-2 border-b-[var(--accent)]"
-              : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-          }`}
-        >
-          <Volume2 className="h-3.5 w-3.5 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
-          <span className="truncate">3. Synthesis Tuner</span>
-        </button>
+      <div className="px-6 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)]/65 overflow-x-auto">
+        <NeuralSegmentedTabs
+          layoutId="voice-calibrator-steps"
+          activeId={activeStep}
+          onChange={(step) => {
+            setActiveStep(step);
+            if (step === "hardware" || step === "fidelity") {
+              startMicStream();
+            }
+          }}
+          options={[
+            { id: "hardware", label: "1. Hardware Setup", icon: Activity },
+            { id: "fidelity", label: "2. Speech Metrics", icon: Mic },
+            { id: "synth", label: "3. Synthesis Tuner", icon: Volume2 }
+          ]}
+        />
       </div>
 
       {/* Main Calibration Workshop Content */}
@@ -563,7 +542,7 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
                 <div className="space-y-2">
                   <div className="h-3 bg-[var(--bg-card)] rounded-full overflow-hidden border border-[var(--border-hairline)] relative">
                     <div
-                      className="h-full bg-[var(--accent)]"
+                      className="h-full bg-gradient-to-r from-[#3b82f6] via-[#7bb0ff] to-[#dfb95b]"
                       style={{ width: `${audioLevel * 100}%`, transition: "width 75ms linear" }}
                     />
                     <div
@@ -647,7 +626,7 @@ export default function VoiceCalibrator({ onCalibrationComplete }: VoiceCalibrat
                 <label className="text-xs font-mono text-[var(--text-muted)]">Read aloud</label>
                 <span className="text-xs text-[var(--accent-ink)] font-mono">Calibration prompt</span>
               </div>
-              <p className="text-sm font-medium text-[var(--text-primary)] select-none pl-3 border-l-2 border-[var(--accent)] leading-relaxed">
+              <p className="text-sm font-medium text-[var(--text-primary)] select-none p-3.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-strong)] leading-relaxed">
                 "{targetSentence}"
               </p>
             </div>

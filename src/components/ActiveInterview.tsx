@@ -18,6 +18,7 @@ import { BoardroomDrawer } from "./boardroom/BoardroomDrawer";
 import { PresentationModal } from "./boardroom/PresentationModal";
 import { ExitConfirmModal } from "./boardroom/ExitConfirmModal";
 import { AudioSettingsModal } from "./boardroom/AudioSettingsModal";
+import { NeuralPathwayCanvas } from "./neural/NeuralPathwayCanvas";
 import { MessageSquare, Smile } from "lucide-react";
 
 interface ActiveInterviewProps {
@@ -809,8 +810,13 @@ export default function ActiveInterview({
   return (
     <div 
       id="active-interview-boardroom"
-      className="boardroom-stage min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto"
+      className="boardroom-stage relative min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto"
     >
+      <NeuralPathwayCanvas
+        intensity="boardroom"
+        activityLevel={isSpeaking || isListening || liveVoiceStatus === "live" ? 0.65 : 0.1}
+      />
+
       {/* 1. TOP BAR */}
       <BoardroomTopBar 
         companyName={companyName}
@@ -834,7 +840,8 @@ export default function ActiveInterview({
         <div className={`${sidebarType ? "lg:col-span-8" : "lg:col-span-12"} space-y-4 transition-all duration-500`}>
           
           {/* Executive Panelists Stage Frame */}
-          <div className="bg-[var(--bg-card)] rounded-xl p-3 sm:p-4 border border-[var(--border-hairline)] relative overflow-hidden flex flex-col justify-between gap-3">
+          <div className="liquid-glass-medium rounded-xl p-3 sm:p-4 relative overflow-hidden flex flex-col justify-between gap-3">
+            <div className="neural-pathway-accent-line" aria-hidden="true" />
             
             {/* Floating Reactions Overlay */}
             <div className="absolute inset-0 pointer-events-none z-30 overflow-hidden">
@@ -1016,8 +1023,7 @@ export default function ActiveInterview({
         {/* Emoji Reactions Picker Bar */}
         {showEmojiPicker && (
           <div
-            className="flex items-center justify-center gap-2 bg-[var(--bg-card)] p-2 rounded-full border border-[var(--border-strong)] max-w-fit mx-auto animate-slide-up"
-            style={{ boxShadow: "var(--shadow-float)" }}
+            className="flex items-center justify-center gap-2 liquid-glass-dock p-2 rounded-full max-w-fit mx-auto animate-slide-up"
           >
             {["👍", "👏", "💡", "🎯", "🚀", "❤️"].map((emoji) => (
               <button
@@ -1054,8 +1060,7 @@ export default function ActiveInterview({
           <button
             id="btn-trigger-emoji-picker"
             onClick={() => setShowEmojiPicker(!showEmojiPicker)}
-            className="p-2.5 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--warning)] rounded-full border border-[var(--border-strong)] transition-colors cursor-pointer"
-            style={{ boxShadow: "var(--shadow-float)" }}
+            className="p-2.5 liquid-glass-dock hover:bg-[var(--bg-raised)] text-[var(--accent-gold)] rounded-full transition-colors cursor-pointer"
             title="React with Emoji"
           >
             <Smile className="w-4 h-4" strokeWidth={1.5} />

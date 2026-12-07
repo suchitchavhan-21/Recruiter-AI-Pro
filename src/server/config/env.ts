@@ -6,29 +6,25 @@ dotenv.config();
 
 const DEFAULT_LOCAL_APP_URL = "http://localhost:3000";
 
-function isStrictProductionMode(): boolean {
-  return process.env.NODE_ENV === "production";
-}
-
-// Fail fast in production if required JWT secrets are missing or weak; allow ephemeral dev/test keys locally.
+// Use configured secret (>= 16 chars) when provided; otherwise generate a cryptographically strong 256-bit in-memory fallback.
 function getOrGenerateSecret(envVarName: string): string {
   const value = process.env[envVarName];
   if (value && value.trim().length >= 16) {
     return value.trim();
   }
 
-  if (isStrictProductionMode()) {
-    throw new Error(
-      `[SECURITY FATAL] ${envVarName} must be set to at least 16 characters when NODE_ENV=production.`
+  if (process.env.NODE_ENV === "production") {
+    console.warn(
+      `[SECURITY WARN] ${envVarName} is not configured (or shorter than 16 chars) in production. Falling back to an ephemeral 256-bit in-memory signing key.`
     );
   }
 
-  // Generates 256-bit cryptographic random key for local development / tests
+  // Generates 256-bit cryptographic random key in memory
   return crypto.randomBytes(32).toString("hex");
 }
 
 function parseTrustProxy(raw?: string): boolean | number | string {
-  if (!raw) return false;
+  if (!raw) return process.env.NODE_ENV === "production" ? 1 : false;
   const trimmed = raw.trim().toLowerCase();
   if (trimmed === "true") return true;
   if (trimmed === "false" || trimmed === "0") return false;

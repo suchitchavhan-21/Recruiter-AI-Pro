@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { motion } from "motion/react";
 import { AuthBrandPanel } from "./AuthBrandPanel";
 import { LoginForm } from "./LoginForm";
 import { RegisterForm, COUNTRY_CODES } from "./RegisterForm";
@@ -6,6 +7,8 @@ import { ForgotPasswordForm } from "./ForgotPasswordForm";
 import { ResetPasswordForm } from "./ResetPasswordForm";
 import { EmailVerification } from "./EmailVerification";
 import { AuthService } from "../../features/auth/authService";
+import { NeuralPathwayCanvas } from "../neural/NeuralPathwayCanvas";
+import { NEURAL_EASE } from "../neural/NeuralPrimitives";
 import { 
   AuthView, 
   AuthResponse,
@@ -309,18 +312,27 @@ export function AuthPage({
   };
 
   return (
-    <div className="min-h-screen w-full glass-auth-root flex flex-col justify-center items-center p-3 sm:p-5 md:p-6 lg:p-8 xl:p-10 font-sans relative">
+    <div className="min-h-screen w-full glass-auth-root flex flex-col justify-center items-center p-3 sm:p-5 md:p-6 lg:p-8 xl:p-10 font-sans relative overflow-hidden">
+      {/* Live Interactive Neural Pathway Backdrop */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <NeuralPathwayCanvas intensity="hero" />
+      </div>
+
       {/* Master Centered Studio Container */}
-      <div className="w-full max-w-[1200px] my-auto glass-auth-container overflow-hidden grid grid-cols-1 lg:grid-cols-12 relative z-10">
-        
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.3, ease: NEURAL_EASE }}
+        className="w-full max-w-[1200px] my-auto glass-auth-container overflow-hidden grid grid-cols-1 lg:grid-cols-12 relative z-10"
+      >
         {/* Left Side: Brand Panel */}
         <div className="lg:col-span-5 flex flex-col">
           <AuthBrandPanel />
         </div>
 
         {/* Right Side: Dynamic Form Area */}
-        <div className="lg:col-span-7 p-6 sm:p-8 md:p-10 lg:p-12 xl:p-14 flex flex-col justify-center items-center glass-form-panel">
-          
+        <div className="lg:col-span-7 p-6 sm:p-8 md:p-10 lg:p-12 xl:p-14 flex flex-col justify-center items-center glass-form-panel relative">
+          <div className="neural-pathway-accent-line absolute top-0 inset-x-0 opacity-60" aria-hidden="true" />
           <div className="w-full max-w-[420px] space-y-6">
             
             {/* Unverified Email Action Banner */}
@@ -334,201 +346,214 @@ export function AuthPage({
               />
             )}
 
-            {/* View 1: Sign In Form */}
-            {view === "login" && (
-              <LoginForm
-                isLoading={isLoading}
-                errorMessage={loginError}
-                successMessage={loginSuccess}
-                onSubmit={(data) => {
-                  setLoginSuccess("");
-                  handleLogin(data);
-                }}
-                onNavigateRegister={() => {
-                  setLoginError("");
-                  setLoginSuccess("");
-                  setView("register");
-                }}
-                onNavigateForgot={() => {
-                  setLoginError("");
-                  setLoginSuccess("");
-                  setForgotError("");
-                  setResetError("");
-                  setResetToken("");
-                  setForgotSuccessNotice("");
-                  setView("forgot");
-                }}
-              />
-            )}
-
-            {/* View 2: Register Form */}
-            {view === "register" && (
-              <RegisterForm
-                isLoading={isLoading}
-                errors={registerErrors}
-                onSubmit={handleRegister}
-                onNavigateLogin={() => {
-                  setRegisterErrors([]);
-                  setView("login");
-                }}
-                onShowNotification={showNotification}
-              />
-            )}
-
-            {/* View 3: Forgot Password Form */}
-            {view === "forgot" && (
-              <ForgotPasswordForm
-                isLoading={isLoading}
-                errorMessage={forgotError}
-                onSubmit={handleForgotPassword}
-                onNavigateLogin={() => {
-                  setForgotError("");
-                  setView("login");
-                }}
-              />
-            )}
-
-            {/* View 4: Reset Password / Email OTP Verification Form */}
-            {view === "reset" && (
-              <ResetPasswordForm
-                initialToken={resetToken}
-                recoveryEmail={recoveryEmail}
-                successNotice={forgotSuccessNotice}
-                isLoading={isLoading}
-                errorMessage={resetError}
-                onVerifyOtp={handleVerifyResetOtp}
-                onResendOtp={handleResendOtp}
-                onSubmit={handleResetPassword}
-                onNavigateLogin={() => {
-                  setResetError("");
-                  setResetToken("");
-                  setRecoveryEmail("");
-                  setForgotSuccessNotice("");
-                  if (window.location.pathname === "/reset-password") {
-                    window.history.replaceState({}, "", "/");
-                  }
-                  onExitResetFlow?.();
-                  setView("login");
-                }}
-              />
-            )}
-
-            {/* View 5: Second-Step MFA Verification */}
-            {view === "mfa" && (
-              <form onSubmit={handleVerifyMfa} className="w-full max-w-[420px] mx-auto space-y-5 text-left">
-                <div className="space-y-1">
-                  <h2 className="text-[26px] font-medium text-[var(--text-primary)] tracking-tight">
-                    Two-Factor Verification
-                  </h2>
-                  <p className="text-sm text-[var(--text-secondary)]">
-                    Enter your 6-digit authenticator code or one-time recovery code.
-                  </p>
-                </div>
-                {mfaError && (
-                  <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
-                    {mfaError}
-                  </div>
-                )}
-                <div className="space-y-1.5">
-                  <label htmlFor="mfa-login-code" className="text-xs font-medium text-[var(--text-secondary)]">
-                    Authenticator / Recovery Code
-                  </label>
-                  <input
-                    id="mfa-login-code"
-                    type="text"
-                    required
-                    autoComplete="one-time-code"
-                    placeholder="123456 or ABCDEF-123456"
-                    value={mfaCodeInput}
-                    onChange={(e) => setMfaCodeInput(e.target.value)}
-                    className="w-full h-11 px-3.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-sm font-mono text-[var(--text-primary)] focus:outline-none focus:border-[var(--accent)]"
+            <motion.div
+              key={view}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2, ease: NEURAL_EASE }}
+            >
+                {/* View 1: Sign In Form */}
+                {view === "login" && (
+                  <LoginForm
+                    isLoading={isLoading}
+                    errorMessage={loginError}
+                    successMessage={loginSuccess}
+                    onSubmit={(data) => {
+                      setLoginSuccess("");
+                      handleLogin(data);
+                    }}
+                    onNavigateRegister={() => {
+                      setLoginError("");
+                      setLoginSuccess("");
+                      setView("register");
+                    }}
+                    onNavigateForgot={() => {
+                      setLoginError("");
+                      setLoginSuccess("");
+                      setForgotError("");
+                      setResetError("");
+                      setResetToken("");
+                      setForgotSuccessNotice("");
+                      setView("forgot");
+                    }}
                   />
-                </div>
-                <div className="flex items-center gap-3">
-                  <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
-                    {isLoading ? "Verifying..." : "Verify & Sign in"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMfaChallengeToken("");
+                )}
+
+                {/* View 2: Register Form */}
+                {view === "register" && (
+                  <RegisterForm
+                    isLoading={isLoading}
+                    errors={registerErrors}
+                    onSubmit={handleRegister}
+                    onNavigateLogin={() => {
+                      setRegisterErrors([]);
                       setView("login");
                     }}
-                    className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
-                  >
-                    Back
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* View 6: Administrator Invitation Acceptance */}
-            {view === "invite" && (
-              <form onSubmit={handleAcceptInvitation} className="w-full max-w-[420px] mx-auto space-y-4 text-left">
-                <div className="space-y-1">
-                  <h2 className="text-[26px] font-medium text-[var(--text-primary)] tracking-tight">
-                    Accept Admin Invitation
-                  </h2>
-                  <p className="text-sm text-[var(--text-secondary)]">
-                    Activate your assigned administrator role with a strong password.
-                  </p>
-                </div>
-                {inviteError && (
-                  <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
-                    {inviteError}
-                  </div>
+                    onShowNotification={showNotification}
+                  />
                 )}
-                <input
-                  type="text"
-                  required
-                  placeholder="Invitation token"
-                  value={inviteToken}
-                  onChange={(e) => setInviteToken(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs font-mono text-[var(--text-primary)]"
-                />
-                <input
-                  type="text"
-                  placeholder="Full name (optional for existing user)"
-                  value={inviteFullName}
-                  onChange={(e) => setInviteFullName(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
-                />
-                <input
-                  type="password"
-                  required
-                  placeholder="New strong password (min 8 chars, upper/lower/digit/symbol)"
-                  value={invitePassword}
-                  onChange={(e) => setInvitePassword(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
-                />
-                <input
-                  type="password"
-                  required
-                  placeholder="Confirm password"
-                  value={inviteConfirmPassword}
-                  onChange={(e) => setInviteConfirmPassword(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl bg-[var(--bg-card)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)]"
-                />
-                <div className="flex items-center gap-3">
-                  <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
-                    {isLoading ? "Activating..." : "Activate Role"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setView("login")}
-                    className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
-                  >
-                    Sign in
-                  </button>
-                </div>
-              </form>
-            )}
+
+                {/* View 3: Forgot Password Form */}
+                {view === "forgot" && (
+                  <ForgotPasswordForm
+                    isLoading={isLoading}
+                    errorMessage={forgotError}
+                    onSubmit={handleForgotPassword}
+                    onNavigateLogin={() => {
+                      setForgotError("");
+                      setView("login");
+                    }}
+                  />
+                )}
+
+                {/* View 4: Reset Password / Email OTP Verification Form */}
+                {view === "reset" && (
+                  <ResetPasswordForm
+                    initialToken={resetToken}
+                    recoveryEmail={recoveryEmail}
+                    successNotice={forgotSuccessNotice}
+                    isLoading={isLoading}
+                    errorMessage={resetError}
+                    onVerifyOtp={handleVerifyResetOtp}
+                    onResendOtp={handleResendOtp}
+                    onSubmit={handleResetPassword}
+                    onNavigateLogin={() => {
+                      setResetError("");
+                      setResetToken("");
+                      setRecoveryEmail("");
+                      setForgotSuccessNotice("");
+                      if (window.location.pathname === "/reset-password") {
+                        window.history.replaceState({}, "", "/");
+                      }
+                      onExitResetFlow?.();
+                      setView("login");
+                    }}
+                  />
+                )}
+
+                {/* View 5: Second-Step MFA Verification */}
+                {view === "mfa" && (
+                  <form onSubmit={handleVerifyMfa} className="w-full max-w-[420px] mx-auto space-y-5 text-left">
+                    <div className="space-y-1">
+                      <h2
+                        className="text-[26px] font-semibold text-[var(--text-primary)] tracking-tight"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        Two-Factor Verification
+                      </h2>
+                      <p className="text-sm text-[var(--text-secondary)]">
+                        Enter your 6-digit authenticator code or one-time recovery code.
+                      </p>
+                    </div>
+                    {mfaError && (
+                      <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+                        {mfaError}
+                      </div>
+                    )}
+                    <div className="space-y-1.5">
+                      <label htmlFor="mfa-login-code" className="text-xs font-medium text-[var(--text-secondary)]">
+                        Authenticator / Recovery Code
+                      </label>
+                      <input
+                        id="mfa-login-code"
+                        type="text"
+                        required
+                        autoComplete="one-time-code"
+                        placeholder="123456 or ABCDEF-123456"
+                        value={mfaCodeInput}
+                        onChange={(e) => setMfaCodeInput(e.target.value)}
+                        className="w-full h-11 px-3.5 rounded-xl glass-auth-input text-sm font-mono text-[var(--text-primary)]"
+                      />
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
+                        {isLoading ? "Verifying..." : "Verify & Sign in"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMfaChallengeToken("");
+                          setView("login");
+                        }}
+                        className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
+                      >
+                        Back
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {/* View 6: Administrator Invitation Acceptance */}
+                {view === "invite" && (
+                  <form onSubmit={handleAcceptInvitation} className="w-full max-w-[420px] mx-auto space-y-4 text-left">
+                    <div className="space-y-1">
+                      <h2
+                        className="text-[26px] font-semibold text-[var(--text-primary)] tracking-tight"
+                        style={{ fontFamily: "var(--font-display)" }}
+                      >
+                        Accept Admin Invitation
+                      </h2>
+                      <p className="text-sm text-[var(--text-secondary)]">
+                        Activate your assigned administrator role with a strong password.
+                      </p>
+                    </div>
+                    {inviteError && (
+                      <div className="p-3 rounded-xl bg-[var(--bg-app)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+                        {inviteError}
+                      </div>
+                    )}
+                    <input
+                      type="text"
+                      required
+                      placeholder="Invitation token"
+                      value={inviteToken}
+                      onChange={(e) => setInviteToken(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl glass-auth-input text-xs font-mono text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Full name (optional for existing user)"
+                      value={inviteFullName}
+                      onChange={(e) => setInviteFullName(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl glass-auth-input text-xs text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="password"
+                      required
+                      placeholder="New strong password (min 8 chars, upper/lower/digit/symbol)"
+                      value={invitePassword}
+                      onChange={(e) => setInvitePassword(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl glass-auth-input text-xs text-[var(--text-primary)]"
+                    />
+                    <input
+                      type="password"
+                      required
+                      placeholder="Confirm password"
+                      value={inviteConfirmPassword}
+                      onChange={(e) => setInviteConfirmPassword(e.target.value)}
+                      className="w-full h-10 px-3 rounded-xl glass-auth-input text-xs text-[var(--text-primary)]"
+                    />
+                    <div className="flex items-center gap-3">
+                      <button type="submit" disabled={isLoading} className="glass-btn-auth-primary flex-1">
+                        {isLoading ? "Activating..." : "Activate Role"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setView("login")}
+                        className="h-11 px-4 rounded-xl btn-secondary text-xs cursor-pointer"
+                      >
+                        Sign in
+                      </button>
+                    </div>
+                  </form>
+                )}
+            </motion.div>
 
           </div>
 
         </div>
 
-      </div>
+      </motion.div>
 
     </div>
   );

@@ -22,6 +22,7 @@ import {
 import ScannerSummaryPanels from "./resume-scanner/ScannerSummaryPanels";
 import ScannerAuditTabs from "./resume-scanner/ScannerAuditTabs";
 import ScannerComparisonAndExportTabs from "./resume-scanner/ScannerComparisonAndExportTabs";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface EnterpriseResumeScannerProps {
   currentUser: any;
@@ -492,29 +493,31 @@ export default function EnterpriseResumeScanner({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 8 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className={`fixed bottom-20 md:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl border text-xs font-mono flex items-center gap-3 ${
+            className={`fixed bottom-20 md:bottom-6 right-4 sm:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl neural-surface text-xs font-mono flex items-center gap-3 ${
               toastMessage.type === "success"
-                ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
+                ? "border-[var(--positive)]/45 text-[var(--positive)]"
                 : toastMessage.type === "error"
-                ? "bg-[var(--bg-card)] border-[var(--negative)]/40 text-[var(--negative)]"
-                : "bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]"
+                ? "border-[var(--negative)]/45 text-[var(--negative)]"
+                : "border-[var(--border-strong)] text-[var(--text-primary)]"
             }`}
             style={{ boxShadow: "var(--shadow-float)" }}
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
             <span>{toastMessage.text}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
       {/* Header Selector & Upload Meta Banner */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bento-card p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 relative overflow-hidden">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div className="space-y-1">
-          <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-            <span>ATS resume audit</span>
+          <div className="text-xs font-mono text-[var(--accent-ink)]">
+            ATS resume audit
           </div>
-          <h2 className="text-xl font-medium text-[var(--text-primary)] tracking-tight">
+          <h2
+            className="text-xl md:text-2xl font-semibold text-[var(--text-primary)] tracking-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             ATS Resume Scanner
           </h2>
           <p className="text-[13px] text-[var(--text-secondary)] max-w-xl">
@@ -571,7 +574,7 @@ export default function EnterpriseResumeScanner({
       {/* DRAG AND DROP ZONE + SAVED SCANS */}
       {!hasScanned && !isScanning && (
         <div className="space-y-4">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-4 space-y-2 text-left">
+          <div className="bento-card p-5 space-y-2 text-left">
             <div className="flex items-center justify-between">
               <label htmlFor="scanner-jd-input" className="text-xs font-medium text-[var(--text-primary)]">
                 Target Job Description (optional)
@@ -595,9 +598,9 @@ export default function EnterpriseResumeScanner({
             onDragOver={handleDrag}
             onDragLeave={handleDrag}
             onDrop={handleDrop}
-            className={`bg-[var(--bg-card)] border border-dashed rounded-xl p-10 text-center transition-colors cursor-pointer ${
+            className={`bento-card border-dashed p-10 text-center transition-all cursor-pointer ${
               isDragging
-                ? "border-[var(--accent)] bg-[var(--bg-raised)]"
+                ? "border-[var(--accent)] bg-[var(--bg-raised)] shadow-[var(--shadow-glow-cobalt)]"
                 : "border-[var(--border-strong)] hover:border-[var(--accent)]"
             }`}
           >
@@ -609,11 +612,14 @@ export default function EnterpriseResumeScanner({
               onChange={handleFileChange}
             />
             <label htmlFor="enterprise-resume-input" className="cursor-pointer block space-y-4">
-              <div className="w-12 h-12 bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-xl flex items-center justify-center mx-auto text-[var(--accent-ink)]">
+              <div className="w-12 h-12 bg-[var(--bg-raised)] border border-[var(--border-strong)] rounded-xl flex items-center justify-center mx-auto text-[var(--accent-ink)]">
                 <UploadCloud className="h-6 w-6" strokeWidth={1.5} />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-medium text-[var(--text-primary)]">
+                <h3
+                  className="text-sm font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   Drop your resume file here, or{" "}
                   <span className="text-[var(--accent-ink)] underline">browse files</span>
                 </h3>
@@ -632,7 +638,7 @@ export default function EnterpriseResumeScanner({
           </div>
 
           {(isLoadingSaved || savedResumes.length > 0) && (
-            <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-3">
+            <div className="bento-card p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
                   Saved scans ({savedResumes.length})
@@ -644,7 +650,7 @@ export default function EnterpriseResumeScanner({
                   <div
                     key={rec.id}
                     onClick={() => handleLoadSavedResume(rec)}
-                    className="flex items-center justify-between gap-2 p-3 rounded-lg bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] transition-colors cursor-pointer"
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-[var(--bg-app)]/85 border border-[var(--border-hairline)] neural-card-interactive cursor-pointer"
                   >
                     <div className="min-w-0 flex items-center gap-2.5">
                       <FileText className="h-4 w-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.5} />
@@ -673,15 +679,19 @@ export default function EnterpriseResumeScanner({
 
       {/* PIPELINE PROGRESS */}
       {isScanning && (
-        <div className="p-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-6">
+        <div className="p-6 bento-card space-y-6 relative overflow-hidden">
+          <div className="neural-pathway-accent-line" aria-hidden="true" />
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-hairline)] pb-4">
             <div>
-              <span className="text-xs font-mono text-[var(--text-muted)] block">Analysis in progress</span>
-              <h3 className="text-base font-medium text-[var(--text-primary)] mt-0.5">
+              <span className="text-xs font-mono text-[var(--accent-ink)] block">Analysis in progress</span>
+              <h3
+                className="text-base font-semibold text-[var(--text-primary)] mt-0.5"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 Resume Processing Pipeline
               </h3>
             </div>
-            <div className="text-xs font-mono text-[var(--accent-ink)] bg-[var(--bg-app)] px-3 py-1 rounded-lg border border-[var(--border-hairline)] tabular-nums">
+            <div className="text-xs font-mono text-[var(--accent-gold)] tabular-nums">
               Stage {currentStageIndex + 1} of {PIPELINE_STAGES.length}
             </div>
           </div>
@@ -737,35 +747,24 @@ export default function EnterpriseResumeScanner({
             uploadedFileName={uploadedFile?.name}
           />
 
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl overflow-hidden">
-            <div className="flex flex-wrap border-b border-[var(--border-hairline)] bg-[var(--bg-app)] p-2 gap-1 shrink-0">
-              {[
-                { id: "roadmap", label: "Optimization Roadmap", icon: ListChecks },
-                { id: "parameters", label: "ATS Parameters", icon: Sliders },
-                { id: "grammar", label: "Grammar Check", icon: FileText },
-                { id: "keywords", label: "Skills & Keywords", icon: Layers },
-                { id: "experience", label: "Experience Rewrites", icon: Briefcase },
-                { id: "after", label: "Before vs After", icon: Eye },
-                { id: "recruiter", label: "Recruiter Review", icon: Award },
-                { id: "downloads", label: "Exports", icon: Download }
-              ].map((tab) => {
-                const IconComp = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                      isActive
-                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    <IconComp className="h-3.5 w-3.5" strokeWidth={1.5} />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
+          <div className="bento-card overflow-hidden">
+            <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-sidebar)]/70 p-2.5 overflow-x-auto">
+              <NeuralSegmentedTabs
+                layoutId="resume-audit-tabs"
+                activeId={activeTab}
+                onChange={setActiveTab}
+                className="bg-transparent border-0 p-0"
+                options={[
+                  { id: "roadmap", label: "Optimization Roadmap", icon: ListChecks },
+                  { id: "parameters", label: "ATS Parameters", icon: Sliders },
+                  { id: "grammar", label: "Grammar Check", icon: FileText },
+                  { id: "keywords", label: "Skills & Keywords", icon: Layers },
+                  { id: "experience", label: "Experience Rewrites", icon: Briefcase },
+                  { id: "after", label: "Before vs After", icon: Eye },
+                  { id: "recruiter", label: "Recruiter Review", icon: Award },
+                  { id: "downloads", label: "Exports", icon: Download }
+                ]}
+              />
             </div>
 
             <div className="p-6 md:p-8">

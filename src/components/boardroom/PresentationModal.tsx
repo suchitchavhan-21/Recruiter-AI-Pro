@@ -176,17 +176,17 @@ export function PresentationModal({
   return (
     <div
       id="modal-boardroom-presentation"
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-6 animate-fade-in"
+      className="fixed inset-0 z-50 bg-[#02050c]/80 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-fade-in"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="presentation-modal-title"
-        className="w-full max-w-4xl bg-[var(--bg-card)] rounded-xl border border-[var(--border-strong)] overflow-hidden flex flex-col max-h-[90vh]"
-        style={{ boxShadow: "var(--shadow-float)" }}
+        className="w-full max-w-4xl liquid-glass-strong rounded-2xl overflow-hidden flex flex-col max-h-[90vh] relative"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-[var(--border-hairline)] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -194,7 +194,11 @@ export function PresentationModal({
               <Monitor className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div className="text-left">
-              <h3 id="presentation-modal-title" className="text-sm font-medium text-[var(--text-primary)]">
+              <h3
+                id="presentation-modal-title"
+                className="text-sm font-semibold text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 Executive Boardroom Screen Share
               </h3>
               <p className="text-xs text-[var(--text-muted)] font-mono">

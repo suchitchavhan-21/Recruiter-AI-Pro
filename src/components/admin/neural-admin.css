@@ -16,7 +16,7 @@
   --neural-blue-soft: rgba(59, 130, 246, 0.12);
   --neural-text-primary: #f3f6fb;
   --neural-text-secondary: #98a6bd;
-  --neural-text-muted: #65748e;
+  --neural-text-muted: #7b8ba6;
   --neural-border: rgba(186, 206, 240, 0.08);
   --neural-border-strong: rgba(186, 206, 240, 0.16);
   --neural-positive: #34d399;
@@ -34,7 +34,7 @@
   --border-strong: rgba(186, 206, 240, 0.16);
   --text-primary: #f3f6fb;
   --text-secondary: #98a6bd;
-  --text-muted: #65748e;
+  --text-muted: #7b8ba6;
   --accent: #3b82f6;
   --accent-ink: #7bb0ff;
   --accent-soft: rgba(59, 130, 246, 0.14);
@@ -87,7 +87,9 @@
 /* Quiet editorial operational surfaces */
 .neural-glass-card {
   position: relative;
-  background: linear-gradient(180deg, rgba(13, 21, 40, 0.82) 0%, rgba(9, 14, 28, 0.86) 100%);
+  background: linear-gradient(180deg, rgba(13, 21, 40, 0.78) 0%, rgba(9, 14, 28, 0.84) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(186, 206, 240, 0.09);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.055),
@@ -101,7 +103,9 @@
 
 /* Readable tabular workspace surface */
 .neural-data-surface {
-  background: #070c18;
+  background: rgba(7, 12, 24, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid rgba(186, 206, 240, 0.09);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.04),
@@ -109,7 +113,9 @@
 }
 
 .neural-sidebar-surface {
-  background: linear-gradient(180deg, #060a14 0%, #040711 100%);
+  background: linear-gradient(180deg, rgba(6, 10, 20, 0.9) 0%, rgba(4, 7, 17, 0.94) 100%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-right: 1px solid rgba(186, 206, 240, 0.08);
 }
 

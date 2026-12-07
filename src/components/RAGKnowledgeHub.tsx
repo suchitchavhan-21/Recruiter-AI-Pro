@@ -235,10 +235,10 @@ export default function RAGKnowledgeHub() {
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-xl border flex items-center gap-3 text-xs font-mono animate-slide-up ${
+          className={`fixed top-5 right-5 z-50 px-4 py-3 rounded-xl neural-surface border flex items-center gap-3 text-xs font-mono animate-slide-up ${
             notification.type === "success"
-              ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
-              : "bg-[var(--bg-card)] border-[var(--negative)]/40 text-[var(--negative)]"
+              ? "border-[var(--positive)]/40 text-[var(--positive)]"
+              : "border-[var(--negative)]/40 text-[var(--negative)]"
           }`}
           style={{ boxShadow: "var(--shadow-float)" }}
         >
@@ -252,15 +252,19 @@ export default function RAGKnowledgeHub() {
       )}
 
       {/* Header Banner */}
-      <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--border-hairline)]">
+      <div className="bento-card relative overflow-hidden p-6">
+        <div className="neural-pathway-accent-line" />
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
+            <div className="flex items-center gap-2 text-xs font-mono text-[var(--accent-ink)]">
               <Database className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
               <span>FAISS vector engine</span>
             </div>
-            <h1 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight">
-              Knowledge Base & Retrieval Index
+            <h1
+              className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Knowledge Base &amp; Retrieval Index
             </h1>
             <p className="text-sm text-[var(--text-secondary)] max-w-2xl leading-relaxed">
               Ingest engineering rubrics, architectural guides, and interview standards. Interview questions retrieve context from this index.
@@ -285,7 +289,7 @@ export default function RAGKnowledgeHub() {
             <div className="h-8 w-px bg-[var(--border-hairline)]" />
             <div className="text-center">
               <div
-                className={`flex items-center justify-center gap-1.5 text-xs font-mono font-medium ${
+                className={`text-xs font-mono font-medium ${
                   serviceStatus?.status === "active"
                     ? "text-[var(--positive)]"
                     : serviceStatus?.status === "fallback"
@@ -293,22 +297,11 @@ export default function RAGKnowledgeHub() {
                     : "text-[var(--warning)]"
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    serviceStatus?.status === "active"
-                      ? "bg-[var(--positive)]"
-                      : serviceStatus?.status === "fallback"
-                      ? "bg-[var(--accent)]"
-                      : "bg-[var(--warning)]"
-                  }`}
-                />
-                <span>
-                  {serviceStatus?.status === "active"
-                    ? "FAISS 768-D"
-                    : serviceStatus?.status === "fallback"
-                    ? "SQLite Local"
-                    : "Service offline"}
-                </span>
+                {serviceStatus?.status === "active"
+                  ? "FAISS 768-D"
+                  : serviceStatus?.status === "fallback"
+                  ? "SQLite Local"
+                  : "Service offline"}
               </div>
               <span className="text-xs text-[var(--text-muted)]">
                 {serviceStatus?.status === "active"
@@ -326,11 +319,16 @@ export default function RAGKnowledgeHub() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Ingestion & Upload (7 cols) */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--border-hairline)] space-y-4">
+          <div className="bento-card p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Upload className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-                <h3 className="text-base font-medium text-[var(--text-primary)]">Upload Knowledge Document</h3>
+                <Upload className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                <h3
+                  className="text-base font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Upload Knowledge Document
+                </h3>
               </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">PDF, DOCX, TXT, MD</span>
             </div>
@@ -402,11 +400,16 @@ export default function RAGKnowledgeHub() {
             </form>
           </div>
 
-          <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--border-hairline)] space-y-4">
+          <div className="bento-card p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Plus className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-                <h3 className="text-base font-medium text-[var(--text-primary)]">Direct Text & Rubric Ingestion</h3>
+                <Plus className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                <h3
+                  className="text-base font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Direct Text &amp; Rubric Ingestion
+                </h3>
               </div>
               <span className="text-xs text-[var(--text-muted)] font-mono">Sliding overlap chunker</span>
             </div>
@@ -459,11 +462,16 @@ export default function RAGKnowledgeHub() {
 
         {/* Right Column: Semantic Search Playground (5 cols) */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--border-hairline)] space-y-4">
+          <div className="bento-card p-6 space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Search className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-                <h3 className="text-base font-medium text-[var(--text-primary)]">Semantic Retrieval Tester</h3>
+                <Search className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+                <h3
+                  className="text-base font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Semantic Retrieval Tester
+                </h3>
               </div>
               <span className="text-xs text-[var(--positive)] font-mono">Cosine similarity</span>
             </div>
@@ -533,11 +541,16 @@ export default function RAGKnowledgeHub() {
       </div>
 
       {/* Ingested Documents Registry Table */}
-      <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--border-hairline)] space-y-4">
+      <div className="bento-card p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <BookOpen className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
-            <h2 className="text-base font-medium text-[var(--text-primary)]">Indexed Knowledge Documents</h2>
+            <BookOpen className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+            <h2
+              className="text-base font-semibold text-[var(--text-primary)]"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Indexed Knowledge Documents
+            </h2>
           </div>
           <button
             onClick={fetchStatusAndDocs}

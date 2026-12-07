@@ -12,6 +12,7 @@ import {
   Clock
 } from "lucide-react";
 import { Question } from "../../types";
+import { NeuralBrandMark } from "../neural/NeuralPrimitives";
 
 interface BoardroomTopBarProps {
   companyName: string;
@@ -45,18 +46,24 @@ export function BoardroomTopBar({
   return (
     <header 
       id="boardroom-top-bar"
-      className="bg-[var(--bg-card)] px-4 sm:px-5 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 border border-[var(--border-hairline)] relative z-30"
+      className="liquid-glass-medium px-4 sm:px-5 py-3 rounded-xl flex flex-wrap items-center justify-between gap-3 relative z-30 overflow-hidden"
     >
+      <div className="neural-pathway-accent-line" aria-hidden="true" />
       {/* Left: Branding & Role Target */}
       <div className="flex items-center gap-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center">
-            <Activity className="w-4 h-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
+          <div className="w-8 h-8 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+            <NeuralBrandMark size={17} />
           </div>
           <div className="text-left">
             <div className="flex items-center gap-2">
-              <span className="text-sm font-medium text-[var(--text-primary)] tracking-tight">Recruiter AI Pro</span>
-              <span className="text-xs font-mono text-[var(--text-muted)]">
+              <span
+                className="text-sm font-semibold text-[var(--text-primary)] tracking-tight"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Recruiter AI Pro
+              </span>
+              <span className="text-xs font-mono text-[var(--accent-gold)]">
                 Studio
               </span>
             </div>

@@ -42,8 +42,9 @@ export function QuestionGlassCard({
   return (
     <div 
       id="current-question-card"
-      className="bg-[var(--bg-card)] p-4 sm:p-5 rounded-xl border border-[var(--border-hairline)] relative transition-colors"
+      className="liquid-glass-medium p-4 sm:p-5 rounded-xl relative overflow-hidden transition-colors"
     >
+      <div className="neural-pathway-accent-line" aria-hidden="true" />
       {/* Header bar: Speaker Attribution + Question Counter + Replay Action */}
       <div className="flex items-center justify-between gap-3 mb-3 border-b border-[var(--border-hairline)] pb-3">
         {/* Speaker Profile */}
@@ -118,7 +119,10 @@ export function QuestionGlassCard({
         <div className="space-y-3 text-left animate-fade-in">
           <div className="flex items-start gap-2.5">
             <MessageSquare className="w-4 h-4 text-[var(--accent-ink)] shrink-0 mt-0.5" strokeWidth={1.5} />
-            <h3 className="text-sm sm:text-base font-medium text-[var(--text-primary)] leading-relaxed tracking-tight">
+            <h3
+              className="text-sm sm:text-base font-medium text-[var(--text-primary)] leading-relaxed tracking-tight"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
               "{question.text}"
             </h3>
           </div>

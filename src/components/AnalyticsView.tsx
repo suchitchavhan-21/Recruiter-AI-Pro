@@ -14,6 +14,7 @@ import { UserProfile, InterviewSession } from "../types";
 import EnterpriseResumeScanner from "./EnterpriseResumeScanner";
 import { apiFetch } from "../lib/api";
 import { formatDisplayDate } from "../lib/dateUtils";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface BackendCompetency {
   subject: string;
@@ -206,7 +207,10 @@ export default function AnalyticsView({
       {/* Page Header & Segmented View Switcher */}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
+          <h2
+            className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Candidate Analytics
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-1">
@@ -214,57 +218,33 @@ export default function AnalyticsView({
           </p>
         </div>
 
-        <div className="inline-flex bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full gap-1 self-start md:self-auto">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("overview")}
-            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
-              activeSubTab === "overview"
-                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <Compass className="h-4 w-4" strokeWidth={1.5} />
-            <span>Overview</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("performance")}
-            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
-              activeSubTab === "performance"
-                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <BarChart3 className="h-4 w-4" strokeWidth={1.5} />
-            <span>Performance</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("ats")}
-            className={`h-8 px-3.5 rounded-full text-[13px] font-medium transition-colors cursor-pointer flex items-center gap-2 ${
-              activeSubTab === "ats"
-                ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-            }`}
-          >
-            <FileText className="h-4 w-4" strokeWidth={1.5} />
-            <span>Resume Scan</span>
-          </button>
-        </div>
+        <NeuralSegmentedTabs
+          layoutId="analytics-sub-tabs"
+          activeId={activeSubTab}
+          onChange={setActiveSubTab}
+          className="self-start md:self-auto"
+          options={[
+            { id: "overview", label: "Overview", icon: Compass },
+            { id: "performance", label: "Performance", icon: BarChart3 },
+            { id: "ats", label: "Resume Scan", icon: FileText }
+          ]}
+        />
       </div>
 
       {/* 1. OVERVIEW */}
       {activeSubTab === "overview" && (
         <div className="space-y-6 animate-fade-in">
-          <div className="bento-card p-6 space-y-6">
+          <div className="bento-card p-6 space-y-6 relative overflow-hidden">
+            <div className="neural-pathway-accent-line" aria-hidden="true" />
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <div className="flex items-center gap-2 text-xs font-mono text-[var(--text-muted)]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-                  <span>Preparation summary</span>
+                <div className="text-xs font-mono text-[var(--accent-ink)]">
+                  Preparation summary
                 </div>
-                <h1 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] tracking-tight mt-1">
+                <h1
+                  className="text-xl md:text-2xl font-semibold text-[var(--text-primary)] tracking-tight mt-1"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   Interview & resume readiness
                 </h1>
               </div>
@@ -317,10 +297,13 @@ export default function AnalyticsView({
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div className="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex items-center justify-between gap-6">
+            <div className="lg:col-span-6 bento-card p-6 flex items-center justify-between gap-6">
               <div className="space-y-2 min-w-0">
                 <span className="text-xs font-mono text-[var(--text-muted)] block">Latest persisted scan</span>
-                <h4 className="text-base font-medium text-[var(--text-primary)] truncate">
+                <h4
+                  className="text-base font-semibold text-[var(--text-primary)] truncate"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   {latestResumeName || "Resume Compatibility Index"}
                 </h4>
                 <p className="text-[13px] text-[var(--text-secondary)] leading-relaxed max-w-md">
@@ -343,16 +326,22 @@ export default function AnalyticsView({
                 </button>
               </div>
               <div className="w-20 h-20 rounded-xl bg-[var(--bg-app)] border border-[var(--border-strong)] flex flex-col items-center justify-center shrink-0">
-                <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums leading-none">
+                <span
+                  className="text-2xl font-semibold text-[var(--accent-gold)] tabular-nums leading-none"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   {resumeScore}
                 </span>
                 <span className="text-xs text-[var(--text-muted)] font-mono mt-1">ATS %</span>
               </div>
             </div>
 
-            <div className="lg:col-span-6 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
-              <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <div className="lg:col-span-6 bento-card p-6 space-y-3">
+              <h3
+                className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                <BookOpen className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
                 <span>Feedback-derived focus items</span>
               </h3>
 
@@ -385,16 +374,30 @@ export default function AnalyticsView({
         <div className="space-y-6 animate-fade-in">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Primary Chart Moment: Competency Radar (5 cols) */}
-            <div className="lg:col-span-5 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col justify-between space-y-4">
+            <div className="lg:col-span-5 bento-card-dark p-6 flex flex-col justify-between space-y-4 relative overflow-hidden">
+              <div className="neural-pathway-accent-line" aria-hidden="true" />
               <div>
-                <span className="text-xs font-mono text-[var(--text-muted)]">Measured track radar</span>
-                <h3 className="text-base font-medium text-[var(--text-primary)] mt-1">
+                <span className="text-xs font-mono text-[var(--accent-ink)]">Measured track radar</span>
+                <h3
+                  className="text-base font-semibold text-[var(--text-primary)] mt-1"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   Assessed Competency Profile
                 </h3>
               </div>
 
               <div className="flex items-center justify-center py-2 select-none">
                 <svg viewBox="0 0 300 260" className="w-full max-w-[280px] h-auto">
+                  <defs>
+                    <linearGradient id="neuralRadarFill" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="rgba(59, 130, 246, 0.34)" />
+                      <stop offset="100%" stopColor="rgba(223, 185, 91, 0.24)" />
+                    </linearGradient>
+                    <linearGradient id="neuralRadarStroke" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#60A5FA" />
+                      <stop offset="100%" stopColor="#DFB95B" />
+                    </linearGradient>
+                  </defs>
                   {[20, 40, 60, 80, 100].map((level) => (
                     <circle
                       key={level}
@@ -425,8 +428,8 @@ export default function AnalyticsView({
                   })}
                   <polygon
                     points={polyPoints}
-                    fill="var(--accent-soft)"
-                    stroke="var(--accent)"
+                    fill="url(#neuralRadarFill)"
+                    stroke="url(#neuralRadarStroke)"
                     strokeWidth="2"
                   />
                   {angles.map((_, idx) => {
@@ -436,9 +439,9 @@ export default function AnalyticsView({
                         key={idx}
                         cx={coords.x}
                         cy={coords.y}
-                        r="3.5"
-                        fill="var(--accent)"
-                        stroke="var(--bg-card)"
+                        r="3.8"
+                        fill={idx % 2 === 0 ? "#60A5FA" : "#DFB95B"}
+                        stroke="var(--bg-app)"
                         strokeWidth="1.5"
                       />
                     );
@@ -487,10 +490,13 @@ export default function AnalyticsView({
 
             <div className="lg:col-span-7 space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl">
+                <div className="bento-card p-5">
                   <span className="text-xs font-mono text-[var(--text-muted)]">Historical band</span>
                   <div className="mt-2">
-                    <span className="text-2xl font-medium text-[var(--text-primary)]">
+                    <span
+                      className="text-2xl font-semibold text-[var(--text-primary)]"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
                       {totalInterviews === 0
                         ? "Not Calibrated"
                         : averageScore >= 85
@@ -505,10 +511,13 @@ export default function AnalyticsView({
                   </p>
                 </div>
 
-                <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl">
+                <div className="bento-card p-5">
                   <span className="text-xs font-mono text-[var(--text-muted)]">Completed sessions</span>
                   <div className="mt-2">
-                    <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums">
+                    <span
+                      className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
                       {totalInterviews} Mock Runs
                     </span>
                   </div>
@@ -518,9 +527,12 @@ export default function AnalyticsView({
                 </div>
               </div>
 
-              <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-3">
-                <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-                  <Award className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              <div className="bento-card p-6 space-y-3">
+                <h3
+                  className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  <Award className="h-4 w-4 text-[var(--accent-gold)]" strokeWidth={1.5} />
                   <span>Milestones</span>
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -566,9 +578,14 @@ export default function AnalyticsView({
           </div>
 
           {/* Historical Logs */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
+          <div className="bento-card p-6 space-y-4">
             <div className="flex justify-between items-center">
-              <h3 className="text-base font-medium text-[var(--text-primary)]">Mock simulation history</h3>
+              <h3
+                className="text-base font-semibold text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Mock simulation history
+              </h3>
               {sessionsHistory.length > 0 && onClearAllSessions && (
                 <button
                   type="button"

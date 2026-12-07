@@ -42,6 +42,8 @@ import {
   SystemHealthUI
 } from "./admin/AdminCandidatesSystemSection";
 import { AdminAccountMfaSection, MyAdminSecurityUI } from "./admin/AdminAccountMfaSection";
+import { NeuralPathwayCanvas } from "./neural/NeuralPathwayCanvas";
+import { NeuralSectionTransition } from "./neural/NeuralPrimitives";
 
 interface AdminPanelProps {
   currentUser: UserProfile;
@@ -424,7 +426,8 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
     (securityHighlights?.tokenReuseAlerts7d ?? 0) === 0;
 
   return (
-    <div className="neural-admin-shell neural-ambient-canvas flex w-full">
+    <div className="neural-admin-shell neural-ambient-canvas flex w-full relative">
+      <NeuralPathwayCanvas intensity="minimal" className="fixed inset-0 z-0 opacity-65" />
       <AdminNeuralSidebar
         items={navItems}
         activeId={activeSection}
@@ -436,7 +439,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
         onNavigateStudio={onNavigateHome}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 neural-pathway-grid">
+      <div className="flex-1 flex flex-col min-w-0 neural-pathway-grid relative z-10">
         <AdminNeuralTopbar
           currentUser={currentUser}
           pageTitle={activeNavItem?.label || "Administrator Console"}
@@ -485,6 +488,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
             </div>
           )}
 
+          <NeuralSectionTransition transitionKey={`admin-${activeSection}`} className="space-y-6">
           {activeSection === "overview" && (
             <AdminOverviewSection overview={overview} highlights={securityHighlights} activities={activities} />
           )}
@@ -1058,6 +1062,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
               }}
             />
           )}
+          </NeuralSectionTransition>
         </main>
       </div>
 

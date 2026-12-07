@@ -25,24 +25,30 @@ export function ExitConfirmModal({
   return (
     <div 
       id="modal-boardroom-exit-confirm"
-      className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 animate-fade-in"
+      className="fixed inset-0 z-50 bg-[#02050c]/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in"
       onClick={onClose}
     >
       <div 
         role="dialog"
         aria-modal="true"
         aria-labelledby="exit-confirm-modal-title"
-        className="w-full max-w-md bg-[var(--bg-card)] rounded-xl p-6 border border-[var(--border-strong)] space-y-5 text-left"
-        style={{ boxShadow: "var(--shadow-float)" }}
+        className="w-full max-w-md liquid-glass-strong rounded-2xl p-6 space-y-5 text-left relative overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[var(--bg-app)] border border-[var(--negative)]/40 flex items-center justify-center text-[var(--negative)]">
               <AlertTriangle className="w-4 h-4" strokeWidth={1.5} />
             </div>
             <div>
-              <h3 id="exit-confirm-modal-title" className="text-base font-medium text-[var(--text-primary)]">Leave Live Boardroom?</h3>
+              <h3
+                id="exit-confirm-modal-title"
+                className="text-base font-semibold text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Leave Live Boardroom?
+              </h3>
               <p className="text-xs text-[var(--text-muted)] font-mono tabular-nums">
                 Progress: {questionsAnswered} of {totalQuestions} questions completed
               </p>

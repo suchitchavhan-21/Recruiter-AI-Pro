@@ -15,6 +15,7 @@ import {
 import { FeedbackReport as FeedbackType, QAHistory, Question } from "../types";
 import { getPanelSpeakerForTurn, resolvePanelistVoiceSettings } from "../lib/voiceProfiles";
 import { formatDisplayDateTime } from "../lib/dateUtils";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 const sarahImg = "/assets/sarah.png";
 const davidImg = "/assets/david.png";
@@ -217,10 +218,16 @@ export default function FeedbackReport({
 
       {/* Main Score & Summary Hero */}
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6">
-        <div className="md:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col justify-between items-center text-center">
+        <div className="md:col-span-4 bento-card-dark p-6 flex flex-col justify-between items-center text-center relative overflow-hidden">
+          <div className="neural-pathway-accent-line" aria-hidden="true" />
           <div className="w-full text-left">
             <span className="text-xs text-[var(--text-muted)] font-mono block">Calibrated verdict</span>
-            <h3 className="text-base font-medium text-[var(--text-primary)] mt-1">Assessment Score</h3>
+            <h3
+              className="text-base font-semibold text-[var(--text-primary)] mt-1"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              Assessment Score
+            </h3>
           </div>
 
           <div className="relative w-28 h-28 my-6 flex items-center justify-center select-none">
@@ -247,7 +254,12 @@ export default function FeedbackReport({
               />
             </svg>
             <div className="absolute text-center">
-              <span className="text-2xl font-medium text-[var(--text-primary)] tabular-nums">{score}%</span>
+              <span
+                className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {score}%
+              </span>
               <span className="text-xs text-[var(--text-muted)] font-mono block">Score</span>
             </div>
           </div>
@@ -257,11 +269,12 @@ export default function FeedbackReport({
           </div>
         </div>
 
-        <div className="md:col-span-8 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col justify-between">
+        <div className="md:col-span-8 bento-card p-6 flex flex-col justify-between relative overflow-hidden">
+          <div className="neural-pathway-accent-line" aria-hidden="true" />
           <div className="space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-xs text-[var(--text-muted)] font-mono">Board commentary</span>
-              <span className="text-xs text-[var(--accent-ink)] font-mono">Evaluation rubric</span>
+              <span className="text-xs text-[var(--accent-gold)] font-mono">Evaluation rubric</span>
             </div>
 
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
@@ -279,7 +292,7 @@ export default function FeedbackReport({
               </div>
               <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[var(--accent)]"
+                  className="h-full rounded-full bg-gradient-to-r from-[#3b82f6] to-[#7bb0ff]"
                   style={{ width: `${technicalAccuracy ?? 0}%` }}
                 />
               </div>
@@ -294,7 +307,7 @@ export default function FeedbackReport({
               </div>
               <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden">
                 <div
-                  className="h-full rounded-full bg-[var(--accent)]"
+                  className="h-full rounded-full bg-gradient-to-r from-[#60a5fa] to-[#dfb95b]"
                   style={{ width: `${starConsistency ?? 0}%` }}
                 />
               </div>
@@ -307,8 +320,11 @@ export default function FeedbackReport({
       {evaluation.panelFeedback && (
         <div className="space-y-4">
           <div className="flex justify-between items-center">
-            <h3 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
-              <Award className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+            <h3
+              className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              <Award className="h-4 w-4 text-[var(--accent-gold)]" strokeWidth={1.5} />
               <span>Panel Scorecards</span>
             </h3>
             <span className="text-xs font-mono text-[var(--text-muted)]">Consensus metrics</span>
@@ -318,7 +334,7 @@ export default function FeedbackReport({
             {panelistCards.map((card) => (
               <div
                 key={card.name}
-                className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl space-y-4 flex flex-col justify-between"
+                className="bento-card p-5 space-y-4 flex flex-col justify-between"
               >
                 <div className="space-y-3">
                   <div className="flex items-center gap-3 border-b border-[var(--border-hairline)] pb-3">
@@ -434,10 +450,13 @@ export default function FeedbackReport({
         const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
         return (
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
+          <div className="bento-card p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
               <div className="space-y-1">
-                <h4 className="text-base font-medium text-[var(--text-primary)]">
+                <h4
+                  className="text-base font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   Interview Q&A replay & scorecard
                 </h4>
                 <p className="text-xs text-[var(--text-secondary)]">
@@ -446,30 +465,15 @@ export default function FeedbackReport({
               </div>
 
               <div className="flex items-center gap-3">
-                <div className="inline-flex rounded-full bg-[var(--bg-app)] border border-[var(--border-hairline)] p-1 text-xs font-mono">
-                  <button
-                    type="button"
-                    onClick={() => setReplayMode("step")}
-                    className={`px-3 py-1 rounded-full font-medium transition-colors cursor-pointer ${
-                      replayMode === "step"
-                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    Step Replay
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReplayMode("all")}
-                    className={`px-3 py-1 rounded-full font-medium transition-colors cursor-pointer ${
-                      replayMode === "all"
-                        ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    All Turns ({turns.length})
-                  </button>
-                </div>
+                <NeuralSegmentedTabs
+                  layoutId="feedback-replay-tabs"
+                  activeId={replayMode}
+                  onChange={setReplayMode}
+                  options={[
+                    { id: "step", label: "Step Replay" },
+                    { id: "all", label: `All Turns (${turns.length})` }
+                  ]}
+                />
                 <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
                   Avg: <strong className="font-medium text-[var(--text-primary)]">{score}%</strong>
                 </span>
@@ -738,8 +742,11 @@ export default function FeedbackReport({
 
       {/* Strengths & Improvement Gaps */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
-          <h4 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+        <div className="bento-card p-6 space-y-4">
+          <h4
+            className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             <CheckCircle2 className="h-4 w-4 text-[var(--positive)]" strokeWidth={1.5} />
             <span>Identified domain strengths</span>
           </h4>
@@ -757,8 +764,11 @@ export default function FeedbackReport({
           </div>
         </div>
 
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
-          <h4 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+        <div className="bento-card p-6 space-y-4">
+          <h4
+            className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             <AlertTriangle className="h-4 w-4 text-[var(--warning)]" strokeWidth={1.5} />
             <span>Core improvement gaps</span>
           </h4>
@@ -782,8 +792,11 @@ export default function FeedbackReport({
         (evaluation.practicePlan && evaluation.practicePlan.length > 0)) && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {evaluation.mistakesMade && evaluation.mistakesMade.length > 0 && (
-            <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
-              <h4 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+            <div className="bento-card p-6 space-y-4">
+              <h4
+                className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 <AlertTriangle className="h-4 w-4 text-[var(--negative)]" strokeWidth={1.5} />
                 <span>Critical mistakes detected</span>
               </h4>
@@ -802,8 +815,11 @@ export default function FeedbackReport({
           )}
 
           {evaluation.practicePlan && evaluation.practicePlan.length > 0 && (
-            <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
-              <h4 className="text-base font-medium text-[var(--text-primary)] flex items-center gap-2">
+            <div className="bento-card p-6 space-y-4">
+              <h4
+                className="text-base font-semibold text-[var(--text-primary)] flex items-center gap-2"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 <TrendingUp className="h-4 w-4 text-[var(--positive)]" strokeWidth={1.5} />
                 <span>Targeted practice roadmap</span>
               </h4>
@@ -825,8 +841,11 @@ export default function FeedbackReport({
 
       {/* Ideal Answers Breakdown */}
       {evaluation.idealAnswers && evaluation.idealAnswers.length > 0 && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
-          <h4 className="text-base font-medium text-[var(--text-primary)]">
+        <div className="bento-card p-6 space-y-4">
+          <h4
+            className="text-base font-semibold text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Suggested benchmark structures
           </h4>
           <div className="space-y-3">
@@ -846,9 +865,14 @@ export default function FeedbackReport({
       )}
 
       {/* Study Hub CTA */}
-      <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div className="bento-card-dark p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <h4 className="text-sm font-medium text-[var(--text-primary)]">Refine missing keyword gaps</h4>
+          <h4
+            className="text-sm font-semibold text-[var(--text-primary)]"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Refine missing keyword gaps
+          </h4>
           <p className="text-xs text-[var(--text-secondary)] mt-1">
             Use the STAR Builder worksheets to tighten your project examples.
           </p>

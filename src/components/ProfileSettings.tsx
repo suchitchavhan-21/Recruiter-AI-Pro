@@ -291,7 +291,13 @@ export default function ProfileSettings({
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div>
-          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
+          <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
+            Account &amp; hardware configuration
+          </span>
+          <h2
+            className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             Candidate Profile
           </h2>
           <p className="text-sm text-[var(--text-secondary)] mt-1 max-w-xl">
@@ -311,7 +317,8 @@ export default function ProfileSettings({
 
       {/* ACTIVE CANDIDATE PROFILE CARD */}
       {currentUser && (
-        <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6">
+        <div className="bento-card relative overflow-hidden p-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6">
+          <div className="neural-pathway-accent-line" />
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
             <div
               onClick={() => setIsPreviewOpen(true)}
@@ -328,16 +335,18 @@ export default function ProfileSettings({
                 <Camera className="h-4 w-4 mb-1" strokeWidth={1.5} />
                 <span>View</span>
               </div>
-              <span className="absolute bottom-1.5 right-1.5 w-2.5 h-2.5 bg-[var(--positive)] border-2 border-[var(--bg-card)] rounded-full z-10" />
             </div>
 
             <div className="text-center sm:text-left space-y-1.5">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <h3 className="text-lg font-medium text-[var(--text-primary)] tracking-tight">
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2.5">
+                <h3
+                  className="text-lg font-semibold text-[var(--text-primary)] tracking-tight"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   {currentUser.name || currentUser.fullName}
                 </h3>
-                <span className="text-xs font-mono text-[var(--positive)] bg-[var(--bg-app)] px-2 py-0.5 border border-[var(--positive)]/35 rounded">
-                  Verified
+                <span className="text-xs font-mono text-[var(--positive)]">
+                  · Verified
                 </span>
               </div>
 
@@ -406,9 +415,12 @@ export default function ProfileSettings({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Edit Profile Forms */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-5">
-            <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-              <Settings className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+          <div className="bento-card p-6 space-y-5">
+            <h3
+              className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2"
+              style={{ fontFamily: "var(--font-display)" }}
+            >
+              <Settings className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
               <span>Candidate Profile Settings</span>
             </h3>
 
@@ -606,10 +618,13 @@ export default function ProfileSettings({
           </div>
 
           {/* Active Sessions Management */}
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-6 rounded-xl space-y-4">
+          <div className="bento-card p-6 space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-medium text-[var(--text-primary)] flex items-center gap-2">
-                <Users className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.5} />
+              <h3
+                className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                <Users className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
                 <span className="tabular-nums">Active device sessions ({activeSessions.length})</span>
               </h3>
               <button
@@ -663,10 +678,13 @@ export default function ProfileSettings({
           </div>
 
           {/* Danger Zone: Account Deletion */}
-          <div className="bg-[var(--bg-card)] p-6 rounded-xl border border-[var(--negative)]/30 space-y-4">
+          <div className="bento-card p-6 border-[var(--negative)]/30 space-y-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm font-medium text-[var(--negative)] flex items-center gap-2">
+                <h3
+                  className="text-sm font-semibold text-[var(--negative)] flex items-center gap-2"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   <ShieldAlert className="h-4 w-4" strokeWidth={1.5} />
                   <span>Delete Account</span>
                 </h3>
@@ -731,17 +749,22 @@ export default function ProfileSettings({
 
       {/* PHOTO PREVIEW LIGHTBOX MODAL */}
       {isPreviewOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#02050c]/85 backdrop-blur-md p-4">
           <div className="absolute inset-0 cursor-zoom-out" onClick={() => setIsPreviewOpen(false)} />
           <div
             role="dialog"
             aria-modal="true"
             aria-label="Profile photo preview"
-            className="relative bg-[var(--bg-card)] border border-[var(--border-strong)] rounded-xl max-w-lg w-full overflow-hidden flex flex-col z-10"
-            style={{ boxShadow: "var(--shadow-float)" }}
+            className="relative liquid-glass-strong rounded-2xl max-w-lg w-full overflow-hidden flex flex-col z-10"
           >
-            <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-hairline)] bg-[var(--bg-app)]">
-              <span className="text-xs font-mono text-[var(--text-secondary)]">Profile photo preview</span>
+            <div className="neural-pathway-accent-line" />
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
+              <span
+                className="text-xs font-semibold text-[var(--text-primary)]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Profile photo preview
+              </span>
               <button
                 type="button"
                 onClick={() => setIsPreviewOpen(false)}

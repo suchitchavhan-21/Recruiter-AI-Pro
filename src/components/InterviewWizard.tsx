@@ -20,9 +20,11 @@ import {
   Mic,
   X
 } from "lucide-react";
+import { motion } from "motion/react";
 import { COMPANY_PRESETS, CompanyPreset, CompanyRolePreset } from "../data/companyRoles";
 import { InterviewSession } from "../types";
 import { computeCalibratedDifficulty } from "../lib/calibration";
+import { NEURAL_EASE } from "./neural/NeuralPrimitives";
 
 const sarahImg = "/assets/sarah.png";
 const davidImg = "/assets/david.png";
@@ -342,10 +344,13 @@ Requirements:
       {/* Step Header */}
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
-          <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
+          <span className="text-xs font-mono text-[var(--accent-ink)] tabular-nums">
             Step {currentStep} of {totalSteps}
           </span>
-          <h2 className="text-xl md:text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight mt-1">
+          <h2
+            className="text-xl md:text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight mt-1"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
             {currentStep === 1 && "Choose target company"}
             {currentStep === 2 && "Select target position"}
             {currentStep === 3 && "Job description requirements"}
@@ -358,14 +363,14 @@ Requirements:
         </div>
 
         {/* Progress bar */}
-        <div className="w-full md:w-48 space-y-1.5 shrink-0">
+        <div className="w-full md:w-52 space-y-1.5 shrink-0">
           <div className="flex justify-between text-xs font-mono text-[var(--text-muted)] tabular-nums">
-            <span>Progress</span>
-            <span>{Math.round((currentStep / totalSteps) * 100)}%</span>
+            <span>Pathway progress</span>
+            <span className="text-[var(--accent-gold)]">{Math.round((currentStep / totalSteps) * 100)}%</span>
           </div>
           <div className="h-1.5 w-full bg-[var(--bg-raised)] rounded-full overflow-hidden border border-[var(--border-hairline)]">
             <div
-              className="h-full bg-[var(--accent)]"
+              className="h-full bg-gradient-to-r from-[#3b82f6] via-[#7bb0ff] to-[#dfb95b]"
               style={{
                 width: `${(currentStep / totalSteps) * 100}%`,
                 transition: "width 240ms cubic-bezier(0.22, 1, 0.36, 1)"
@@ -375,39 +380,62 @@ Requirements:
         </div>
       </div>
 
-      {/* Clickable Step Breadcrumb Strip */}
-      <div className="flex items-center gap-1.5 w-full max-w-full min-w-0 overflow-x-auto pb-1">
+      {/* Connected Neural Pathway Step Rail */}
+      <div className="flex items-center gap-1 w-full max-w-full min-w-0 overflow-x-auto pb-1">
         {stepLabels.map((label, idx) => {
           const stepNum = idx + 1;
           const isCurrent = stepNum === currentStep;
-          const canJump = stepNum < currentStep && !isAnalyzing;
+          const isCompleted = stepNum < currentStep;
+          const canJump = isCompleted && !isAnalyzing;
           return (
-            <button
-              key={label}
-              type="button"
-              disabled={!canJump && !isCurrent}
-              onClick={() => {
-                if (canJump) {
-                  setValidationError(null);
-                  setCurrentStep(stepNum);
-                }
-              }}
-              className={`h-7 px-3 rounded-full text-xs font-mono shrink-0 transition-colors border ${
-                isCurrent
-                  ? "bg-[var(--btn-primary-bg)] border-transparent text-[var(--btn-primary-fg)] font-medium"
-                  : canJump
-                  ? "bg-[var(--bg-card)] border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] cursor-pointer"
-                  : "bg-[var(--bg-app)] border-[var(--border-hairline)] text-[var(--text-muted)] opacity-60 cursor-default"
-              }`}
-            >
-              {stepNum}. {label}
-            </button>
+            <React.Fragment key={label}>
+              <button
+                type="button"
+                disabled={!canJump && !isCurrent}
+                onClick={() => {
+                  if (canJump) {
+                    setValidationError(null);
+                    setCurrentStep(stepNum);
+                  }
+                }}
+                className={`h-8 px-3 rounded-lg text-xs font-mono shrink-0 whitespace-nowrap transition-all border flex items-center gap-1.5 ${
+                  isCurrent
+                    ? "bg-[var(--btn-primary-bg)] border-transparent text-[var(--btn-primary-fg)] font-medium shadow-sm"
+                    : canJump
+                    ? "bg-[var(--bg-card)] border-[var(--accent)]/35 text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+                    : "bg-[var(--bg-app)]/70 border-[var(--border-hairline)] text-[var(--text-muted)] opacity-65 cursor-default"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    isCurrent
+                      ? "bg-[#3b82f6]"
+                      : isCompleted
+                      ? "bg-[#dfb95b]"
+                      : "bg-[var(--border-strong)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>{stepNum}. {label}</span>
+              </button>
+              {idx < stepLabels.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  className={`h-px w-3 shrink-0 transition-colors ${
+                    isCompleted
+                      ? "bg-gradient-to-r from-[#3b82f6] to-[#dfb95b]"
+                      : "bg-[var(--border-hairline)]"
+                  }`}
+                />
+              )}
+            </React.Fragment>
           );
         })}
       </div>
 
       {/* Main Form Box */}
-      <div className="bento-card p-6 md:p-8 min-h-[400px] flex flex-col justify-between relative">
+      <div className="bento-card p-6 md:p-8 min-h-[400px] flex flex-col justify-between relative overflow-hidden">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <input
           type="file"
           ref={fileInputRef}
@@ -446,10 +474,16 @@ Requirements:
           </div>
         )}
 
-        <div className="flex-1 pb-8">
+        <motion.div
+          key={currentStep}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: NEURAL_EASE }}
+          className="flex-1 pb-8"
+        >
           {/* STEP 1: COMPANY SELECTION */}
           {currentStep === 1 && (
-            <div className="space-y-6 animate-fade-in">
+            <div className="space-y-6">
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed max-w-2xl">
                 Choose a target employer preset or specify a custom company to shape question focus.
               </p>
@@ -1002,7 +1036,7 @@ Requirements:
               )}
             </div>
           )}
-        </div>
+        </motion.div>
 
         {/* Wizard Controls */}
         <div className="flex justify-between border-t border-[var(--border-hairline)] pt-4 mt-auto">

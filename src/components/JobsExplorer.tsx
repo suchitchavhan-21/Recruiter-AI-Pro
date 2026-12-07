@@ -17,6 +17,7 @@ import { COMPANY_PRESETS } from "../data/companyRoles";
 import { apiFetch } from "../lib/api";
 import { useEscapeClose } from "../hooks/useEscapeClose";
 import { formatDisplayDate } from "../lib/dateUtils";
+import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
 
 interface JobsExplorerProps {
   applications: JobApplication[];
@@ -239,58 +240,40 @@ export default function JobsExplorer({
       )}
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
         <div className="space-y-1">
-          <span className="text-xs font-mono text-[var(--text-muted)] block">
-            Role prep & application tracker
+          <span className="text-xs font-mono text-[var(--accent-ink)] block">
+            Role prep &amp; application tracker
           </span>
-          <h2 className="text-2xl font-medium text-[var(--text-primary)] tracking-tight leading-tight">
-            Practice Role Templates & Application Tracker
+          <h2
+            className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight"
+            style={{ fontFamily: "var(--font-display)" }}
+          >
+            Practice Role Templates &amp; Application Tracker
           </h2>
           <p className="text-sm text-[var(--text-secondary)]">
             Select engineering role descriptions to launch targeted mock interviews, or log external applications locally.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-1 rounded-full flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveSubTab("templates")}
-              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeSubTab === "templates"
-                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Briefcase className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>Prep Templates</span>
-              <span className={`ml-1 text-xs font-mono tabular-nums ${activeSubTab === "templates" ? "opacity-80" : "text-[var(--text-muted)]"}`}>
-                {filteredTemplates.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveSubTab("tracker")}
-              className={`h-8 px-3.5 rounded-full text-xs font-medium transition-colors flex items-center gap-1.5 cursor-pointer ${
-                activeSubTab === "tracker"
-                  ? "bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)]"
-                  : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.5} />
-              <span>My Tracker</span>
-              {applications.length > 0 && (
-                <span className={`ml-1 text-xs font-mono tabular-nums ${activeSubTab === "tracker" ? "text-[var(--accent)]" : "text-[var(--accent-ink)]"}`}>
-                  {applications.length}
-                </span>
-              )}
-            </button>
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <NeuralSegmentedTabs
+            layoutId="jobs-sub-tabs"
+            activeId={activeSubTab}
+            onChange={setActiveSubTab}
+            options={[
+              { id: "templates", label: "Prep Templates", count: filteredTemplates.length, icon: Briefcase },
+              {
+                id: "tracker",
+                label: "My Tracker",
+                count: applications.length > 0 ? applications.length : undefined,
+                icon: CheckCircle2
+              }
+            ]}
+          />
 
           <button
             type="button"
             onClick={() => openLogModal()}
-            className="h-9 px-3.5 btn-primary rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+            className="h-9 px-3.5 btn-primary rounded-lg text-xs font-medium flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="h-4 w-4" strokeWidth={1.5} />
             <span>Log Application</span>
@@ -300,7 +283,7 @@ export default function JobsExplorer({
 
       {activeSubTab === "templates" ? (
         <>
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 bg-[var(--bg-card)] border border-[var(--border-hairline)] p-4 rounded-xl">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5 bento-card p-4">
             <div className="md:col-span-8 relative">
               <Search className="absolute inset-y-0 left-3 h-4 w-4 text-[var(--text-muted)] my-auto pointer-events-none" strokeWidth={1.5} />
               <input
@@ -337,13 +320,13 @@ export default function JobsExplorer({
                 return (
                   <div
                     key={job.id}
-                    className={`bg-[var(--bg-card)] border rounded-xl transition-colors overflow-hidden ${
-                      isExpanded ? "border-[var(--accent)]" : "border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                    className={`bento-card neural-card-interactive overflow-hidden ${
+                      isExpanded ? "border-[var(--accent)]" : ""
                     }`}
                   >
                     <div className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="flex gap-4 items-center min-w-0 flex-1">
-                        <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center text-sm font-mono font-medium text-[var(--text-primary)] shrink-0 select-none">
+                        <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center text-sm font-mono font-medium text-[var(--accent-ink)] shrink-0 select-none">
                           {logoInfo.char}
                         </span>
 
@@ -355,8 +338,8 @@ export default function JobsExplorer({
                             <span className="text-xs text-[var(--accent-ink)] font-mono">
                               {job.companyName}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--text-muted)] text-xs font-mono">
-                              Sample JD
+                            <span className="text-xs text-[var(--text-muted)] font-mono">
+                              · Sample JD
                             </span>
                           </div>
 
@@ -449,7 +432,7 @@ export default function JobsExplorer({
                 );
               })
             ) : (
-              <div className="p-12 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-2">
+              <div className="p-12 text-center bento-card space-y-2">
                 <h4 className="text-sm font-medium text-[var(--text-primary)]">No matching role templates</h4>
                 <p className="text-xs text-[var(--text-secondary)]">
                   Adjust your search filter or log a custom application directly.
@@ -461,13 +444,19 @@ export default function JobsExplorer({
       ) : (
         /* Manual Application Tracker */
         <div className="space-y-5 animate-fade-in">
-          <div className="bg-[var(--bg-card)] border border-[var(--border-hairline)] p-5 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="bento-card relative overflow-hidden p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="neural-pathway-accent-line" />
             <div className="flex items-center gap-3">
               <span className="w-10 h-10 rounded-lg bg-[var(--bg-raised)] text-[var(--accent-ink)] border border-[var(--border-hairline)] flex items-center justify-center shrink-0">
                 <FileCheck className="h-5 w-5" strokeWidth={1.5} />
               </span>
               <div>
-                <h4 className="text-sm font-medium text-[var(--text-primary)]">Personal Application Log</h4>
+                <h4
+                  className="text-sm font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Personal Application Log
+                </h4>
                 <p className="text-xs text-[var(--text-secondary)]">
                   Track external job applications manually and launch practice interviews per role.
                 </p>
@@ -497,8 +486,8 @@ export default function JobsExplorer({
                 return (
                   <div
                     key={app.id}
-                    className={`bg-[var(--bg-card)] border rounded-xl transition-colors overflow-hidden ${
-                      isExpanded ? "border-[var(--accent)]" : "border-[var(--border-hairline)]"
+                    className={`bento-card overflow-hidden ${
+                      isExpanded ? "border-[var(--accent)]" : ""
                     }`}
                   >
                     <div className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -579,7 +568,7 @@ export default function JobsExplorer({
                 );
               })
             ) : (
-              <div className="p-12 text-center bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl space-y-3">
+              <div className="p-12 text-center bento-card space-y-3">
                 <h4 className="text-sm font-medium text-[var(--text-primary)]">No Applications Logged Yet</h4>
                 <p className="text-xs text-[var(--text-secondary)] max-w-sm mx-auto leading-relaxed">
                   Track external applications you submit so you can launch targeted prep sessions per role.
@@ -600,20 +589,24 @@ export default function JobsExplorer({
       {/* Manual Application Log Modal */}
       {isLogModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#02050c]/80 backdrop-blur-md animate-fade-in"
           onClick={() => setIsLogModalOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="log-application-modal-title"
-            className="bg-[var(--bg-card)] border border-[var(--border-strong)] max-w-md w-full rounded-xl p-6 space-y-4"
-            style={{ boxShadow: "var(--shadow-float)" }}
+            className="liquid-glass-strong relative overflow-hidden max-w-md w-full rounded-2xl p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="neural-pathway-accent-line" />
             <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <h3 id="log-application-modal-title" className="text-base font-medium text-[var(--text-primary)]">
+                <h3
+                  id="log-application-modal-title"
+                  className="text-base font-semibold text-[var(--text-primary)]"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
                   Log External Application
                 </h3>
                 <p className="text-xs text-[var(--text-muted)]">Saved locally to your SQLite workspace tracker.</p>

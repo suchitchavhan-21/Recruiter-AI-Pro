@@ -65,7 +65,7 @@ export function CandidateDesk({
   return (
     <div 
       id="candidate-response-desk"
-      className="bg-[var(--bg-card)] p-4 sm:p-5 rounded-xl border border-[var(--border-hairline)] space-y-4 text-left transition-colors"
+      className="liquid-glass-medium p-4 sm:p-5 rounded-xl space-y-4 text-left transition-colors"
     >
       {/* Desk Mode Switcher & Live Stats */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">

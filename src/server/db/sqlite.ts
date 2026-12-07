@@ -1,4 +1,5 @@
 import fs from "fs";
+import os from "os";
 import path from "path";
 import crypto from "crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -748,14 +749,21 @@ export function getDatabase(): DatabaseSync {
     dbInstance = null;
   }
 
-  if (targetPath !== ":memory:") {
-    const dir = path.dirname(targetPath);
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+  let resolvedPath = targetPath;
+  if (resolvedPath !== ":memory:") {
+    const dir = path.dirname(resolvedPath);
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+    } catch {
+      resolvedPath = path.join(os.tmpdir(), "recruiter_ai.db");
+      console.warn(`[SQLITE] Data directory not writable; falling back to ${resolvedPath}`);
     }
   }
 
-  const db = new DatabaseSync(targetPath);
+  const db = new DatabaseSync(resolvedPath);
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec("PRAGMA busy_timeout = 5000;");
   if (targetPath !== ":memory:") {

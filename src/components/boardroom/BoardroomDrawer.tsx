@@ -77,7 +77,7 @@ export function BoardroomDrawer({
   return (
     <aside 
       id="boardroom-multitab-drawer"
-      className="w-full lg:w-96 bg-[var(--bg-card)] rounded-xl p-4 sm:p-5 flex flex-col h-full border border-[var(--border-hairline)] animate-fade-in relative z-20"
+      className="w-full lg:w-96 liquid-glass-medium rounded-xl p-4 sm:p-5 flex flex-col h-full animate-fade-in relative z-20"
     >
       {/* Header Tabs switcher */}
       <div className="flex items-center border-b border-[var(--border-hairline)] pb-3 gap-1 overflow-x-auto">
@@ -313,9 +313,8 @@ export function BoardroomDrawer({
         return (
           <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
             <div className="space-y-3.5">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />
-                <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-[var(--accent-ink)] font-medium">
                   Answer structure & pace
                 </span>
               </div>
@@ -478,9 +477,8 @@ export function BoardroomDrawer({
         return (
           <div className="space-y-4 flex-1 flex flex-col justify-between animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
             <div className="space-y-3.5">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
-                <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-[var(--accent-ink)] font-medium">
                   Simulation evaluation criteria
                 </span>
               </div>
@@ -625,9 +623,8 @@ export function BoardroomDrawer({
       {/* TAB 5: BOARD MEMBERS */}
       {sidebarType === "participants" && (
         <div className="space-y-4 flex-1 flex flex-col animate-fade-in overflow-y-auto max-h-[600px] pr-1 mt-3 text-left">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--positive)]" />
-            <span className="text-xs font-mono text-[var(--text-primary)] font-medium">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-mono text-[var(--accent-ink)] font-medium">
               Panel interviewers ({currentPanel.length})
             </span>
           </div>

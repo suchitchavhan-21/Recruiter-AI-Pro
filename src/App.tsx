@@ -10,6 +10,8 @@ import BottomNav from "./components/BottomNav";
 import HomeDashboard from "./components/HomeDashboard";
 import AuthPage from "./components/AuthPage";
 import { WorkspaceErrorBoundary } from "./components/WorkspaceErrorBoundary";
+import { NeuralPathwayCanvas } from "./components/neural/NeuralPathwayCanvas";
+import { NeuralBrandMark, NeuralSectionTransition } from "./components/neural/NeuralPrimitives";
 
 const InterviewWizard = lazy(() => import("./components/InterviewWizard"));
 const ActiveInterview = lazy(() => import("./components/ActiveInterview"));
@@ -33,10 +35,10 @@ function ToastBanner({
   if (!notification) return null;
   const toneClass =
     notification.type === "success"
-      ? "bg-[var(--bg-card)] border-[var(--positive)]/40 text-[var(--positive)]"
+      ? "neural-surface border-[var(--positive)]/40 text-[var(--positive)]"
       : notification.type === "error"
-      ? "bg-[var(--bg-card)] border-[var(--negative)]/40 text-[var(--negative)]"
-      : "bg-[var(--bg-card)] border-[var(--border-strong)] text-[var(--text-primary)]";
+      ? "neural-surface border-[var(--negative)]/40 text-[var(--negative)]"
+      : "neural-surface border-[var(--border-strong)] text-[var(--text-primary)]";
 
   return (
     <div
@@ -45,7 +47,6 @@ function ToastBanner({
       className={`fixed ${topClass} right-4 sm:right-6 left-4 sm:left-auto z-50 px-4 py-3 rounded-xl border sm:max-w-sm animate-slide-up flex gap-3 items-center text-xs font-mono ${toneClass}`}
       style={{ boxShadow: "var(--shadow-float)" }}
     >
-      <span className="w-1.5 h-1.5 rounded-full bg-current shrink-0" />
       <p className="min-w-0 break-words">{notification.message}</p>
     </div>
   );
@@ -53,11 +54,16 @@ function ToastBanner({
 
 function EvaluationLoadingState({ fullscreen = false }: { fullscreen?: boolean }) {
   const inner = (
-    <div className="text-center max-w-md mx-auto space-y-4 animate-fade-in">
-      <div className="w-10 h-10 mx-auto flex items-center justify-center rounded-xl bg-[var(--bg-raised)] border border-[var(--border-hairline)]">
-        <Loader className="h-5 w-5 text-[var(--accent-ink)] animate-spin" strokeWidth={1.5} />
+    <div className="text-center max-w-md mx-auto space-y-4 animate-fade-in neural-surface p-8 rounded-2xl">
+      <div className="w-11 h-11 mx-auto flex items-center justify-center rounded-xl bg-[rgba(59,130,246,0.12)] border border-[rgba(123,176,255,0.28)]">
+        <Loader className="h-5 w-5 text-[var(--accent-ink)] animate-spin" strokeWidth={1.6} />
       </div>
-      <h3 className="text-base font-medium text-[var(--text-primary)]">Compiling evaluation scorecard</h3>
+      <h3
+        className="text-base font-semibold text-[var(--text-primary)]"
+        style={{ fontFamily: "var(--font-display)" }}
+      >
+        Compiling evaluation scorecard
+      </h3>
       <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
         Evaluating domain accuracy, STAR evidence, technical clarity, and hiring bar alignment.
       </p>
@@ -66,7 +72,7 @@ function EvaluationLoadingState({ fullscreen = false }: { fullscreen?: boolean }
 
   if (fullscreen) {
     return (
-      <div className="fixed inset-0 z-50 bg-[var(--bg-app)]/95 flex items-center justify-center p-6">
+      <div className="fixed inset-0 z-50 bg-[#040711]/92 backdrop-blur-md flex items-center justify-center p-6">
         {inner}
       </div>
     );
@@ -304,6 +310,11 @@ export default function App() {
 
   return (
     <div className={`flex min-h-screen overflow-x-hidden text-[var(--text-primary)] font-sans theme-${theme} neural-workspace-bg`}>
+      {/* Ambient Interactive Neural Pathway Canvas */}
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <NeuralPathwayCanvas intensity="workspace" />
+      </div>
+
       <Sidebar
         activeTab={activeTab}
         setActiveTab={handleSetTab}
@@ -311,18 +322,21 @@ export default function App() {
         onOpenProfile={() => handleSetTab("profile")}
       />
 
-      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6">
-        <header className="sticky top-0 z-40 h-16 bg-[#050914]/85 backdrop-blur-md border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="md:hidden w-8 h-8 rounded-xl bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
-              <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <circle cx="5" cy="14" r="2.2" fill="var(--accent)" />
-                <circle cx="15" cy="6" r="2.2" fill="var(--accent-gold, #DFB95B)" />
-                <path d="M6.8 12.6C9.4 10.6 10.6 9.4 13.2 7.4" stroke="var(--text-secondary)" strokeWidth="1.4" strokeLinecap="round" />
-              </svg>
+      <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6 relative z-10">
+        <header className="sticky top-0 z-40 h-16 bg-[#050914]/82 backdrop-blur-xl border-b border-[var(--border-hairline)] px-4 sm:px-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="md:hidden w-8 h-8 rounded-xl bg-[#0b1327] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
+              <NeuralBrandMark size={16} />
             </div>
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)]">
-              <span className="text-xs font-medium text-[var(--text-primary)] truncate">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <span className="hidden sm:inline text-[var(--text-muted)] font-mono whitespace-nowrap">
+                Workspace
+              </span>
+              <span className="hidden sm:inline text-[var(--text-muted)]/60" aria-hidden="true">/</span>
+              <span
+                className="text-[13.5px] font-medium text-[var(--text-primary)] truncate whitespace-nowrap"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 {tabTitleMap[activeTab] || "Workspace"}
               </span>
             </div>
@@ -332,7 +346,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => handleSetTab("profile")}
-              className="flex items-center gap-2 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] px-2.5 sm:px-3.5 py-1.5 rounded-xl cursor-pointer transition-colors"
+              className="flex items-center gap-2 neural-surface hover:border-[var(--border-strong)] px-2.5 sm:px-3.5 py-1.5 rounded-xl cursor-pointer transition-colors"
             >
               <div className="w-6 h-6 rounded-full overflow-hidden bg-[var(--bg-raised)] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
                 {currentUser.profilePhoto ? (
@@ -348,7 +362,7 @@ export default function App() {
                   </span>
                 )}
               </div>
-              <span className="text-xs font-medium text-[var(--text-primary)] truncate max-w-[110px] sm:max-w-[200px]">
+              <span className="text-xs font-medium text-[var(--text-primary)] truncate max-w-[110px] sm:max-w-[200px] whitespace-nowrap">
                 <span className="hidden sm:inline text-[var(--text-muted)] font-normal">Candidate: </span>
                 {currentUser.name}
               </span>
@@ -362,15 +376,17 @@ export default function App() {
           {interviewFlow.isEvaluationLoading && <EvaluationLoadingState />}
 
           {!interviewFlow.isEvaluationLoading && activeTab === "home" && (
-            <HomeDashboard
-              currentUser={currentUser}
-              sessionsHistory={workspace.sessionsHistory}
-              onStartInterview={() => handleSetTab("interview")}
-              onExploreCompanies={() => handleSetTab("jobs")}
-              onNavigateToStudy={() => handleSetTab("study")}
-              onNavigateToResume={() => handleSetTab("resume")}
-              onNavigateToCalibrate={() => handleSetTab("calibrate")}
-            />
+            <NeuralSectionTransition transitionKey="tab-home">
+              <HomeDashboard
+                currentUser={currentUser}
+                sessionsHistory={workspace.sessionsHistory}
+                onStartInterview={() => handleSetTab("interview")}
+                onExploreCompanies={() => handleSetTab("jobs")}
+                onNavigateToStudy={() => handleSetTab("study")}
+                onNavigateToResume={() => handleSetTab("resume")}
+                onNavigateToCalibrate={() => handleSetTab("calibrate")}
+              />
+            </NeuralSectionTransition>
           )}
 
           <WorkspaceErrorBoundary onResetWorkspace={() => handleSetTab("home")}>
@@ -382,110 +398,114 @@ export default function App() {
                 </div>
               }
             >
-            {!interviewFlow.isEvaluationLoading && activeTab === "interview" && (
-              <>
-                {!interviewFlow.activeSessionQuestions && !interviewFlow.latestFeedbackReport && (
-                  <InterviewWizard
-                    onStartSimulation={interviewFlow.handleStartSimulation}
-                    isAnalyzing={interviewFlow.isWizardAnalyzing}
+            {!interviewFlow.isEvaluationLoading && activeTab !== "home" && (
+              <NeuralSectionTransition transitionKey={`tab-${activeTab}`}>
+                {activeTab === "interview" && (
+                  <>
+                    {!interviewFlow.activeSessionQuestions && !interviewFlow.latestFeedbackReport && (
+                      <InterviewWizard
+                        onStartSimulation={interviewFlow.handleStartSimulation}
+                        isAnalyzing={interviewFlow.isWizardAnalyzing}
+                        sessionsHistory={workspace.sessionsHistory}
+                      />
+                    )}
+
+                    {interviewFlow.latestFeedbackReport && !interviewFlow.activeSessionQuestions && (
+                      <FeedbackReport
+                        evaluation={interviewFlow.latestFeedbackReport}
+                        onBackToDashboard={() => {
+                          interviewFlow.clearReplayReport();
+                          navigateTo("home");
+                        }}
+                        onNavigateToStudy={() => {
+                          interviewFlow.clearReplayReport();
+                          navigateTo("study");
+                        }}
+                        questions={interviewFlow.activeAnswers.map((ans) => ({
+                          id: ans.questionId,
+                          text: ans.questionText,
+                          expectedFocus: "",
+                          type: ans.type
+                        }))}
+                        answers={interviewFlow.activeAnswers}
+                        sessionMeta={interviewFlow.activeReplayMeta || undefined}
+                      />
+                    )}
+                  </>
+                )}
+
+                {activeTab === "jobs" && (
+                  <JobsExplorer
+                    applications={workspace.applications}
+                    onPracticeJob={interviewFlow.handlePracticeJobDirect}
+                    onAuditResumeForJob={(role, jdText) => {
+                      setScannerPrefill({ role, jd: jdText });
+                      handleSetTab("resume");
+                    }}
+                    onApplicationSubmitted={workspace.handleApplicationPersisted}
+                    onApplicationStatusChange={workspace.handleApplicationStatusChange}
+                    onApplicationDeleted={workspace.handleApplicationDeleted}
+                    savedStarStories={workspace.savedStarStories}
+                    currentUser={currentUser}
+                  />
+                )}
+
+                {activeTab === "dashboard" && (
+                  <AnalyticsView
+                    currentUser={currentUser}
                     sessionsHistory={workspace.sessionsHistory}
+                    onStartInterview={() => handleSetTab("interview")}
+                    onDeleteSession={workspace.handleDeleteSession}
+                    onClearAllSessions={workspace.handleClearAllSessions}
+                    onViewFeedback={(feedback, sessionId) => {
+                      const matched = sessionId
+                        ? workspace.sessionsHistory.find((s) => s.id === sessionId)
+                        : undefined;
+                      if (matched) {
+                        interviewFlow.hydrateReplayFromSession(matched);
+                      } else {
+                        interviewFlow.setLatestFeedbackReport(feedback);
+                      }
+                      navigateTo("interview", sessionId);
+                    }}
                   />
                 )}
 
-                {interviewFlow.latestFeedbackReport && !interviewFlow.activeSessionQuestions && (
-                  <FeedbackReport
-                    evaluation={interviewFlow.latestFeedbackReport}
-                    onBackToDashboard={() => {
-                      interviewFlow.clearReplayReport();
-                      navigateTo("home");
-                    }}
-                    onNavigateToStudy={() => {
-                      interviewFlow.clearReplayReport();
-                      navigateTo("study");
-                    }}
-                    questions={interviewFlow.activeAnswers.map((ans) => ({
-                      id: ans.questionId,
-                      text: ans.questionText,
-                      expectedFocus: "",
-                      type: ans.type
-                    }))}
-                    answers={interviewFlow.activeAnswers}
-                    sessionMeta={interviewFlow.activeReplayMeta || undefined}
+                {activeTab === "study" && (
+                  <StudyHub
+                    currentUser={currentUser}
+                    savedStarStories={workspace.savedStarStories}
+                    onSaveStarStory={workspace.handleSaveStarStory}
+                    onDeleteStarStory={workspace.handleDeleteStarStory}
+                    onUseTemplate={interviewFlow.handlePracticeJobDirect}
                   />
                 )}
-              </>
+
+                {activeTab === "profile" && (
+                  <ProfileSettings
+                    currentUser={currentUser}
+                    sessionsHistory={workspace.sessionsHistory}
+                    savedStarStories={workspace.savedStarStories}
+                    applications={workspace.applications}
+                    onLogout={workspace.handleLogout}
+                    onUpdateUser={workspace.handleUpdateCurrentUser}
+                    onAccountDeleted={workspace.handleAccountDeleted}
+                  />
+                )}
+
+                {activeTab === "resume" && (
+                  <EnterpriseResumeScanner
+                    currentUser={currentUser}
+                    initialTargetRole={scannerPrefill?.role}
+                    initialJobDescription={scannerPrefill?.jd}
+                  />
+                )}
+
+                {activeTab === "calibrate" && <VoiceCalibrator />}
+
+                {activeTab === "rag" && <RAGKnowledgeHub />}
+              </NeuralSectionTransition>
             )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "jobs" && (
-              <JobsExplorer
-                applications={workspace.applications}
-                onPracticeJob={interviewFlow.handlePracticeJobDirect}
-                onAuditResumeForJob={(role, jdText) => {
-                  setScannerPrefill({ role, jd: jdText });
-                  handleSetTab("resume");
-                }}
-                onApplicationSubmitted={workspace.handleApplicationPersisted}
-                onApplicationStatusChange={workspace.handleApplicationStatusChange}
-                onApplicationDeleted={workspace.handleApplicationDeleted}
-                savedStarStories={workspace.savedStarStories}
-                currentUser={currentUser}
-              />
-            )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "dashboard" && (
-              <AnalyticsView
-                currentUser={currentUser}
-                sessionsHistory={workspace.sessionsHistory}
-                onStartInterview={() => handleSetTab("interview")}
-                onDeleteSession={workspace.handleDeleteSession}
-                onClearAllSessions={workspace.handleClearAllSessions}
-                onViewFeedback={(feedback, sessionId) => {
-                  const matched = sessionId
-                    ? workspace.sessionsHistory.find((s) => s.id === sessionId)
-                    : undefined;
-                  if (matched) {
-                    interviewFlow.hydrateReplayFromSession(matched);
-                  } else {
-                    interviewFlow.setLatestFeedbackReport(feedback);
-                  }
-                  navigateTo("interview", sessionId);
-                }}
-              />
-            )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "study" && (
-              <StudyHub
-                currentUser={currentUser}
-                savedStarStories={workspace.savedStarStories}
-                onSaveStarStory={workspace.handleSaveStarStory}
-                onDeleteStarStory={workspace.handleDeleteStarStory}
-                onUseTemplate={interviewFlow.handlePracticeJobDirect}
-              />
-            )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "profile" && (
-              <ProfileSettings
-                currentUser={currentUser}
-                sessionsHistory={workspace.sessionsHistory}
-                savedStarStories={workspace.savedStarStories}
-                applications={workspace.applications}
-                onLogout={workspace.handleLogout}
-                onUpdateUser={workspace.handleUpdateCurrentUser}
-                onAccountDeleted={workspace.handleAccountDeleted}
-              />
-            )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "resume" && (
-              <EnterpriseResumeScanner
-                currentUser={currentUser}
-                initialTargetRole={scannerPrefill?.role}
-                initialJobDescription={scannerPrefill?.jd}
-              />
-            )}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "calibrate" && <VoiceCalibrator />}
-
-            {!interviewFlow.isEvaluationLoading && activeTab === "rag" && <RAGKnowledgeHub />}
             </Suspense>
           </WorkspaceErrorBoundary>
 
@@ -495,8 +515,8 @@ export default function App() {
           >
             <span>&copy; {new Date().getFullYear()} Recruiter AI Pro. All rights reserved.</span>
             <div className="flex gap-3 text-[11px] text-[var(--text-muted)]">
-              <span>Session Auth &amp; Security Controls Active</span>
-              <span>·</span>
+              <span>Neural Pathway Studio</span>
+              <span aria-hidden="true">·</span>
               <span>SQLite Workspace</span>
             </div>
           </footer>

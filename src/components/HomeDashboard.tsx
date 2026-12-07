@@ -103,29 +103,29 @@ export default function HomeDashboard({
         </div>
 
         <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[140px]">
+          <div className="px-4 py-2.5 rounded-xl neural-surface min-w-[144px]">
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
               <span>Mock runs</span>
               <span className="text-[var(--text-primary)] font-medium tabular-nums">{validScores.length}</span>
             </div>
             <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--bg-raised)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[var(--accent)]"
+                className="h-full rounded-full bg-gradient-to-r from-[#3b82f6] to-[#7bb0ff]"
                 style={{ width: `${sessionFillPct}%` }}
               />
             </div>
           </div>
 
-          <div className="px-4 py-2.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-hairline)] min-w-[155px]">
+          <div className="px-4 py-2.5 rounded-xl neural-surface min-w-[158px]">
             <div className="flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
               <span>Avg score</span>
-              <span className="text-[var(--accent-ink)] font-medium tabular-nums">
+              <span className="text-[var(--accent-gold)] font-medium tabular-nums">
                 {averageScore !== null ? `${averageScore}%` : "—"}
               </span>
             </div>
             <div className="mt-2 h-1.5 w-full rounded-full bg-[var(--bg-raised)] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[var(--accent-gold,var(--accent))]"
+                className="h-full rounded-full bg-gradient-to-r from-[#60a5fa] to-[#dfb95b]"
                 style={{ width: `${scoreFillPct}%` }}
               />
             </div>
@@ -135,8 +135,29 @@ export default function HomeDashboard({
 
       {/* Primary Asymmetric Split: Studio Action (7) + Telemetry Console (5) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <section className="lg:col-span-7 bento-card p-6 md:p-8 flex flex-col justify-between space-y-6">
-          <div className="space-y-4">
+        <section className="lg:col-span-7 bento-card p-6 md:p-8 flex flex-col justify-between space-y-6 relative overflow-hidden">
+          <div className="neural-pathway-accent-line" aria-hidden="true" />
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 420 140"
+            className="pointer-events-none absolute -right-10 -top-6 w-72 h-28 opacity-40"
+            fill="none"
+          >
+            <path
+              d="M12 118 C 96 96, 174 34, 286 38 C 344 40, 382 22, 412 12"
+              stroke="rgba(123, 176, 255, 0.35)"
+              strokeWidth="1.2"
+            />
+            <path
+              d="M36 130 C 128 112, 212 66, 318 64 C 362 63, 392 48, 414 36"
+              stroke="rgba(223, 185, 91, 0.28)"
+              strokeWidth="1"
+            />
+            <circle cx="174" cy="54" r="2.5" fill="#7bb0ff" />
+            <circle cx="286" cy="38" r="3" fill="#dfb95b" />
+          </svg>
+
+          <div className="space-y-4 relative z-10">
             <h2
               className="text-lg font-semibold text-[var(--text-primary)] tracking-[-0.015em]"
               style={{ fontFamily: "var(--font-display)" }}
@@ -178,14 +199,14 @@ export default function HomeDashboard({
             </div>
           </div>
 
-          <div className="pt-5 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="pt-5 border-t border-[var(--border-hairline)] grid grid-cols-1 sm:grid-cols-3 gap-4 relative z-10">
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-[var(--text-secondary)] font-medium">Voice &amp; STAR</span>
                 <span className="font-mono text-[var(--text-muted)]">Live</span>
               </div>
               <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
-                <div className="h-full w-4/5 rounded-full bg-[var(--accent)]" />
+                <div className="h-full w-4/5 rounded-full bg-gradient-to-r from-[#3b82f6] to-[#7bb0ff]" />
               </div>
             </div>
 
@@ -195,7 +216,7 @@ export default function HomeDashboard({
                 <span className="font-mono text-[var(--text-muted)]">PDF/DOCX</span>
               </div>
               <div className="h-1.5 rounded-full bg-[var(--bg-raised)] overflow-hidden">
-                <div className="h-full w-3/4 rounded-full bg-[var(--accent-ink)]" />
+                <div className="h-full w-3/4 rounded-full bg-gradient-to-r from-[#60a5fa] to-[#dfb95b]" />
               </div>
             </div>
 
@@ -212,10 +233,11 @@ export default function HomeDashboard({
         </section>
 
         {/* Right Telemetry Card */}
-        <section className="lg:col-span-5 bento-card-dark p-6 flex flex-col justify-between space-y-5">
-          <div className="flex items-center justify-between border-b border-white/10 pb-3.5">
-            <span className="text-xs font-mono text-white/75">Studio telemetry</span>
-            <span className="text-xs font-mono text-[#7bb0ff] bg-white/[0.06] border border-white/10 px-2.5 py-1 rounded-lg tabular-nums">
+        <section className="lg:col-span-5 bento-card-dark p-6 flex flex-col justify-between space-y-5 relative overflow-hidden">
+          <div className="neural-pathway-accent-line" aria-hidden="true" />
+          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3.5">
+            <span className="text-xs font-mono text-[var(--text-secondary)]">Studio telemetry</span>
+            <span className="text-xs font-mono text-[var(--accent-ink)] tabular-nums">
               {averageScore !== null
                 ? `${averageScore}% Avg (${validScores.length} runs)`
                 : "No sessions yet"}
@@ -224,32 +246,35 @@ export default function HomeDashboard({
 
           <div className="flex items-baseline justify-between gap-4">
             <div>
-              <div className="text-xs text-white/60">Latest benchmark</div>
-              <div className="text-[38px] font-semibold text-white tabular-nums leading-none mt-1.5 tracking-tight">
+              <div className="text-xs text-[var(--text-muted)]">Latest benchmark</div>
+              <div
+                className="text-[38px] font-semibold text-[var(--text-primary)] tabular-nums leading-none mt-1.5 tracking-tight"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
                 {averageScore !== null ? `${averageScore}%` : "—"}
               </div>
             </div>
             <div className="text-right">
-              <div className="text-xs text-white/60">Active track</div>
-              <div className="text-sm font-medium text-white mt-1 truncate max-w-[180px]">
+              <div className="text-xs text-[var(--text-muted)]">Active track</div>
+              <div className="text-sm font-medium text-[var(--text-primary)] mt-1 truncate max-w-[180px]">
                 {latestSession ? `${latestSession.company} · ${latestSession.role}` : "General engineering"}
               </div>
             </div>
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs font-mono text-white/65">
+            <div className="flex items-center justify-between text-xs font-mono text-[var(--text-secondary)]">
               <span>Target speaking pace</span>
-              <span className="tabular-nums text-[#dfb95b] font-medium">130–160 WPM</span>
+              <span className="tabular-nums text-[var(--accent-gold)] font-medium">130–160 WPM</span>
             </div>
-            <div className="h-16 flex items-end gap-1.5 pt-2 px-3 pb-2 rounded-xl bg-black/30 border border-white/10">
+            <div className="h-16 flex items-end gap-1.5 pt-2 px-3 pb-2 rounded-xl bg-[var(--bg-app)]/80 border border-[var(--border-hairline)]">
               {cadenceSamples.map((height, idx) => {
                 const isInTargetBand = idx >= 4 && idx <= 11;
                 return (
                   <div
                     key={idx}
                     className={`flex-1 rounded-full transition-all ${
-                      isInTargetBand ? "bg-[#60a5fa]" : "bg-white/20"
+                      isInTargetBand ? "bg-gradient-to-t from-[#3b82f6] to-[#7bb0ff]" : "bg-[#22304b]"
                     }`}
                     style={{ height: `${Math.round(height * 0.45)}px` }}
                   />
@@ -258,14 +283,14 @@ export default function HomeDashboard({
             </div>
           </div>
 
-          <div className="flex items-center justify-between pt-3 border-t border-white/10 text-xs text-white/75">
+          <div className="flex items-center justify-between pt-3 border-t border-[var(--border-hairline)] text-xs text-[var(--text-secondary)]">
             <span>Live voice &amp; whiteboard ready</span>
             <div className="flex items-center gap-2">
               {onNavigateToCalibrate && (
                 <button
                   type="button"
                   onClick={onNavigateToCalibrate}
-                  className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white/90 text-xs font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                  className="px-2.5 py-1 rounded-lg btn-secondary text-xs font-mono flex items-center gap-1 cursor-pointer"
                 >
                   <Sliders className="h-3 w-3" strokeWidth={1.6} />
                   <span>Audio check</span>
@@ -274,7 +299,7 @@ export default function HomeDashboard({
               <button
                 type="button"
                 onClick={onStartInterview}
-                className="px-3 py-1 rounded-lg bg-[#f3f6fb] hover:bg-[#dbe6f6] text-[#040711] font-mono text-xs font-medium cursor-pointer transition-colors"
+                className="px-3 py-1 rounded-lg btn-primary font-mono text-xs font-medium cursor-pointer"
               >
                 Open boardroom
               </button>
@@ -289,10 +314,15 @@ export default function HomeDashboard({
         <section className="lg:col-span-8 bento-card p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-semibold text-[var(--text-primary)] tracking-tight">Preparation tools</h2>
+              <h2
+                className="text-base font-semibold text-[var(--text-primary)] tracking-tight"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Preparation tools
+              </h2>
               <p className="text-xs text-[var(--text-muted)] mt-0.5">Core practice, auditing, and study workflows</p>
             </div>
-            <span className="px-2.5 py-1 rounded-full bg-[var(--bg-raised)] text-xs font-mono text-[var(--text-secondary)] tabular-nums">
+            <span className="text-xs font-mono text-[var(--text-muted)] tabular-nums">
               4 modules
             </span>
           </div>
@@ -305,7 +335,7 @@ export default function HomeDashboard({
                   key={item.title}
                   type="button"
                   onClick={item.action}
-                  className="p-4 rounded-xl bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] flex flex-col justify-between gap-4 text-left transition-colors cursor-pointer group"
+                  className="p-4 rounded-xl bg-[var(--bg-app)]/85 border border-[var(--border-hairline)] neural-card-interactive flex flex-col justify-between gap-4 text-left cursor-pointer group"
                 >
                   <div className="flex items-center justify-between w-full">
                     <Icon className="h-4 w-4 text-[var(--accent-ink)] shrink-0" strokeWidth={1.6} />
@@ -320,7 +350,7 @@ export default function HomeDashboard({
                         {item.title}
                       </span>
                       <ArrowUpRight
-                        className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors shrink-0"
+                        className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--accent-ink)] transition-colors shrink-0"
                         strokeWidth={1.6}
                       />
                     </div>
@@ -338,7 +368,12 @@ export default function HomeDashboard({
         <section className="lg:col-span-4 bento-card p-6 flex flex-col justify-between space-y-4">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-[var(--text-primary)] tracking-tight">Role patterns</h2>
+              <h2
+                className="text-base font-semibold text-[var(--text-primary)] tracking-tight"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                Role patterns
+              </h2>
               <Briefcase className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.6} />
             </div>
 
@@ -348,10 +383,10 @@ export default function HomeDashboard({
                   key={company.name}
                   type="button"
                   onClick={onExploreCompanies || onStartInterview}
-                  className="w-full py-2.5 px-2 hover:bg-[var(--bg-raised)] rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
+                  className="w-full py-2.5 px-2 hover:bg-[var(--bg-raised)]/80 rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer text-left group"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="w-6 h-6 rounded-md bg-[var(--bg-app)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-mono font-medium text-[var(--text-primary)] shrink-0">
+                    <span className="w-6 h-6 rounded-md bg-[var(--bg-app)] border border-[var(--border-strong)] group-hover:border-[var(--accent)]/60 flex items-center justify-center text-[11px] font-mono font-medium text-[var(--text-primary)] shrink-0 transition-colors">
                       {company.code}
                     </span>
                     <span className="text-[13px] font-medium text-[var(--text-primary)] truncate">
