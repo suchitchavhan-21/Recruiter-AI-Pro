@@ -1,0 +1,44 @@
+name: Bug Report
+description: Report a defect, regression, or unexpected behavior in Recruiter AI Pro
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, please follow `SECURITY.md` instead of filing a public issue.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click '...'
+        3. Observe error '...'
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Auth & OTP Recovery
+        - Interview Boardroom / Live Audio
+        - Resume Scanner
+        - RAG Knowledge Hub
+        - Admin Console
+        - CI / Docker / Build
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Environment & logs
+      description: Node/OS/Browser version and relevant console or server logs (strip any secrets or tokens).
