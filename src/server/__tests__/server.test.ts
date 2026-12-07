@@ -2219,4 +2219,28 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
       Object.assign(ENV, prevSnapshot);
     }
   });
+
+  it("redirects browser GET /api/login visits to / and returns 405 Allow: POST for JSON API callers", async () => {
+    const htmlRes = await fetch(`${baseUrl}/api/login`, {
+      headers: { Accept: "text/html,application/xhtml+xml" },
+      redirect: "manual"
+    });
+    assert.equal(htmlRes.status, 302);
+    assert.equal(htmlRes.headers.get("location"), "/");
+
+    const authHtmlRes = await fetch(`${baseUrl}/api/auth/login`, {
+      headers: { Accept: "text/html" },
+      redirect: "manual"
+    });
+    assert.equal(authHtmlRes.status, 302);
+    assert.equal(authHtmlRes.headers.get("location"), "/");
+
+    const apiRes = await fetch(`${baseUrl}/api/login`, {
+      headers: { Accept: "application/json" }
+    });
+    assert.equal(apiRes.status, 405);
+    assert.equal(apiRes.headers.get("allow"), "POST");
+    const apiBody = (await apiRes.json()) as any;
+    assert.equal(apiBody.error.code, "METHOD_NOT_ALLOWED");
+  });
 });

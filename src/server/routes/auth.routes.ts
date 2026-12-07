@@ -2,6 +2,7 @@ import { Router, type RequestHandler } from "express";
 import {
   registerHandler,
   loginHandler,
+  loginGetFallbackHandler,
   verifyMfaLoginHandler,
   logoutHandler,
   refreshTokenHandler,
@@ -38,6 +39,7 @@ export function createAuthRouter(sharedAuthLimiter?: RequestHandler): Router {
 
   // Modular /api/auth routes
   router.post("/register", authLimiter, validateBody(registerSchema), registerHandler);
+  router.get("/login", loginGetFallbackHandler);
   router.post("/login", authLimiter, validateBody(loginSchema), loginHandler);
   router.post("/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   router.post("/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);

@@ -21,6 +21,7 @@ import { createRagRouter } from "./routes/rag.routes";
 import {
   registerHandler,
   loginHandler,
+  loginGetFallbackHandler,
   verifyMfaLoginHandler,
   logoutHandler,
   refreshTokenHandler,
@@ -224,6 +225,7 @@ export function createExpressApp(): express.Application {
   app.get("/api/bootstrap/status", getBootstrapStatusHandler);
   app.post("/api/bootstrap/super-admin", authLimiter, validateBody(bootstrapSuperAdminSchema), bootstrapSuperAdminHandler);
   app.post("/api/register", authLimiter, validateBody(registerSchema), registerHandler);
+  app.get("/api/login", loginGetFallbackHandler);
   app.post("/api/login", authLimiter, validateBody(loginSchema), loginHandler);
   app.post("/api/auth/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   app.post("/api/auth/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);

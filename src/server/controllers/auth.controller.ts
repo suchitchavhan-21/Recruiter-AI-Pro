@@ -1173,3 +1173,21 @@ export async function getMeHandler(req: AuthenticatedRequest, res: Response) {
     user: safeUser
   });
 }
+
+/**
+ * Handles direct browser GET visits to /api/login or /api/auth/login while returning 405 to API clients.
+ */
+export function loginGetFallbackHandler(req: Request, res: Response): void {
+  if (typeof req.headers.accept === "string" && req.headers.accept.includes("text/html")) {
+    res.redirect(302, "/");
+    return;
+  }
+  res.setHeader("Allow", "POST");
+  res.status(405).json({
+    success: false,
+    error: {
+      code: "METHOD_NOT_ALLOWED",
+      message: "Use POST with JSON credentials to sign in, or open / in a browser."
+    }
+  });
+}
