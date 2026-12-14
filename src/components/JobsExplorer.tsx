@@ -250,7 +250,8 @@ export default function JobsExplorer({
           {trackerActionError}
         </div>
       )}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
+      <div className="bento-card relative overflow-hidden p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div className="space-y-1">
           <span className="text-xs font-mono text-[var(--accent-ink)] block">
             Role prep &amp; application tracker

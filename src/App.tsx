@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from "react";
-import { Loader } from "lucide-react";
+import { Loader, Mic } from "lucide-react";
 import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
 import { InterviewSession, isClientAdminRole } from "./types";
 import { useAuthWorkspace } from "./hooks/useAuthWorkspace";
@@ -324,13 +324,15 @@ export default function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-20 md:pb-6 relative z-10">
-        <header className="sticky top-0 z-40 h-16 bg-[#050914]/84 backdrop-blur-xl border-b border-[var(--border-hairline)] px-5 sm:px-8 lg:px-10 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-40 h-16 bg-[#050914]/88 backdrop-blur-xl border-b border-[var(--border-hairline)] px-5 sm:px-8 lg:px-10 flex items-center justify-between gap-4 relative">
+          <div className="neural-pathway-accent-line opacity-60 bottom-0 top-auto" aria-hidden="true" />
           <div className="flex items-center gap-3 min-w-0">
             <div className="md:hidden w-8 h-8 rounded-xl bg-[#0b1327] border border-[var(--border-strong)] flex items-center justify-center shrink-0">
               <NeuralBrandMark size={16} />
             </div>
             <div className="flex items-center gap-2 text-[13px] min-w-0">
-              <span className="hidden sm:inline text-[var(--text-muted)] whitespace-nowrap">
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[var(--text-muted)] whitespace-nowrap">
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
                 Workspace
               </span>
               <span className="hidden sm:inline text-[var(--text-muted)]/50" aria-hidden="true">/</span>
@@ -344,6 +346,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            {activeTab !== "interview" && (
+              <button
+                type="button"
+                onClick={() => handleSetTab("interview")}
+                className="hidden sm:inline-flex items-center gap-1.5 h-8 px-3 rounded-xl btn-secondary text-xs font-medium cursor-pointer whitespace-nowrap"
+              >
+                <Mic className="h-3.5 w-3.5 text-[var(--accent-ink)]" strokeWidth={1.75} aria-hidden="true" />
+                <span>New interview</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleSetTab("profile")}

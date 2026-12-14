@@ -223,32 +223,53 @@ async function launchHeadlessBrowser(binaryPath: string) {
   );
 
   try {
+    const devToolsPortFile = path.join(userDataDir, "DevToolsActivePort");
     const debugPort = await new Promise<number>((resolve, reject) => {
       let buffer = "";
+      let settled = false;
       const cleanup = () => {
+        clearTimeout(timer);
+        clearInterval(portFilePoller);
         proc.stderr?.off("data", onData);
         proc.stdout?.off("data", onData);
         proc.stderr?.resume();
         proc.stdout?.resume();
         proc.off("exit", onExit);
       };
-      const timer = setTimeout(() => {
+      const finish = (port: number) => {
+        if (settled) return;
+        settled = true;
         cleanup();
-        reject(new Error(`DevTools port timeout: ${buffer}`));
+        resolve(port);
+      };
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      };
+      const timer = setTimeout(() => {
+        fail(new Error(`DevTools port timeout: ${buffer}`));
       }, 10000);
+      const portFilePoller = setInterval(() => {
+        if (!fs.existsSync(devToolsPortFile)) return;
+        const firstLine = fs.readFileSync(devToolsPortFile, "utf8").split(/\r?\n/)[0]?.trim();
+        const port = Number(firstLine);
+        if (Number.isInteger(port) && port > 0) {
+          finish(port);
+        }
+      }, 100);
       const onData = (chunk: Buffer) => {
         buffer += chunk.toString("utf8");
         const match = buffer.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//);
         if (match) {
-          clearTimeout(timer);
-          cleanup();
-          resolve(Number(match[1]));
+          finish(Number(match[1]));
         }
       };
       const onExit = (code: number | null) => {
-        clearTimeout(timer);
-        cleanup();
-        reject(new Error(`Browser exited prematurely with code ${code}`));
+        // Windows Edge/Chrome launcher may exit 0 while handing off to a child browser process that writes DevToolsActivePort.
+        if (code === 0) return;
+        fail(new Error(`Browser exited prematurely with code ${code}`));
       };
       proc.stderr?.on("data", onData);
       proc.stdout?.on("data", onData);
@@ -306,10 +327,17 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
   });
 
   after(async () => {
-    cdp?.close();
+    if (cdp) {
+      await cdp.send("Browser.close").catch(() => {});
+      cdp.close();
+    }
     await killBrowserProcess(browserProc);
     if (userDataDir) {
-      fs.rmSync(userDataDir, { recursive: true, force: true });
+      try {
+        fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
+      } catch {
+        // Ignore transient Windows profile handle locks in temp directory cleanup
+      }
     }
     if (server) {
       await new Promise<void>((resolve) => {

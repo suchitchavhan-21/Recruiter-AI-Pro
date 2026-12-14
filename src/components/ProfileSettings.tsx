@@ -289,7 +289,8 @@ export default function ProfileSettings({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
+      <div className="bento-card relative overflow-hidden p-5 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div>
           <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
             Account &amp; hardware configuration
@@ -307,7 +308,7 @@ export default function ProfileSettings({
         {onLogout && (
           <button
             onClick={onLogout}
-            className="w-full sm:w-auto h-9 px-3.5 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--negative)] border border-[var(--negative)]/40 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full sm:w-auto h-9 px-3.5 bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] text-[var(--negative)] border border-[var(--negative)]/40 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-2 cursor-pointer shrink-0"
           >
             <LogOut className="h-3.5 w-3.5" strokeWidth={1.5} />
             <span>Log Out Session</span>

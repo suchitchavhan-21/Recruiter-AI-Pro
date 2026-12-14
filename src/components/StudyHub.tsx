@@ -543,7 +543,7 @@ Requirements:
   };
 
   return (
-    <div className="space-y-6 animate-fade-in max-w-6xl mx-auto">
+    <div className="space-y-6 animate-fade-in">
       {/* Status Notice Toast */}
       {statusNotice && (
         <div className={`p-3.5 rounded-xl border bg-[var(--bg-card)] text-xs flex items-center justify-between gap-3 animate-fade-in ${
@@ -566,7 +566,8 @@ Requirements:
       )}
 
       {/* Tab selection header */}
-      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 border-b border-[var(--border-hairline)] pb-5">
+      <div className="bento-card relative overflow-hidden p-5 sm:p-6 flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div>
           <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
             Structured interview preparation
@@ -586,6 +587,7 @@ Requirements:
           layoutId="study-hub-tabs"
           activeId={activeSubTab}
           onChange={setActiveSubTab}
+          className="max-w-full shrink-0"
           options={[
             { id: "star_builder", label: "STAR Worksheet" },
             { id: "templates", label: "Role Templates" },

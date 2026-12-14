@@ -309,10 +309,14 @@ export default function HomeDashboard({
         {/* Hairline-divided KPI panel backed solely by completed sessions */}
         <div
           aria-label="Session performance summary"
-          className="grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-2xl neural-surface px-1 py-3 shrink-0 w-full sm:w-auto"
+          className="relative overflow-hidden grid grid-cols-2 divide-x divide-[var(--border-hairline)] rounded-2xl neural-surface px-1 py-3.5 shrink-0 w-full sm:w-auto"
         >
+          <div className="neural-pathway-accent-line opacity-75" aria-hidden="true" />
           <div className="px-4 sm:px-5 min-w-[132px]">
-            <p className="text-xs text-[var(--text-muted)]">Mock runs</p>
+            <p className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+              <span>Mock runs</span>
+            </p>
             <p
               className="text-2xl font-semibold text-[var(--text-primary)] tabular-nums tracking-[-0.02em] mt-0.5"
               style={{ fontFamily: "var(--font-display)" }}
@@ -324,7 +328,10 @@ export default function HomeDashboard({
             </p>
           </div>
           <div className="px-4 sm:px-5 min-w-[144px]">
-            <p className="text-xs text-[var(--text-muted)]">Average score</p>
+            <p className="text-xs text-[var(--text-muted)] flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-gold)]" aria-hidden="true" />
+              <span>Average score</span>
+            </p>
             <p
               className="text-2xl font-semibold text-[var(--accent-gold)] tabular-nums tracking-[-0.02em] mt-0.5"
               style={{ fontFamily: "var(--font-display)" }}
@@ -631,7 +638,7 @@ export default function HomeDashboard({
           </div>
 
           {/* Clean single-surface grid without nested card clutter */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {workflows.map((item) => {
               const Icon = item.icon;
               return (
@@ -639,28 +646,32 @@ export default function HomeDashboard({
                   key={item.title}
                   type="button"
                   onClick={item.action}
-                  className="p-4 rounded-xl bg-transparent hover:bg-[rgba(186,206,240,0.05)] border border-[var(--border-hairline)]/60 hover:border-[var(--border-luminous)]/60 transition-all flex flex-col justify-between gap-3 text-left cursor-pointer group min-h-[118px]"
+                  className="relative overflow-hidden p-4 rounded-xl bg-[rgba(10,16,32,0.52)] hover:bg-[rgba(17,26,46,0.74)] border border-[var(--border-hairline)] hover:border-[var(--border-luminous)]/70 hover:shadow-[0_12px_30px_rgba(37,99,235,0.12)] transition-all flex flex-col justify-between gap-3 text-left cursor-pointer group min-h-[122px]"
                 >
-                  <div className="flex items-center justify-between w-full gap-2">
-                    <span className="w-8 h-8 rounded-lg bg-[var(--bg-app)]/90 border border-[var(--border-hairline)] group-hover:border-[var(--accent)]/50 flex items-center justify-center shrink-0 transition-colors">
+                  <div
+                    className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none bg-[radial-gradient(60%_55%_at_0%_0%,rgba(59,130,246,0.09),transparent_70%)]"
+                    aria-hidden="true"
+                  />
+                  <div className="relative z-10 flex items-center justify-between w-full gap-2">
+                    <span className="w-8 h-8 rounded-lg bg-[var(--bg-app)]/95 border border-[var(--border-hairline)] group-hover:border-[var(--accent)]/50 flex items-center justify-center shrink-0 transition-colors">
                       <Icon
                         className="h-4 w-4 text-[var(--accent-ink)]"
                         strokeWidth={1.7}
                         aria-hidden="true"
                       />
                     </span>
-                    <span className="text-[11.5px] font-mono text-[var(--text-muted)]">
+                    <span className="px-2 py-0.5 rounded-md bg-[var(--bg-app)]/70 border border-[var(--border-hairline)] text-[11px] font-mono text-[var(--text-muted)] group-hover:text-[var(--accent-ink)] transition-colors">
                       {item.meta}
                     </span>
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="relative z-10 space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[14.5px] font-medium text-[var(--text-primary)] group-hover:text-white transition-colors">
                         {item.title}
                       </span>
                       <ArrowUpRight
-                        className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--accent-ink)] transition-colors shrink-0"
+                        className="h-4 w-4 text-[var(--text-muted)] group-hover:text-[var(--accent-ink)] group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all shrink-0"
                         strokeWidth={1.65}
                         aria-hidden="true"
                       />
@@ -706,19 +717,26 @@ export default function HomeDashboard({
                     onExploreCompanies ? onExploreCompanies(company.name, company.focus) : onStartInterview()
                   }
                   aria-label={`Explore ${company.name} practice template (${company.focus})`}
-                  className="w-full min-h-[44px] py-2.5 px-2 -mx-2 hover:bg-[rgba(186,206,240,0.05)] rounded-lg flex items-center justify-between gap-3 transition-colors cursor-pointer text-left group"
+                  className="w-full min-h-[44px] py-2.5 px-3 hover:bg-[rgba(17,26,46,0.68)] rounded-xl flex items-center justify-between gap-3 transition-colors cursor-pointer text-left group"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-7 h-7 rounded-lg bg-[var(--bg-app)] border border-[var(--border-strong)] group-hover:border-[var(--accent)]/60 flex items-center justify-center text-xs font-mono font-medium text-[var(--text-primary)] shrink-0 transition-colors">
+                    <span className="w-7 h-7 rounded-lg bg-[var(--bg-app)] border border-[rgba(123,176,255,0.22)] group-hover:border-[var(--accent)]/70 flex items-center justify-center text-xs font-mono font-medium text-[var(--accent-ink)] shrink-0 transition-colors">
                       {company.code}
                     </span>
                     <span className="text-[13.5px] font-medium text-[var(--text-primary)] truncate">
                       {company.name}
                     </span>
                   </div>
-                  <span className="text-xs text-[var(--text-muted)] truncate">
-                    {company.focus}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs text-[var(--text-muted)] group-hover:text-[var(--text-secondary)] truncate transition-colors">
+                      {company.focus}
+                    </span>
+                    <ArrowRight
+                      className="h-3.5 w-3.5 text-[var(--text-muted)] opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all shrink-0"
+                      strokeWidth={1.65}
+                      aria-hidden="true"
+                    />
+                  </div>
                 </button>
               ))}
             </div>

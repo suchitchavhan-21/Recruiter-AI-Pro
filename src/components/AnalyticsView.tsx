@@ -235,8 +235,12 @@ export default function AnalyticsView({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Page Header & Segmented View Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-[var(--border-hairline)] pb-5">
+      <div className="bento-card relative overflow-hidden p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="neural-pathway-accent-line" aria-hidden="true" />
         <div>
+          <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
+            Performance &amp; readiness telemetry
+          </span>
           <h2
             className="text-2xl font-semibold text-[var(--text-primary)] tracking-tight leading-tight"
             style={{ fontFamily: "var(--font-display)" }}
@@ -252,7 +256,7 @@ export default function AnalyticsView({
           layoutId="analytics-sub-tabs"
           activeId={activeSubTab}
           onChange={setActiveSubTab}
-          className="self-start md:self-auto"
+          className="self-start lg:self-auto shrink-0"
           options={[
             { id: "overview", label: "Overview", icon: Compass },
             { id: "performance", label: "Performance", icon: BarChart3 },
