@@ -14,6 +14,10 @@ process.env.JWT_REFRESH_SECRET = "e2e-refresh-secret-key-at-least-32-chars";
 process.env.GEMINI_API_KEY = "";
 
 function findChromiumBinary(): string | null {
+  const envBin = (process.env.CHROME_BIN || process.env.CHROMIUM_PATH || "").trim();
+  if (envBin && fs.existsSync(envBin)) {
+    return envBin;
+  }
   const candidates =
     process.platform === "win32"
       ? [
@@ -24,6 +28,7 @@ function findChromiumBinary(): string | null {
         ]
       : [
           "/usr/bin/google-chrome",
+          "/usr/bin/google-chrome-stable",
           "/usr/bin/chromium",
           "/usr/bin/chromium-browser",
           "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
@@ -195,7 +200,31 @@ async function killBrowserProcess(proc: ChildProcess | null): Promise<void> {
   proc.unref();
 }
 
-async function launchHeadlessBrowser(binaryPath: string) {
+async function waitForCdpPageTarget(debugPort: number, timeoutMs = 8000): Promise<{ webSocketDebuggerUrl: string }> {
+  const start = Date.now();
+  let lastErr = "No page targets returned yet";
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+      if (res.ok) {
+        const targets = (await res.json()) as any[];
+        const pageTarget = targets.find((t) => t.type === "page" && t.webSocketDebuggerUrl) || targets[0];
+        if (pageTarget?.webSocketDebuggerUrl) {
+          return pageTarget;
+        }
+        lastErr = `Targets count=${targets.length}`;
+      } else {
+        lastErr = `HTTP ${res.status}`;
+      }
+    } catch (err: any) {
+      lastErr = err?.message || "Connection refused";
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Timed out waiting for CDP page target on port ${debugPort}: ${lastErr}`);
+}
+
+async function launchHeadlessBrowserAttempt(binaryPath: string) {
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "recruiter-e2e-profile-"));
   const proc = spawn(
     binaryPath,
@@ -206,7 +235,6 @@ async function launchHeadlessBrowser(binaryPath: string) {
       "--no-sandbox",
       "--disable-setuid-sandbox",
       "--disable-crash-reporter",
-      "--no-zygote",
       "--mute-audio",
       "--use-fake-ui-for-media-stream",
       "--use-fake-device-for-media-stream",
@@ -269,23 +297,28 @@ async function launchHeadlessBrowser(binaryPath: string) {
       const onExit = (code: number | null) => {
         // Windows Edge/Chrome launcher may exit 0 while handing off to a child browser process that writes DevToolsActivePort.
         if (code === 0) return;
-        fail(new Error(`Browser exited prematurely with code ${code}`));
+        fail(new Error(`Browser exited prematurely with code ${code}: ${buffer.slice(-400)}`));
       };
       proc.stderr?.on("data", onData);
       proc.stdout?.on("data", onData);
       proc.once("exit", onExit);
     });
 
-    const targets = (await (await fetch(`http://127.0.0.1:${debugPort}/json/list`)).json()) as any[];
-    const pageTarget = targets.find((t) => t.type === "page") || targets[0];
-    assert.ok(pageTarget?.webSocketDebuggerUrl, "Missing CDP page target URL");
-
+    const pageTarget = await waitForCdpPageTarget(debugPort);
     const cdp = await CDPClient.connect(pageTarget.webSocketDebuggerUrl);
     return { proc, cdp, userDataDir };
   } catch (err) {
     await killBrowserProcess(proc);
     fs.rmSync(userDataDir, { recursive: true, force: true });
     throw err;
+  }
+}
+
+async function launchHeadlessBrowser(binaryPath: string) {
+  try {
+    return await launchHeadlessBrowserAttempt(binaryPath);
+  } catch {
+    return await launchHeadlessBrowserAttempt(binaryPath);
   }
 }
 
@@ -480,14 +513,11 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     })()`);
     await cdp.waitFor('document.body.innerText.includes("Redis write-through caching")');
 
-    await cdp.evaluate(`(() => {
-      const delBtn = document.querySelector('button[aria-label="Delete E2E Architecture Guide"]');
-      delBtn?.click();
-      setTimeout(() => {
-        const confirmBtn = Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Confirm");
-        confirmBtn?.click();
-      }, 50);
-    })()`);
+    await cdp.waitFor('document.querySelector(\'button[aria-label="Delete E2E Architecture Guide"]\') !== null');
+    await cdp.evaluate(`document.querySelector('button[aria-label="Delete E2E Architecture Guide"]').click()`);
+    await cdp.waitFor('Array.from(document.querySelectorAll("button")).some(b => b.textContent.trim() === "Confirm")');
+    await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Confirm").click()`);
+    await cdp.waitFor('document.querySelector(\'button[aria-label="Delete E2E Architecture Guide"]\') === null');
 
     await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.includes("Resume Intelligence")).click()`);
     await cdp.waitFor('document.querySelector("#scanner-jd-input") !== null');
@@ -667,8 +697,14 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
   });
 
-  it("drives real DOCX upload, TipTap Word-like Document Editor, accept/reject/save, diff, reanalyze, and same-format export in real Chromium", async () => {
-    if (!browserBinary || !cdp) return;
+  it("drives real DOCX upload, TipTap Word-like Document Editor, accept/reject/save, diff, reanalyze, and same-format export in real Chromium", async (t) => {
+    if (!browserBinary || !cdp) {
+      t.skip("Chromium CDP session unavailable");
+      return;
+    }
+
+    cdp.runtimeExceptions.length = 0;
+    cdp.consoleErrors.length = 0;
 
     const JSZip = (await import("jszip")).default;
     const { setGeminiClientForTesting } = await import("../server/services/gemini.service");
