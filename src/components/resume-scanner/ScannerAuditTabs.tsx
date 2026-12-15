@@ -5,7 +5,7 @@ interface ScannerAuditTabsProps {
   activeTab: string;
   realScanData: any;
   targetRole: string;
-  calculatedAtsMatch: number;
+  baseMatch: number;
   grammarIssues: any[];
   roadmapRecommendations: any[];
   appliedGrammar: string[];
@@ -19,7 +19,7 @@ export default function ScannerAuditTabs({
   activeTab,
   realScanData,
   targetRole,
-  calculatedAtsMatch,
+  baseMatch,
   grammarIssues,
   roadmapRecommendations,
   appliedGrammar,
@@ -123,8 +123,13 @@ export default function ScannerAuditTabs({
   }
 
   if (activeTab === "parameters") {
-    const parsedLower = (realScanData?.parsedText || "").toLowerCase();
+    const parsedText = String(realScanData?.parsedText || "");
+    const parsedLower = parsedText.toLowerCase();
     const formattingSection = realScanData?.analysis?.sections?.formatting;
+    const det = realScanData?.deterministicMetrics;
+    const detectedSections: string[] = Array.isArray(det?.detectedSections) ? det.detectedSections : [];
+    const hasSection = (name: string, fallbackRegex: RegExp) =>
+      detectedSections.length > 0 ? detectedSections.includes(name) : fallbackRegex.test(parsedText);
 
     return (
       <div className="space-y-6 animate-fade-in">
@@ -145,12 +150,31 @@ export default function ScannerAuditTabs({
             </div>
             <div className="space-y-2.5 text-xs font-mono">
               {[
-                { label: "Non-empty document", status: realScanData?.parsedText?.trim() ? "found" : "missing" },
-                { label: "Valid email address", status: realScanData?.parsedText?.includes("@") ? "found" : "missing" },
-                { label: "Mobile telephone", status: /\+?\d[\d-\s()]{7,}\d/.test(realScanData?.parsedText || "") ? "found" : "missing" },
-                { label: "LinkedIn profile URL", status: parsedLower.includes("linkedin") ? "found" : "missing" },
-                { label: "GitHub portfolio", status: parsedLower.includes("github") ? "found" : "missing" },
-                { label: "Online portfolio / web", status: parsedLower.includes("http") || parsedLower.includes("portfolio") ? "found" : "missing" }
+                {
+                  label: "Non-empty document",
+                  status: parsedText.trim() ? "found" : "missing"
+                },
+                {
+                  label: "Valid email address",
+                  status: det?.contactSignals?.hasEmail ?? parsedText.includes("@") ? "found" : "missing"
+                },
+                {
+                  label: "Mobile telephone",
+                  status:
+                    det?.contactSignals?.hasPhone ?? /\+?\d[\d-\s()]{7,}\d/.test(parsedText) ? "found" : "missing"
+                },
+                {
+                  label: "LinkedIn profile URL",
+                  status: det?.contactSignals?.hasLinkedIn ?? parsedLower.includes("linkedin") ? "found" : "missing"
+                },
+                {
+                  label: "GitHub portfolio",
+                  status: det?.contactSignals?.hasGitHub ?? parsedLower.includes("github") ? "found" : "missing"
+                },
+                {
+                  label: "Online portfolio / web",
+                  status: parsedLower.includes("http") || parsedLower.includes("portfolio") ? "found" : "missing"
+                }
               ].map((item) => (
                 <div key={item.label} className="flex justify-between items-center">
                   <span className="text-[var(--text-secondary)]">{item.label}</span>
@@ -175,12 +199,34 @@ export default function ScannerAuditTabs({
             </div>
             <div className="space-y-2.5 text-xs font-mono">
               {[
-                { label: "Professional summary", status: parsedLower.includes("summary") || parsedLower.includes("objective") ? "verified" : "missing" },
-                { label: "Core skills grid", status: parsedLower.includes("skills") || parsedLower.includes("technologies") ? "verified" : "missing" },
-                { label: "Work experience", status: parsedLower.includes("experience") || parsedLower.includes("employment") ? "verified" : "missing" },
-                { label: "Engineering projects", status: parsedLower.includes("projects") ? "verified" : "missing" },
-                { label: "Education credentials", status: parsedLower.includes("education") || parsedLower.includes("degree") ? "verified" : "missing" },
-                { label: "Certifications", status: parsedLower.includes("certificat") ? "verified" : "missing" }
+                {
+                  label: "Professional summary",
+                  status: hasSection("Summary", /\b(summary|profile|objective)\b/i) ? "verified" : "missing"
+                },
+                {
+                  label: "Core skills grid",
+                  status: hasSection("Skills", /\b(skills|technologies|competencies|expertise)\b/i)
+                    ? "verified"
+                    : "missing"
+                },
+                {
+                  label: "Work experience",
+                  status: hasSection("Experience", /\b(experience|work history|employment)\b/i)
+                    ? "verified"
+                    : "missing"
+                },
+                {
+                  label: "Engineering projects",
+                  status: hasSection("Projects", /\b(projects|open source)\b/i) ? "verified" : "missing"
+                },
+                {
+                  label: "Education credentials",
+                  status: hasSection("Education", /\b(education|academic|degree)\b/i) ? "verified" : "missing"
+                },
+                {
+                  label: "Certifications",
+                  status: hasSection("Certifications", /\bcertificat/i) ? "verified" : "missing"
+                }
               ].map((item) => (
                 <div key={item.label} className="flex justify-between items-center">
                   <span className="text-[var(--text-secondary)]">{item.label}</span>
@@ -317,7 +363,10 @@ export default function ScannerAuditTabs({
     const presentSkills: string[] = realScanData?.roleAlignment?.presentTechSkills || [];
     const missingSkills: string[] = realScanData?.roleAlignment?.missingTechSkills || [];
     const totalKeywords = presentSkills.length + missingSkills.length;
-    const coveragePct = totalKeywords > 0 ? Math.round((presentSkills.length / totalKeywords) * 100) : calculatedAtsMatch;
+    const coveragePct = totalKeywords > 0 ? Math.round((presentSkills.length / totalKeywords) * 100) : baseMatch;
+    const isJdSource =
+      realScanData?.keywordSource === "job_description" ||
+      realScanData?.deterministicMetrics?.keywordSource === "job_description";
 
     return (
       <div className="space-y-6 animate-fade-in">
@@ -354,14 +403,16 @@ export default function ScannerAuditTabs({
                     strokeWidth="7"
                     fill="transparent"
                     strokeDasharray="301.6"
-                    strokeDashoffset={301.6 - (301.6 * calculatedAtsMatch) / 100}
+                    strokeDashoffset={301.6 - (301.6 * baseMatch) / 100}
                   />
                 </svg>
                 <div className="absolute text-center">
                   <span className="text-xl font-medium text-[var(--text-primary)] tabular-nums">
-                    {calculatedAtsMatch}%
+                    {baseMatch}%
                   </span>
-                  <span className="text-xs text-[var(--text-muted)] font-mono block">Match</span>
+                  <span className="text-xs text-[var(--text-muted)] font-mono block">
+                    {isJdSource ? "JD Match" : "Preset"}
+                  </span>
                 </div>
               </div>
 

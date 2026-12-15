@@ -1,4 +1,10 @@
 import mammoth from "mammoth";
+import type { ResumeDocumentFormat } from "../db/schema";
+import {
+  inspectDocxStructure,
+  sanitizeEditorHtml,
+  structuredTextToEditorHtml
+} from "./resumeDocument.service";
 
 const PDF_MAGIC = Buffer.from("%PDF-", "ascii");
 const ZIP_MAGIC_PREFIX = Buffer.from([0x50, 0x4b]); // PK
@@ -76,7 +82,7 @@ function extractReadableTextFromLegacyDoc(buffer: Buffer): string {
   return joined;
 }
 
-async function parsePdfBuffer(buffer: Buffer): Promise<string> {
+async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount: number }> {
   assertValidPdfMagic(buffer);
   try {
     const pdfParseModule: any = await import("pdf-parse");
@@ -85,7 +91,10 @@ async function parsePdfBuffer(buffer: Buffer): Promise<string> {
       try {
         const result = await parser.getText();
         if (result?.text && result.text.trim()) {
-          return result.text;
+          const pageCount = Array.isArray(result.pages)
+            ? result.pages.length
+            : Number(result.total || result.numpages || 1) || 1;
+          return { text: result.text, pageCount };
         }
       } finally {
         await parser.destroy().catch(() => {});
@@ -95,7 +104,7 @@ async function parsePdfBuffer(buffer: Buffer): Promise<string> {
       if (typeof legacyPdfParse === "function") {
         const data = await legacyPdfParse(buffer);
         if (data?.text && data.text.trim()) {
-          return data.text;
+          return { text: data.text, pageCount: Number(data.numpages || 1) || 1 };
         }
       }
     }
@@ -108,22 +117,73 @@ async function parsePdfBuffer(buffer: Buffer): Promise<string> {
   );
 }
 
-async function parseDocxBuffer(buffer: Buffer): Promise<string> {
+async function parseDocxBuffer(buffer: Buffer): Promise<{
+  text: string;
+  html: string;
+  structure: { paragraphCount: number; hasTables: boolean; hasHeadersOrFooters: boolean; hyperlinkCount: number };
+}> {
   assertValidDocxMagic(buffer);
   try {
-    const result = await mammoth.extractRawText({ buffer });
-    return result.value || "";
+    const [textResult, htmlResult, structure] = await Promise.all([
+      mammoth.extractRawText({ buffer }),
+      mammoth.convertToHtml({ buffer }),
+      inspectDocxStructure(buffer)
+    ]);
+    const sanitizedHtml = sanitizeEditorHtml(htmlResult.value || "");
+    return {
+      text: textResult.value || "",
+      html: sanitizedHtml,
+      structure
+    };
   } catch (err) {
     console.error("[FILE PARSE] DOCX parsing error:", err);
     throw new Error("Unable to parse DOCX document structure.");
   }
 }
 
+export function detectResumeFormat(
+  mimeType: string,
+  fileName: string
+): { format: ResumeDocumentFormat; extension: string } {
+  const lowerName = (fileName || "").toLowerCase();
+  const normalizedMime = (mimeType || "").toLowerCase();
+
+  if (normalizedMime === "application/pdf" || lowerName.endsWith(".pdf")) {
+    return { format: "pdf", extension: "pdf" };
+  }
+  if (
+    normalizedMime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    lowerName.endsWith(".docx")
+  ) {
+    return { format: "docx", extension: "docx" };
+  }
+  if (normalizedMime === "application/msword" || lowerName.endsWith(".doc")) {
+    return { format: "doc", extension: "doc" };
+  }
+  if (normalizedMime === "text/markdown" || lowerName.endsWith(".md")) {
+    return { format: "md", extension: "md" };
+  }
+  if (normalizedMime === "text/plain" || lowerName.endsWith(".txt")) {
+    return { format: "txt", extension: "txt" };
+  }
+  throw new Error("Unsupported document format. Accepted formats: PDF, DOCX, DOC, TXT, or MD.");
+}
+
 export interface ExtractedDocument {
   text: string;
+  html: string;
+  format: ResumeDocumentFormat;
+  extension: string;
+  pageCount: number;
   wordCount: number;
   charCount: number;
   mimeType: string;
+  structureMetadata?: {
+    paragraphCount: number;
+    hasTables: boolean;
+    hasHeadersOrFooters: boolean;
+    hyperlinkCount: number;
+  };
 }
 
 export async function extractDocumentText(
@@ -131,28 +191,26 @@ export async function extractDocumentText(
   mimeType: string,
   fileName: string
 ): Promise<ExtractedDocument> {
-  const lowerName = (fileName || "").toLowerCase();
+  const { format, extension } = detectResumeFormat(mimeType, fileName);
   const normalizedMime = (mimeType || "").toLowerCase();
   let extractedText = "";
+  let extractedHtml = "";
+  let pageCount = 1;
+  let structureMetadata: ExtractedDocument["structureMetadata"];
 
-  if (normalizedMime === "application/pdf" || lowerName.endsWith(".pdf")) {
-    extractedText = await parsePdfBuffer(buffer);
-  } else if (
-    normalizedMime === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-    lowerName.endsWith(".docx")
-  ) {
-    extractedText = await parseDocxBuffer(buffer);
-  } else if (normalizedMime === "application/msword" || lowerName.endsWith(".doc")) {
+  if (format === "pdf") {
+    const pdfRes = await parsePdfBuffer(buffer);
+    extractedText = pdfRes.text;
+    pageCount = pdfRes.pageCount;
+  } else if (format === "docx") {
+    const docxRes = await parseDocxBuffer(buffer);
+    extractedText = docxRes.text;
+    extractedHtml = docxRes.html;
+    structureMetadata = docxRes.structure;
+  } else if (format === "doc") {
     extractedText = extractReadableTextFromLegacyDoc(buffer);
-  } else if (
-    normalizedMime === "text/plain" ||
-    normalizedMime === "text/markdown" ||
-    lowerName.endsWith(".txt") ||
-    lowerName.endsWith(".md")
-  ) {
-    extractedText = assertValidPlainText(buffer);
   } else {
-    throw new Error("Unsupported document format. Accepted formats: PDF, DOCX, DOC, or TXT.");
+    extractedText = assertValidPlainText(buffer);
   }
 
   // Clean and normalize while preserving line and section boundaries for ATS parsing
@@ -168,11 +226,21 @@ export async function extractDocumentText(
     .trim();
 
   const words = sanitized.length > 0 ? sanitized.split(/\s+/).length : 0;
+  const truncatedText = sanitized.substring(0, 50000);
+  const finalHtml =
+    extractedHtml && extractedHtml.replace(/<[^>]+>/g, "").trim().length >= 20
+      ? extractedHtml
+      : structuredTextToEditorHtml(truncatedText);
 
   return {
-    text: sanitized.substring(0, 50000),
+    text: truncatedText,
+    html: finalHtml,
+    format,
+    extension,
+    pageCount,
     wordCount: words,
     charCount: sanitized.length,
-    mimeType: normalizedMime || mimeType
+    mimeType: normalizedMime || mimeType,
+    ...(structureMetadata ? { structureMetadata } : {})
   };
 }

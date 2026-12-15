@@ -364,5 +364,40 @@ Build the core runtimes and framework layers that power user experiences across 
 - Passion for designing APIs and maintaining backward-compatible developer frameworks.`
       }
     ]
+  },
+  {
+    id: "anthropic",
+    name: "Anthropic",
+    logoColor: "from-amber-600 via-orange-600 to-stone-900",
+    industry: "AI Safety, Agents & Frontier Models",
+    roles: [
+      {
+        title: "AI / LLM Engineer (Agentic & MCP Systems)",
+        category: "Engineering",
+        text: `--- ROLE OVERVIEW ---
+Design reliable agentic workflows, Model Context Protocol (MCP) tool integrations, and structured evaluation harnesses for frontier AI applications.
+
+--- CORE RESPONSIBILITIES ---
+- Architect low-latency RAG pipelines combining hybrid vector search, reranking, and deterministic guardrails.
+- Build reliable tool-calling interfaces and MCP servers with strict schema validation and sandboxing.
+- Construct automated evaluation datasets measuring task completion, citation grounding, and hallucination rates.
+
+--- REQUIRED TECHNICAL KNOWLEDGE & EXPERIENCE ---
+- Strong proficiency in TypeScript and Python with production LLM orchestration experience.
+- Hands-on expertise with embeddings, vector indexes (FAISS, pgvector), structured outputs, and evals.
+- Deep grounding in prompt injection defenses, latency budgets, and observability telemetry.`
+      },
+      {
+        title: "MLOps / Eval Engineer (Model Reliability)",
+        category: "Systems",
+        text: `--- ROLE OVERVIEW ---
+Build scalable evaluation runners, canary model rollout pipelines, and inference observability platforms ensuring frontier model deployments meet strict latency and quality SLAs.
+
+--- CORE RESPONSIBILITIES ---
+- Operate automated benchmark suites and red-teaming regression pipelines across model releases.
+- Optimize GPU inference serving (vLLM, Kubernetes) with real-time drift detection and OpenTelemetry traces.
+- Enforce reproducible artifact tracking and automated rollback gates on quality regressions.`
+      }
+    ]
   }
 ];

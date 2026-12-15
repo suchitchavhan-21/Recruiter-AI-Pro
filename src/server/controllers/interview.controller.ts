@@ -33,10 +33,12 @@ export const analyzeJdSchema = z.object({
   companyName: z.string().max(200).optional(),
   style: z.enum(["technical", "behavioral", "hybrid"]).optional(),
   difficulty: z.enum(["Entry", "Mid", "Senior", "Expert"]).optional(),
+  seniorityLevel: z.string().max(30).optional(),
   persona: z.enum(["mentor", "architect", "product_leader"]).optional(),
   interviewerCount: z.union([z.number(), z.string()]).optional(),
   useRagContext: z.boolean().optional(),
-  resumeContext: z.string().max(4000).optional()
+  resumeContext: z.string().max(4000).optional(),
+  resumeGaps: z.array(z.string().max(100)).max(12).optional()
 });
 
 export const liveVoiceTokenSchema = z.object({
@@ -49,7 +51,8 @@ export const liveVoiceTokenSchema = z.object({
   speakerName: z.string().max(120).optional(),
   speakerRole: z.string().max(160).optional(),
   speakerFocus: z.string().max(200).optional(),
-  voiceName: z.enum(["Aoede", "Charon", "Puck"]).optional()
+  voiceName: z.enum(["Aoede", "Charon", "Puck"]).optional(),
+  resumeGaps: z.array(z.string().max(100)).max(12).optional()
 });
 
 export const generateDraftAnswerSchema = z.object({
@@ -66,7 +69,8 @@ export const followUpSchema = z.object({
   answerText: z.string().min(10, "Candidate answer text is required for follow-up probing.").max(8000),
   role: z.string().max(200).optional(),
   expectedFocus: z.string().max(500).optional(),
-  persona: z.string().max(50).optional()
+  persona: z.string().max(50).optional(),
+  resumeGaps: z.array(z.string().max(100)).max(12).optional()
 });
 
 export const evaluateInterviewSchema = z.object({
@@ -105,7 +109,7 @@ export const saveStarSchema = z.object({
 
 // 1. ANALYZE JD
 export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response) {
-  const { jd, role, companyName, style, difficulty, persona, interviewerCount, useRagContext, resumeContext } = req.body;
+  const { jd, role, companyName, style, difficulty, seniorityLevel, persona, interviewerCount, useRagContext, resumeContext, resumeGaps } = req.body;
   const count = parseInt(String(interviewerCount || "1"), 10);
 
   try {
@@ -115,11 +119,13 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
       companyName,
       style,
       difficulty,
+      seniorityLevel,
       persona: persona || "mentor",
       interviewerCount: count,
       ownerId: req.user?.userId,
       useRagContext,
-      resumeContext
+      resumeContext,
+      resumeGaps
     });
 
     if (req.user?.userId) {
@@ -320,7 +326,7 @@ export async function evaluateStarHandler(req: AuthenticatedRequest, res: Respon
 
 // 4b. ADAPTIVE FOLLOW-UP PROBE
 export async function generateFollowUpHandler(req: AuthenticatedRequest, res: Response) {
-  const { questionText, answerText, role, expectedFocus, persona } = req.body;
+  const { questionText, answerText, role, expectedFocus, persona, resumeGaps } = req.body;
 
   try {
     const probe = await generateFollowUpQuestion({
@@ -328,7 +334,8 @@ export async function generateFollowUpHandler(req: AuthenticatedRequest, res: Re
       answerText,
       role: role || "Software Engineer",
       expectedFocus,
-      persona
+      persona,
+      resumeGaps
     });
     await recordAIServiceUsage(req.user?.userId, "follow_up_probe", probe.modelUsed || "gemini-3.5-flash-lite", 350);
 
@@ -510,7 +517,8 @@ export async function issueLiveVoiceTokenHandler(req: AuthenticatedRequest, res:
       speakerName,
       speakerRole,
       speakerFocus,
-      voiceName
+      voiceName,
+      resumeGaps
     } = req.body || {};
     const tokenPayload = await createLiveInterviewToken({
       role,
@@ -522,7 +530,8 @@ export async function issueLiveVoiceTokenHandler(req: AuthenticatedRequest, res:
       speakerName,
       speakerRole,
       speakerFocus,
-      voiceName
+      voiceName,
+      resumeGaps
     });
     await recordAIServiceUsage(req.user.userId, "live_voice_session", tokenPayload.model, 250);
     return res.status(200).json({

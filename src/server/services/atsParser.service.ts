@@ -1,8 +1,18 @@
+import {
+  TARGET_ROLE_CATALOG,
+  findTargetRoleSpec,
+  getSenioritySpec,
+  normalizeSeniorityLevel,
+  type SeniorityLevel
+} from "../../data/targetRoles";
+
 export interface DeterministicATSMetrics {
   wordCount: number;
   lineCount: number;
   bulletCount: number;
   quantifiedBulletCount: number;
+  quantifiedMetricTarget: number;
+  seniorityLevel: SeniorityLevel;
   contactSignals: {
     hasEmail: boolean;
     hasPhone: boolean;
@@ -13,6 +23,7 @@ export interface DeterministicATSMetrics {
   missingSections: string[];
   matchedRoleKeywords: string[];
   missingRoleKeywords: string[];
+  matchedConceptClusters: string[];
   keywordSource?: "job_description" | "role_preset";
   deterministicFormattingScore: number;
   deterministicKeywordScore: number;
@@ -75,11 +86,26 @@ const SYNONYM_GROUPS: string[][] = [
   ["sql", "structured query language"],
   ["test driven development", "tdd"],
   ["product management", "pm", "product mgmt"],
-  ["site reliability", "sre"]
+  ["site reliability", "sre"],
+  ["llm", "large language model", "large language models", "genai", "generative ai"],
+  ["vector search", "vector database", "faiss", "pgvector", "pinecone", "qdrant", "milvus", "weaviate"],
+  ["embeddings", "semantic search", "dense retrieval"],
+  ["evaluation", "evals", "llm evaluation", "benchmarks", "red teaming"],
+  ["function calling", "tool use", "mcp", "model context protocol"],
+  ["prompt engineering", "structured outputs", "json schema"],
+  ["mlops", "ml ops", "model serving", "model deployment", "vllm", "tgi"],
+  ["drift detection", "model monitoring", "guardrails"],
+  ["observability", "opentelemetry", "otel", "langfuse", "langsmith", "prometheus"],
+  ["iam", "identity and access management", "oidc", "oauth2", "saml"],
+  ["zero trust", "zero-trust", "mtls", "mutual tls"],
+  ["threat modeling", "appsec", "sast", "dast"],
+  ["a/b testing", "experimentation", "ab testing"],
+  ["prds", "prd", "product requirements"]
 ];
 
 const KNOWN_TECHNICAL_CATALOG = Array.from(
   new Set([
+    ...TARGET_ROLE_CATALOG.flatMap((role) => role.coreSkills),
     ...ROLE_KEYWORDS_BY_DOMAIN.flatMap((d) => d.keywords),
     ...SYNONYM_GROUPS.map((g) => g[0]),
     "Python",
@@ -139,12 +165,19 @@ function extractKeywordsFromJobDescription(jobDescription: string, targetRole: s
   }
 
   const found: string[] = [];
-  const seenLower = new Set<string>();
+  const seenKeys = new Set<string>();
+  const canonicalKeywordKey = (raw: string): string => {
+    const lower = raw.trim().toLowerCase();
+    for (const group of SYNONYM_GROUPS) {
+      if (group.includes(lower)) return group[0];
+    }
+    return lower;
+  };
   const addKeyword = (raw: string) => {
     const clean = raw.trim();
-    const key = clean.toLowerCase();
-    if (!clean || clean.length < 2 || seenLower.has(key)) return;
-    seenLower.add(key);
+    const key = canonicalKeywordKey(clean);
+    if (!clean || clean.length < 2 || seenKeys.has(key)) return;
+    seenKeys.add(key);
     found.push(clean);
   };
 
@@ -156,7 +189,11 @@ function extractKeywordsFromJobDescription(jobDescription: string, targetRole: s
 
   // Extract explicit acronyms or mixed-case technical tokens from the JD (e.g., SLA, gRPC, FAISS, SLO)
   const techTokenMatches = jdClean.match(/\b(?:[A-Z]{2,6}|[a-z]+(?:js|\.py|\.io)|[a-z]{1,4}[A-Z][A-Za-z0-9]*|[A-Z][a-z]+[A-Z][A-Za-z0-9]*)\b/g) || [];
-  const stopAcronyms = new Set(["THE", "AND", "FOR", "WITH", "YOU", "OUR", "YOUR", "WILL", "ARE", "ALL", "USA", "USD", "REMOTE"]);
+  const stopAcronyms = new Set([
+    "THE", "AND", "FOR", "WITH", "YOU", "OUR", "YOUR", "WILL", "ARE", "ALL",
+    "USA", "USD", "REMOTE", "HYBRID", "ONSITE", "LLC", "INC", "LTD", "EOE",
+    "EEO", "FTE", "EST", "PST", "UTC", "REQ", "JOB", "JD", "REF", "ETC", "VS"
+  ]);
   for (const tok of techTokenMatches) {
     if (stopAcronyms.has(tok.toUpperCase())) continue;
     addKeyword(tok);
@@ -173,7 +210,33 @@ function extractKeywordsFromJobDescription(jobDescription: string, targetRole: s
   return { keywords: found.slice(0, 16), source: "job_description" };
 }
 
+function matchesRoleKeyword(
+  text: string,
+  keyword: string,
+  roleSpec?: ReturnType<typeof findTargetRoleSpec>
+): boolean {
+  if (matchesWithSynonyms(text, keyword)) return true;
+  if (!roleSpec) return false;
+  const lowerKw = keyword.trim().toLowerCase();
+  if (lowerKw.length < 3) return false;
+  // Concept cluster aliases satisfy abstract capability terms (e.g., "Vector Search" via pgvector/FAISS)
+  // without falsely equating distinct sibling tools (e.g., REST vs gRPC).
+  for (const cluster of roleSpec.conceptClusters) {
+    if (
+      cluster.concept.toLowerCase().includes(lowerKw) &&
+      cluster.aliases.some((alias) => termAppearsInText(text, alias))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function resolveKeywordsForRole(targetRole: string): string[] {
+  const roleSpec = findTargetRoleSpec(targetRole);
+  if (roleSpec) {
+    return roleSpec.coreSkills;
+  }
   for (const entry of ROLE_KEYWORDS_BY_DOMAIN) {
     if (entry.match.test(targetRole)) {
       return entry.keywords;
@@ -185,8 +248,12 @@ function resolveKeywordsForRole(targetRole: string): string[] {
 export function extractDeterministicATSMetrics(
   resumeText: string,
   targetRole: string,
-  jobDescription?: string
+  jobDescription?: string,
+  seniorityLevelInput?: string
 ): DeterministicATSMetrics {
+  const seniorityLevel = normalizeSeniorityLevel(seniorityLevelInput);
+  const senioritySpec = getSenioritySpec(seniorityLevel);
+  const roleSpec = findTargetRoleSpec(targetRole);
   const normalized = resumeText.replace(/\r\n/g, "\n").trim();
   const lines = normalized.split("\n").map((l) => l.trim()).filter(Boolean);
   const words = normalized ? normalized.split(/\s+/).filter(Boolean) : [];
@@ -204,20 +271,61 @@ export function extractDeterministicATSMetrics(
     hasGitHub: lower.includes("github.com") || /\bgithub\b/i.test(normalized)
   };
 
-  const sectionMatchers: Array<{ name: string; regex: RegExp }> = [
-    { name: "Experience", regex: /\b(work\s+experience|professional\s+experience|experience|employment)\b/i },
-    { name: "Skills", regex: /\b(technical\s+skills|core\s+skills|skills|technologies)\b/i },
-    { name: "Education", regex: /\b(education|academic|degree|university)\b/i },
-    { name: "Projects", regex: /\b(projects|selected\s+projects|open\s+source)\b/i },
-    { name: "Summary", regex: /\b(summary|profile|objective)\b/i }
+  const sectionMatchers: Array<{ name: string; required: boolean; headingRegex: RegExp }> = [
+    {
+      name: "Experience",
+      required: true,
+      headingRegex: /^(?:work\s+experience|professional\s+experience|experience|work\s+history|employment\s+history|career\s+history|employment)$/i
+    },
+    {
+      name: "Skills",
+      required: true,
+      headingRegex: /^(?:technical\s+skills|core\s+skills|skills|technologies|technical\s+expertise|core\s+competencies|competencies|technical\s+competency|tech\s+stack|stack)$/i
+    },
+    {
+      name: "Education",
+      required: true,
+      headingRegex: /^(?:education|academic\s+background|academics|educational\s+background|qualifications|degree)$/i
+    },
+    {
+      name: "Projects",
+      required: true,
+      headingRegex: /^(?:projects|selected\s+projects|personal\s+projects|engineering\s+projects|open\s+source)$/i
+    },
+    {
+      name: "Summary",
+      required: false,
+      headingRegex: /^(?:summary|professional\s+summary|executive\s+summary|profile|objective|about)$/i
+    },
+    {
+      name: "Certifications",
+      required: false,
+      headingRegex: /^(?:certifications|licenses|licenses\s*(?:&|and)\s*certifications|credentials)$/i
+    },
+    {
+      name: "Achievements",
+      required: false,
+      headingRegex: /^(?:achievements|awards|honors|honours|accomplishments)$/i
+    }
   ];
+
+  // Match genuine heading lines (optionally prefixed with markdown #/* or suffixed with :) rather than body prose
+  const candidateHeadingLines = lines
+    .map((l) => l.replace(/^[-#*•\u2022\s]+/, "").trim())
+    .map((l) => {
+      const colonIdx = l.indexOf(":");
+      if (colonIdx > 0 && colonIdx <= 40) return l.slice(0, colonIdx).trim();
+      return l;
+    })
+    .filter((l) => l.length >= 3 && l.length <= 56);
 
   const detectedSections: string[] = [];
   const missingSections: string[] = [];
   for (const sec of sectionMatchers) {
-    if (sec.regex.test(normalized)) {
+    const matched = candidateHeadingLines.some((heading) => sec.headingRegex.test(heading));
+    if (matched) {
       detectedSections.push(sec.name);
-    } else if (sec.name !== "Summary") {
+    } else if (sec.required) {
       missingSections.push(sec.name);
     }
   }
@@ -226,12 +334,21 @@ export function extractDeterministicATSMetrics(
     jobDescription || "",
     targetRole
   );
-  const matchedRoleKeywords = targetKeywords.filter((kw) => matchesWithSynonyms(normalized, kw));
+  const matchedRoleKeywords = targetKeywords.filter((kw) => matchesRoleKeyword(normalized, kw, roleSpec));
   const missingRoleKeywords = targetKeywords.filter((kw) => !matchedRoleKeywords.includes(kw));
+  const matchedConceptClusters = roleSpec
+    ? roleSpec.conceptClusters
+        .filter((cluster) => cluster.aliases.some((alias) => termAppearsInText(normalized, alias)))
+        .map((cluster) => cluster.concept)
+    : [];
 
   const contactCount = Object.values(contactSignals).filter(Boolean).length;
-  const sectionCoverageRatio = Math.min(1, detectedSections.length / 4);
-  const metricBonus = Math.min(20, metricLines.length * 5);
+  const requiredDetectedCount = ["Experience", "Skills", "Education", "Projects"].filter((s) =>
+    detectedSections.includes(s)
+  ).length;
+  const sectionCoverageRatio = Math.min(1, requiredDetectedCount / 4);
+  const metricRatio = Math.min(1, metricLines.length / senioritySpec.quantifiedMetricTarget);
+  const metricBonus = Math.round(metricRatio * 20);
   const lengthScore = words.length >= 200 && words.length <= 1200 ? 25 : words.length >= 100 ? 15 : 5;
   const deterministicFormattingScore = Math.max(
     10,
@@ -247,11 +364,14 @@ export function extractDeterministicATSMetrics(
     lineCount: lines.length,
     bulletCount: bulletLines.length,
     quantifiedBulletCount: metricLines.length,
+    quantifiedMetricTarget: senioritySpec.quantifiedMetricTarget,
+    seniorityLevel,
     contactSignals,
     detectedSections,
     missingSections,
     matchedRoleKeywords,
     missingRoleKeywords,
+    matchedConceptClusters,
     keywordSource,
     deterministicFormattingScore,
     deterministicKeywordScore

@@ -15,10 +15,10 @@ import { buildMeasuredOverviewMetrics } from "./scannerData";
 interface ScannerSummaryPanelsProps {
   realScanData: any;
   baseScore: number;
-  calculatedScore: number;
-  calculatedAtsMatch: number;
-  appliedGrammarCount: number;
-  appliedRoadmapCount: number;
+  baseMatch: number;
+  projectedScore: number;
+  previousMeasuredScore?: number | null;
+  hasWorkingEdits: boolean;
   zoom: number;
   setZoom: React.Dispatch<React.SetStateAction<number>>;
   searchQuery: string;
@@ -33,10 +33,10 @@ interface ScannerSummaryPanelsProps {
 export default function ScannerSummaryPanels({
   realScanData,
   baseScore,
-  calculatedScore,
-  calculatedAtsMatch,
-  appliedGrammarCount,
-  appliedRoadmapCount,
+  baseMatch,
+  projectedScore,
+  previousMeasuredScore = null,
+  hasWorkingEdits,
   zoom,
   setZoom,
   searchQuery,
@@ -47,19 +47,15 @@ export default function ScannerSummaryPanels({
   onScrollSync,
   uploadedFileName
 }: ScannerSummaryPanelsProps) {
-  const metrics = buildMeasuredOverviewMetrics(
-    realScanData,
-    baseScore,
-    calculatedScore,
-    calculatedAtsMatch,
-    appliedGrammarCount,
-    appliedRoadmapCount
-  );
+  const metrics = buildMeasuredOverviewMetrics(realScanData, baseScore, baseMatch);
+  const isJdSource =
+    realScanData?.keywordSource === "job_description" ||
+    realScanData?.deterministicMetrics?.keywordSource === "job_description";
 
   const scoreStrokeCss =
-    calculatedScore >= 85
+    baseScore >= 85
       ? "var(--positive)"
-      : calculatedScore >= 70
+      : baseScore >= 70
       ? "var(--accent)"
       : "var(--warning)";
 
@@ -190,7 +186,7 @@ export default function ScannerSummaryPanels({
       <div className="lg:col-span-4 bg-[var(--bg-card)] border border-[var(--border-hairline)] rounded-xl p-5 space-y-5 lg:h-[680px] overflow-y-auto">
         <div className="flex flex-col items-center justify-center p-5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-xl text-center space-y-4">
           <span className="text-xs text-[var(--text-muted)] font-mono">
-            Aggregate ATS match score
+            Measured ATS score
           </span>
 
           <div className="relative w-36 h-36 flex items-center justify-center select-none">
@@ -212,14 +208,17 @@ export default function ScannerSummaryPanels({
                 strokeWidth="8"
                 fill="transparent"
                 strokeDasharray="402.1"
-                strokeDashoffset={402.1 - (402.1 * calculatedScore) / 100}
+                strokeDashoffset={402.1 - (402.1 * baseScore) / 100}
                 strokeLinecap="round"
                 style={{ transition: "stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1)" }}
               />
             </svg>
             <div className="absolute text-center">
-              <span className="text-4xl font-medium text-[var(--text-primary)] tracking-tight tabular-nums">
-                {calculatedScore}
+              <span
+                data-testid="measured-ats-score"
+                className="text-4xl font-medium text-[var(--text-primary)] tracking-tight tabular-nums"
+              >
+                {baseScore}
               </span>
               <span className="text-[var(--text-muted)] font-mono block text-xs mt-0.5">/ 100</span>
             </div>
@@ -231,13 +230,23 @@ export default function ScannerSummaryPanels({
                 {metrics.firstImpressionLabel}
               </span>
               <span className="bg-[var(--bg-card)] text-[var(--accent-ink)] border border-[var(--border-hairline)] px-2.5 py-0.5 rounded-md tabular-nums">
-                Role match {calculatedAtsMatch}%
+                {isJdSource ? `JD match ${baseMatch}%` : `Role preset match ${baseMatch}%`}
               </span>
             </div>
+            {previousMeasuredScore !== null && (
+              <p className="text-[11px] font-mono text-[var(--positive)] tabular-nums">
+                Baseline: {previousMeasuredScore}% -&gt; Rescanned: {baseScore}%
+              </p>
+            )}
+            {hasWorkingEdits && projectedScore > baseScore && (
+              <p className="text-[11px] font-mono text-[var(--accent-gold)] tabular-nums">
+                Working draft estimate: ~{projectedScore}% (rescan to measure)
+              </p>
+            )}
             <p className="text-xs text-[var(--text-secondary)] leading-relaxed pt-1">
-              {calculatedScore >= 85
-                ? "Strong ATS score index. Structured layout and role keywords align well."
-                : "Apply suggested keyword and quantified impact improvements to strengthen screening match."}
+              {baseScore >= 85
+                ? "Strong measured ATS score. Structured layout and role keywords align well."
+                : "Apply suggested keyword and quantified impact improvements, then rescan revised text."}
             </p>
           </div>
         </div>
@@ -301,7 +310,9 @@ export default function ScannerSummaryPanels({
 
         <div className="grid grid-cols-2 gap-3">
           <div className="p-3.5 bg-[var(--bg-app)] border border-[var(--border-hairline)] rounded-lg">
-            <span className="text-xs font-mono text-[var(--text-muted)] block">Role alignment</span>
+            <span className="text-xs font-mono text-[var(--text-muted)] block">
+              {isJdSource ? "JD alignment" : "Preset alignment"}
+            </span>
             <span className="text-[var(--text-primary)] font-medium text-xl tabular-nums mt-1 block">
               {metrics.interviewProbability}%
             </span>

@@ -3,6 +3,7 @@ import { ENV } from "../config/env";
 import { callPythonRAGGenerateInterview } from "./pythonService";
 import { searchLocalRAG } from "./ragLocal.service";
 import type { DeterministicATSMetrics } from "./atsParser.service";
+import { findTargetRoleSpec, getSenioritySpec } from "../../data/targetRoles";
 import { getPlatformSettings } from "../db/repository";
 
 let aiClient: GoogleGenAI | null = null;
@@ -218,13 +219,17 @@ export function buildJDAnalysisRequestConfig(params: {
   companyName?: string;
   style?: "technical" | "behavioral" | "hybrid";
   difficulty?: "Entry" | "Mid" | "Senior" | "Expert";
+  seniorityLevel?: string;
   persona?: string;
   interviewerCount?: number;
   resumeContext?: string;
+  resumeGaps?: string[];
   ragContext?: string;
 }) {
   const companyContext = params.companyName ? `at '${params.companyName}'` : "at a technology firm";
   const roleContext = params.role ? `for '${params.role}' ` : "";
+  const roleSpec = findTargetRoleSpec(params.role);
+  const senioritySpec = params.seniorityLevel ? getSenioritySpec(params.seniorityLevel) : null;
   const styleDirective =
     params.style === "technical"
       ? "Interview Focus: Emphasize technical systems, architecture, and engineering depth."
@@ -232,6 +237,10 @@ export function buildJDAnalysisRequestConfig(params: {
       ? "Interview Focus: Emphasize STAR behavioral, ownership, leadership, and conflict resolution."
       : "Interview Focus: Balance technical architecture depth with STAR behavioral ownership.";
   const difficultyDirective = params.difficulty ? `Target Difficulty: ${params.difficulty}.` : "";
+  const levelDirective = senioritySpec
+    ? `Target Seniority Calibration (${senioritySpec.label}): ${senioritySpec.atsExpectation}`
+    : "";
+  const roleRubricDirective = roleSpec ? `Role Rubric Focus: ${roleSpec.rubricFocus}.` : "";
   const count = params.interviewerCount || 1;
   const personaKey = params.persona || "mentor";
   const personaDirective =
@@ -248,12 +257,24 @@ export function buildJDAnalysisRequestConfig(params: {
     panelContext = "Panel: Q1,4 Sarah Jenkins (behavioral); Q2,5 David Chen (technical); Q3 Marcus Brody (leadership).";
   }
 
+  const sanitizedGaps = (params.resumeGaps || [])
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  const gapDirective =
+    sanitizedGaps.length > 0
+      ? "Ensure 1-2 technical or expectedFocus prompts directly probe the candidate's missing resume skills."
+      : "";
+
   const systemInstruction = [
     ANTI_INJECTION_SYSTEM_GUARD,
     `You are an Executive Technical Recruiter designing 5 realistic interview questions ${roleContext}${companyContext}.`,
     personaDirective,
     styleDirective,
     difficultyDirective,
+    levelDirective,
+    roleRubricDirective,
+    gapDirective,
     panelContext,
     'Return strict JSON with difficulty ("Entry"|"Mid"|"Senior"|"Expert"), 5-10 extracted skills, concise companyTrends, and 5 questions.'
   ]
@@ -263,11 +284,15 @@ export function buildJDAnalysisRequestConfig(params: {
   const resumeBlock = params.resumeContext?.trim()
     ? `\nCandidate Resume Context (probe claimed skills and address skill gaps):\n${wrapUntrustedInput("untrusted_resume_context", params.resumeContext, 4000)}`
     : "";
+  const gapsBlock =
+    sanitizedGaps.length > 0
+      ? `\nTargeted Resume Skill Gaps to Probe:\n${wrapUntrustedInput("untrusted_resume_gaps", sanitizedGaps.join(", "), 600)}`
+      : "";
   const ragBlock = params.ragContext?.trim()
     ? `\nRelevant Knowledge Snippets:\n${wrapUntrustedInput("untrusted_knowledge_context", params.ragContext, 3000)}`
     : "";
 
-  const contents = `Analyze the following untrusted job description and generate 5 structured interview questions.\n${wrapUntrustedInput("untrusted_job_description", params.jd, 15000)}${resumeBlock}${ragBlock}`;
+  const contents = `Analyze the following untrusted job description and generate 5 structured interview questions.\n${wrapUntrustedInput("untrusted_job_description", params.jd, 15000)}${resumeBlock}${gapsBlock}${ragBlock}`;
 
   return {
     systemInstruction,
@@ -282,11 +307,13 @@ export async function analyzeJobDescription(params: {
   companyName?: string;
   style?: "technical" | "behavioral" | "hybrid";
   difficulty?: "Entry" | "Mid" | "Senior" | "Expert";
+  seniorityLevel?: string;
   persona?: string;
   interviewerCount?: number;
   ownerId?: string;
   useRagContext?: boolean;
   resumeContext?: string;
+  resumeGaps?: string[];
 }): Promise<JDAnalysisResult> {
   let localRagSnippets = "";
   if (params.useRagContext !== false) {
@@ -394,14 +421,24 @@ export function buildFollowUpRequestConfig(params: {
   role: string;
   expectedFocus?: string;
   persona?: string;
+  resumeGaps?: string[];
 }) {
+  const sanitizedGaps = (params.resumeGaps || [])
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const gapHint =
+    sanitizedGaps.length > 0
+      ? `\nCandidate Resume Skill Gaps to consider when probing: ${wrapUntrustedInput("untrusted_resume_gaps", sanitizedGaps.join(", "), 400)}`
+      : "";
+
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
 You are a skeptical Staff Engineer / Panel Interviewer conducting a real-time follow-up probe for a ${params.role} candidate.
-Given the original question and the candidate's response, identify ONE concrete unverified claim, missing bottleneck, missing metric, or superficial generalization, and ask ONE sharp, realistic follow-up question.`;
+Given the original question and the candidate's response, identify ONE concrete unverified claim, missing bottleneck, missing metric, or unaddressed skill gap, and ask ONE sharp, realistic follow-up question.`;
 
   const contents = `Original Question: ${params.questionText}
 Expected Focus: ${params.expectedFocus || "Architectural depth, concrete metrics, and trade-offs"}
-Persona: ${params.persona || "architect"}
+Persona: ${params.persona || "architect"}${gapHint}
 ${wrapUntrustedInput("untrusted_candidate_answer", params.answerText, 6000)}`;
 
   return { systemInstruction, contents, responseSchema: FOLLOW_UP_SCHEMA };
@@ -413,6 +450,7 @@ export async function generateFollowUpQuestion(params: {
   role: string;
   expectedFocus?: string;
   persona?: string;
+  resumeGaps?: string[];
 }): Promise<FollowUpProbeResult> {
   const cfg = buildFollowUpRequestConfig(params);
   try {
@@ -985,12 +1023,19 @@ const RESUME_SCAN_SCHEMA: Schema = {
 export function buildResumeScanRequestConfig(params: {
   resumeText: string;
   targetRole?: string;
+  seniorityLevel?: string;
   jobDescription?: string;
   deterministicSummary?: DeterministicATSMetrics;
 }) {
   const role = params.targetRole || "Senior Full-Stack Software Engineer";
+  const senioritySpec = getSenioritySpec(params.seniorityLevel || params.deterministicSummary?.seniorityLevel);
+  const roleSpec = findTargetRoleSpec(role);
+  const clusterSummary =
+    params.deterministicSummary?.matchedConceptClusters?.length
+      ? `, matchedConceptClusters=[${params.deterministicSummary.matchedConceptClusters.join(", ")}]`
+      : "";
   const deterministicHint = params.deterministicSummary
-    ? `\nMeasured Document Telemetry (ground truth): words=${params.deterministicSummary.wordCount}, bullets=${params.deterministicSummary.bulletCount}, quantifiedBullets=${params.deterministicSummary.quantifiedBulletCount}, keywordSource=${params.deterministicSummary.keywordSource || "role_preset"}, matchedKeywords=[${params.deterministicSummary.matchedRoleKeywords.join(", ")}], missingKeywords=[${params.deterministicSummary.missingRoleKeywords.join(", ")}], sectionsFound=[${params.deterministicSummary.detectedSections.join(", ")}], deterministicFormattingScore=${params.deterministicSummary.deterministicFormattingScore}, deterministicKeywordScore=${params.deterministicSummary.deterministicKeywordScore}.`
+    ? `\nMeasured Document Telemetry (ground truth): level=${senioritySpec.id}, quantifiedTarget=${senioritySpec.quantifiedMetricTarget}, words=${params.deterministicSummary.wordCount}, bullets=${params.deterministicSummary.bulletCount}, quantifiedBullets=${params.deterministicSummary.quantifiedBulletCount}, keywordSource=${params.deterministicSummary.keywordSource || "role_preset"}, matchedKeywords=[${params.deterministicSummary.matchedRoleKeywords.join(", ")}], missingKeywords=[${params.deterministicSummary.missingRoleKeywords.join(", ")}]${clusterSummary}, sectionsFound=[${params.deterministicSummary.detectedSections.join(", ")}], deterministicFormattingScore=${params.deterministicSummary.deterministicFormattingScore}, deterministicKeywordScore=${params.deterministicSummary.deterministicKeywordScore}.`
     : "";
 
   const jdSection =
@@ -998,12 +1043,18 @@ export function buildResumeScanRequestConfig(params: {
       ? `\nTarget Job Description Context:\n${wrapUntrustedInput("untrusted_job_description", params.jobDescription, 12000)}`
       : "";
 
+  const roleRubricLine = roleSpec ? ` Role Rubric Focus: ${roleSpec.rubricFocus}.` : "";
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
-You are an Enterprise ATS Resume Auditor evaluating a candidate resume for "${role}".
-Audit strictly against authentic software hiring criteria${params.jobDescription ? " and the provided Target Job Description" : ""}: hard skill depth, synonym-aware keyword coverage, quantified metrics, action verbs, section clarity, and grammar.
-Return 3-6 specific bullet rewrites with before/after grounded in the candidate's actual text, 2-5 concrete grammar/clarity fixes if present, and an optimized plain-text resume rewrite incorporating those fixes.`;
+You are an Enterprise ATS Resume Auditor evaluating a candidate resume for "${role}" at seniority level "${senioritySpec.label}".
+Level Calibration: ${senioritySpec.atsExpectation}${roleRubricLine}
+Audit strictly against authentic hiring criteria${params.jobDescription ? " and the provided Target Job Description" : ""}: hard skill depth, synonym-aware keyword coverage, quantified metrics, action verbs, section clarity, and grammar.
+Strict Factual Accuracy & Anti-Fabrication Rules:
+- NEVER invent employers, job titles, dates, degrees, certifications, technologies, responsibilities, achievements, or numerical metrics.
+- Every "before" / "current" MUST quote an actual verbatim phrase or bullet from the candidate's resume.
+- When impact metrics or missing skills are absent, suggest how the candidate should add their real data (e.g., "[add measured % latency reduction]" or clarify existing project details) instead of fabricating numbers or unverified claims.
+Return 3-6 specific bullet rewrites with verbatim before/after grounded strictly in the candidate's actual text, 2-5 concrete grammar/clarity fixes if present, and an optimized plain-text resume rewrite incorporating those fixes.`;
 
-  const contents = `Target Role: ${role}${deterministicHint}${jdSection}\n${wrapUntrustedInput("untrusted_resume_text", params.resumeText, 25000)}`;
+  const contents = `Target Role: ${role} (${senioritySpec.label})${deterministicHint}${jdSection}\n${wrapUntrustedInput("untrusted_resume_text", params.resumeText, 25000)}`;
 
   return { systemInstruction, contents, responseSchema: RESUME_SCAN_SCHEMA };
 }
@@ -1011,6 +1062,7 @@ Return 3-6 specific bullet rewrites with before/after grounded in the candidate'
 export async function scanResumeContent(params: {
   resumeText: string;
   targetRole?: string;
+  seniorityLevel?: string;
   jobDescription?: string;
   deterministicSummary?: DeterministicATSMetrics;
 }): Promise<ResumeScanResult> {
@@ -1035,17 +1087,65 @@ export async function scanResumeContent(params: {
       throw new AIServiceUnavailableError("Resume scanning returned an invalid AI response. Please retry.");
     }
 
-    parsed.atsScore = Math.max(0, Math.min(100, Math.round(parsed.atsScore)));
-    parsed.atsMatch = Math.max(0, Math.min(100, Math.round(parsed.atsMatch ?? parsed.atsScore)));
     parsed.grammarIssues = Array.isArray(parsed.grammarIssues) ? parsed.grammarIssues : [];
     parsed.suggestions = Array.isArray(parsed.suggestions) ? parsed.suggestions : [];
     parsed.modelUsed = usedModel;
 
-    // Anchor formatting score when deterministic signal detected missing structure
-    if (params.deterministicSummary && parsed.sections?.formatting) {
-      parsed.sections.formatting.score = Math.round(
-        parsed.sections.formatting.score * 0.6 + params.deterministicSummary.deterministicFormattingScore * 0.4
+    // Anchor AI scores and skills to deterministic document/keyword telemetry for consistency
+    if (params.deterministicSummary) {
+      const det = params.deterministicSummary;
+      const deterministicComposite = Math.round(
+        det.deterministicFormattingScore * 0.45 + det.deterministicKeywordScore * 0.55
       );
+      parsed.atsScore = Math.max(
+        0,
+        Math.min(100, Math.round(parsed.atsScore * 0.65 + deterministicComposite * 0.35))
+      );
+      parsed.atsMatch = Math.max(
+        0,
+        Math.min(100, Math.round((parsed.atsMatch ?? parsed.atsScore) * 0.6 + det.deterministicKeywordScore * 0.4))
+      );
+
+      if (parsed.sections?.formatting) {
+        parsed.sections.formatting.score = Math.round(
+          parsed.sections.formatting.score * 0.6 + det.deterministicFormattingScore * 0.4
+        );
+      }
+
+      if (parsed.sections?.skills) {
+        const mergeUnique = (lists: string[][]): string[] => {
+          const seen = new Set<string>();
+          const out: string[] = [];
+          for (const list of lists) {
+            for (const item of list) {
+              const clean = String(item || "").trim();
+              const lower = clean.toLowerCase();
+              if (!clean || seen.has(lower)) continue;
+              seen.add(lower);
+              out.push(clean);
+            }
+          }
+          return out;
+        };
+
+        const aiFound = Array.isArray(parsed.sections.skills.found) ? parsed.sections.skills.found : [];
+        const aiMissing = Array.isArray(parsed.sections.skills.missing) ? parsed.sections.skills.missing : [];
+        const mergedFound = mergeUnique([det.matchedRoleKeywords, aiFound]);
+        const foundSet = new Set(mergedFound.map((s) => s.toLowerCase()));
+        const mergedMissing = mergeUnique([det.missingRoleKeywords, aiMissing]).filter(
+          (s) => !foundSet.has(s.toLowerCase())
+        );
+
+        parsed.sections.skills.found = mergedFound;
+        parsed.sections.skills.missing = mergedMissing;
+        parsed.sections.skills.score = Math.max(
+          0,
+          Math.min(100, Math.round(parsed.sections.skills.score * 0.6 + det.deterministicKeywordScore * 0.4))
+        );
+      }
+    } else {
+      parsed.atsScore = Math.max(0, Math.min(100, Math.round(parsed.atsScore)));
+      parsed.atsMatch = Math.max(0, Math.min(100, Math.round(parsed.atsMatch ?? parsed.atsScore)));
     }
 
     return parsed;
@@ -1073,6 +1173,7 @@ export async function createLiveInterviewToken(params: {
   speakerRole?: string;
   speakerFocus?: string;
   voiceName?: string;
+  resumeGaps?: string[];
 }): Promise<{ token: string; model: string; expiresAt: string; voiceName: string }> {
   const client = testClientOverride
     ? testClientOverride
@@ -1116,12 +1217,22 @@ export async function createLiveInterviewToken(params: {
           ? "Puck"
           : "Aoede";
 
+  const sanitizedLiveGaps = (params.resumeGaps || [])
+    .map((g) => g.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+  const liveGapHint =
+    sanitizedLiveGaps.length > 0
+      ? `Key missing resume areas to verify naturally if relevant: ${sanitizedLiveGaps.join(", ")}.`
+      : "";
+
   const systemInstruction = [
     ANTI_INJECTION_SYSTEM_GUARD,
     `You are conducting a live two-way voice mock interview for "${roleLabel}" at "${companyLabel}".`,
     activePanelistIntro,
     personaHint,
     focusHint,
+    liveGapHint,
     params.questionText
       ? `Current active prompt:\n${wrapUntrustedInput("untrusted_question_prompt", params.questionText, 1200)}`
       : "",

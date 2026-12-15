@@ -1426,8 +1426,9 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     assert.ok(launchedConfig?.jdText.length >= 10);
   });
 
-  it("EnterpriseResumeScanner validates file type/size client-side and scans valid resume files", async () => {
+  it("EnterpriseResumeScanner validates file type/size client-side, selects 2026 role + level, and scans valid resume files", async () => {
     let scanCalled = false;
+    let postedBody: any = null;
     setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
       if (url.endsWith("/api/resumes") && (!init?.method || init.method === "GET")) {
@@ -1435,22 +1436,24 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       }
       if (url.endsWith("/api/scan-resume") && init?.method === "POST") {
         scanCalled = true;
+        postedBody = JSON.parse(String(init.body || "{}"));
         return new Response(
           JSON.stringify({
             success: true,
             resumeId: "res-ui-1",
+            seniorityLevel: postedBody.seniorityLevel || "Senior",
             atsScore: 87,
             atsMatch: 84,
-            parsedText: "Senior Backend Engineer\n- Scaled PostgreSQL to 50k rps",
-            recruiterExecutiveSummary: "Strong systems background.",
+            parsedText: "Senior AI / LLM Engineer\n- Scaled RAG + pgvector",
+            recruiterExecutiveSummary: "Strong AI systems background.",
             grammarIssues: [],
             roadmapRecommendations: [],
             roleAlignment: {
               targetRoleAlignmentScore: 84,
-              detectedCurrentRole: "Backend Engineer",
+              detectedCurrentRole: postedBody.targetRole || "AI / LLM Engineer",
               targetRoleAlignmentFeedback: "Solid match.",
-              presentTechSkills: ["PostgreSQL", "Redis"],
-              missingTechSkills: ["Kafka"]
+              presentTechSkills: ["RAG", "Embeddings"],
+              missingTechSkills: ["Evaluation"]
             }
           }),
           { status: 200 }
@@ -1464,6 +1467,20 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
         currentUser: { id: "u1", name: "Alex", email: "alex@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊" }
       })
     );
+
+    const roleSelect = container.querySelector("#scanner-target-role") as HTMLSelectElement;
+    const levelSelect = container.querySelector("#scanner-seniority-level") as HTMLSelectElement;
+    assert.ok(roleSelect);
+    assert.ok(levelSelect);
+    const optionValues = Array.from(roleSelect.options).map((o) => o.value);
+    assert.ok(optionValues.includes("AI / LLM Engineer"));
+    assert.ok(optionValues.includes("MLOps / Eval Engineer"));
+    assert.ok(optionValues.includes("Security Engineer"));
+    assert.ok(optionValues.includes("Product Manager"));
+    assert.ok(optionValues.includes("Staff / Principal Engineer"));
+
+    fireEvent.change(roleSelect, { target: { value: "AI / LLM Engineer" } });
+    fireEvent.change(levelSelect, { target: { value: "Staff" } });
 
     const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
     assert.ok(fileInput);
@@ -1479,17 +1496,19 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     // Fill optional Target Job Description before scanning
     const jdInput = container.querySelector("#scanner-jd-input") as HTMLTextAreaElement;
     assert.ok(jdInput);
-    fireEvent.change(jdInput, { target: { value: "Seeking Backend Engineer with Kubernetes, PostgreSQL, and TypeScript experience." } });
+    fireEvent.change(jdInput, { target: { value: "Seeking AI / LLM Engineer with RAG, pgvector, and TypeScript experience." } });
 
     // Accept valid txt resume and render ATS score
     const validResume = new dom.window.File(
-      ["Alex Rivera - Senior Backend Engineer with 6+ years building PostgreSQL and Redis APIs cutting latency by 40%."],
+      ["Alex Rivera - Staff AI / LLM Engineer with 6+ years building RAG and pgvector pipelines cutting latency by 40%."],
       "alex_resume.txt",
       { type: "text/plain" }
     );
     fireEvent.change(fileInput, { target: { files: [validResume] } });
     await waitFor(() => {
       assert.equal(scanCalled, true);
+      assert.equal(postedBody?.targetRole, "AI / LLM Engineer");
+      assert.equal(postedBody?.seniorityLevel, "Staff");
       assert.ok(screen.getAllByText(/87%/).length >= 1);
     });
   });
@@ -1823,21 +1842,50 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     cleanup();
 
     // 2. EnterpriseResumeScanner + ScannerSummaryPanels + ScannerAuditTabs + ScannerComparisonAndExportTabs
+    let patchScoreCalled = false;
+    let scanRequests: any[] = [];
     setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString();
+      if (url.startsWith("/api/resumes") && init?.method === "PATCH") {
+        patchScoreCalled = true;
+        return new Response("{}", { status: 200 });
+      }
       if (url.startsWith("/api/resumes") && (!init?.method || init.method === "GET")) {
         return new Response(JSON.stringify({ resumes: [] }), { status: 200 });
       }
       if (url.endsWith("/api/scan-resume")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        scanRequests.push(body);
+        const isRescan = typeof body.resumeText === "string" && body.resumeText.includes("38%");
         return new Response(
           JSON.stringify({
             success: true,
-            resumeId: "res-tabs-1",
-            atsScore: 81,
-            atsMatch: 78,
-            parsedText: "Alex Rivera\nExperience\nBuilt scalable Go services.",
+            resumeId: isRescan ? "res-tabs-2" : "res-tabs-1",
+            keywordSource: "role_preset",
+            atsScore: isRescan ? 89 : 81,
+            atsMatch: isRescan ? 86 : 78,
+            parsedText: isRescan
+              ? "Alex Rivera\nWork History\nCut P99 by 38%.\nCore Competencies\nGo, PostgreSQL"
+              : "Alex Rivera\nWork History\nBuilt scalable Go services.\nCore Competencies\nGo, PostgreSQL",
             recruiterExecutiveSummary: "Strong systems engineering alignment.",
-            optimizedResumeText: "Alex Rivera\nExperience\nArchitected Go services cutting P99 latency 38%.",
+            optimizedResumeText: "Alex Rivera\nWork History\nArchitected Go services cutting P99 latency 38%.",
+            deterministicMetrics: {
+              wordCount: 14,
+              lineCount: 4,
+              bulletCount: 1,
+              quantifiedBulletCount: isRescan ? 1 : 0,
+              quantifiedMetricTarget: 4,
+              seniorityLevel: "Senior",
+              keywordSource: "role_preset",
+              contactSignals: { hasEmail: false, hasPhone: false, hasLinkedIn: false, hasGitHub: false },
+              detectedSections: ["Experience", "Skills"],
+              missingSections: ["Education", "Projects"],
+              matchedRoleKeywords: ["Go", "PostgreSQL"],
+              missingRoleKeywords: ["Kubernetes"],
+              matchedConceptClusters: [],
+              deterministicFormattingScore: 60,
+              deterministicKeywordScore: 66
+            },
             grammarIssues: [
               { id: "g1", category: "Impact", current: "Built scalable Go services.", suggested: "Architected Go services cutting P99 latency 38%.", reason: "Add quantitative impact." }
             ],
@@ -1845,7 +1893,7 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
               { id: "r1", priority: "High Priority", issue: "Quantify latency SLAs", explanation: "Add metrics", current: "Built scalable Go services.", suggested: "Cut P99 by 38%.", atsGain: "+6%" }
             ],
             roleAlignment: {
-              targetRoleAlignmentScore: 78,
+              targetRoleAlignmentScore: isRescan ? 86 : 78,
               detectedCurrentRole: "Backend Engineer",
               targetRoleAlignmentFeedback: "Solid base.",
               presentTechSkills: ["Go", "PostgreSQL"],
@@ -1878,17 +1926,35 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       target: { files: [new dom.window.File(["Alex Rivera Backend Engineer Go SQL"], "alex.txt", { type: "text/plain" })] }
     });
     await waitFor(() => {
-      assert.ok(screen.getAllByText(/81%/).length >= 1);
+      assert.equal(screen.getByTestId("measured-ats-score").textContent, "81");
     });
 
-    // Navigate across all ScannerAuditTabs & ScannerComparisonAndExportTabs panels
+    // Verify Role preset match label when no JD was supplied & deterministic sections rendered in ATS Parameters
+    assert.ok(screen.getByText(/Role preset match 78%/i));
     fireEvent.click(screen.getByRole("button", { name: /ATS Parameters/i }));
+    assert.equal(screen.getAllByText("verified").length >= 2, true);
+
     fireEvent.click(screen.getByRole("button", { name: /Grammar Check/i }));
     assert.ok(screen.getByText(/Add quantitative impact/i));
     fireEvent.click(screen.getByRole("button", { name: /Skills & Keywords/i }));
     fireEvent.click(screen.getByRole("button", { name: /Experience Rewrites/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Before vs After/i }));
+
+    // Toggling Apply All Improvements updates working draft & estimate WITHOUT changing measured score or calling PATCH
+    fireEvent.click(screen.getByRole("button", { name: /Optimization Roadmap/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Apply All Improvements/i }));
+    assert.equal(patchScoreCalled, false, "Applying UI rewrites must NEVER call PATCH /api/resumes/:id to inflate measured score");
+    assert.equal(screen.getByTestId("measured-ats-score").textContent, "81", "Measured ATS score must stay immutable until real rescan");
+    assert.ok(screen.getByText(/Working draft estimate:/i));
     assert.ok(screen.getByText(/Before vs After Resume Comparison/i));
+
+    // Clicking Rescan Revised Text calls POST /api/scan-resume with edited text and updates measured score
+    fireEvent.click(screen.getByRole("button", { name: /Rescan Revised Text/i }));
+    await waitFor(() => {
+      assert.equal(scanRequests.length, 2);
+      assert.equal(screen.getByTestId("measured-ats-score").textContent, "89");
+      assert.ok(screen.getByText(/Baseline: 81% -> Rescanned: 89%/i));
+    });
+
     fireEvent.click(screen.getByRole("button", { name: /Recruiter Review/i }));
     fireEvent.click(screen.getByRole("button", { name: /Exports/i }));
     cleanup();
@@ -1992,5 +2058,168 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     assert.equal(liveClicked, true);
     fireEvent.change(screen.getByDisplayValue("Initial scratch note"), { target: { value: "Updated architecture scratch" } });
     assert.equal(scratchUpdated, "Updated architecture scratch");
+  });
+
+  it("supports Word-like TipTap Document Editor, suggestion accept/reject/custom-edit, save, re-analyze, diff, and same-format export", async () => {
+    const apiRequests: Array<{ url: string; method: string; body?: any }> = [];
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method || "GET";
+      const body = typeof init?.body === "string" ? (() => { try { return JSON.parse(init.body); } catch { return init.body; } })() : undefined;
+      apiRequests.push({ url, method, body });
+
+      if (url.startsWith("/api/resumes") && method === "GET" && !url.includes("/export") && !url.includes("/revisions")) {
+        return new Response(JSON.stringify({ resumes: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/scan-resume")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            resumeId: "doc-edit-1",
+            originalFormat: "docx",
+            originalExtension: "docx",
+            defaultExportFormat: "docx",
+            hasOriginalFile: true,
+            keywordSource: "role_preset",
+            atsScore: 76,
+            atsMatch: 74,
+            baselineAtsScore: 76,
+            parsedText: "Jordan Lee\nExperience\nBuilt Go APIs.\nManaged SQL clusters.",
+            editorHtml: "<h1>Jordan Lee</h1><h2>Experience</h2><p>Built Go APIs.</p><p>Managed SQL clusters.</p>",
+            editorText: "Jordan Lee\nExperience\nBuilt Go APIs.\nManaged SQL clusters.",
+            suggestionStates: {},
+            revisions: [{ id: "rev-1", revisionNumber: 1, label: "Initial Import", atsScore: 76, createdAt: "2026-12-15T10:00:00.000Z" }],
+            grammarIssues: [
+              { id: "g-1", category: "Impact", current: "Built Go APIs.", suggested: "Architected Go APIs reducing P99 by 32%.", reason: "Add measurable latency metric." }
+            ],
+            roadmapRecommendations: [
+              { id: "r-2", priority: "Medium Priority", issue: "Expand database scale", explanation: "Clarify volume", current: "Managed SQL clusters.", suggested: "Operated multi-region PostgreSQL clusters.", atsGain: "+5%" }
+            ],
+            roleAlignment: { targetRoleAlignmentScore: 74, detectedCurrentRole: "Backend Engineer", targetRoleAlignmentFeedback: "Solid base.", presentTechSkills: ["Go"], missingTechSkills: ["Kubernetes"] },
+            analysis: {
+              summary: "Good base structure.",
+              sections: {
+                skills: { score: 74, found: ["Go"], missing: ["Kubernetes"] },
+                experience: { score: 78, feedback: "Quantify latency" },
+                education: { score: 85, feedback: "BS CS" },
+                projects: { score: 75, feedback: "Good" },
+                formatting: { score: 84, feedback: "Clean DOCX" }
+              }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/document") && method === "PUT") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            lastSavedAt: "2026-12-15T10:05:00.000Z",
+            revisions: [
+              { id: "rev-2", revisionNumber: 2, label: "Manual Save", atsScore: 76, createdAt: "2026-12-15T10:05:00.000Z" },
+              { id: "rev-1", revisionNumber: 1, label: "Initial Import", atsScore: 76, createdAt: "2026-12-15T10:00:00.000Z" }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/reanalyze") && method === "POST") {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            resumeId: "doc-edit-1",
+            originalFormat: "docx",
+            defaultExportFormat: "docx",
+            hasOriginalFile: true,
+            atsScore: 88,
+            atsMatch: 86,
+            baselineAtsScore: 76,
+            parsedText: "Jordan Lee\nExperience\nBuilt Go APIs.\nManaged SQL clusters.",
+            editorHtml: body?.editorHtml || "",
+            editorText: "Jordan Lee\nExperience\nArchitected Go APIs reducing P99 by 32%.\nManaged SQL clusters.",
+            grammarIssues: [],
+            roadmapRecommendations: [],
+            revisions: [{ id: "rev-3", revisionNumber: 3, label: "Re-analyzed (88%)", atsScore: 88, createdAt: "2026-12-15T10:06:00.000Z" }],
+            analysis: {
+              summary: "Verified updated impact metrics.",
+              sections: {
+                skills: { score: 86, found: ["Go", "PostgreSQL"], missing: [] },
+                experience: { score: 89, feedback: "Strong quantitative impact" },
+                education: { score: 85, feedback: "BS CS" },
+                projects: { score: 82, feedback: "Good" },
+                formatting: { score: 86, feedback: "Clean DOCX" }
+              }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/export")) {
+        return new Response(new Blob(["PK\x03\x04mock-docx"]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "Content-Disposition": 'attachment; filename="jordan_edited.docx"',
+            "X-Export-Format": "docx"
+          }
+        });
+      }
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch);
+
+    const { container } = render(
+      React.createElement(EnterpriseResumeScanner, {
+        currentUser: { id: "u1", name: "Jordan", email: "jordan@example.com", roleTitle: "Engineer", joinedAt: "2026-01-01", avatarEmoji: "🦊" }
+      })
+    );
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(fileInput, {
+      target: { files: [new dom.window.File(["PK\x03\x04docx-bytes"], "jordan.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })] }
+    });
+
+    await waitFor(() => {
+      assert.equal(screen.getByTestId("measured-ats-score").textContent, "76");
+    });
+
+    // Open Word-like Document Editor tab
+    fireEvent.click(screen.getByRole("button", { name: /Document Editor/i }));
+    await waitFor(() => {
+      assert.ok(screen.getByTestId("resume-document-editor-surface"));
+      assert.ok(screen.getByRole("button", { name: "Bold" }));
+      assert.ok(screen.getByRole("button", { name: /Page Preview/i }));
+    });
+
+    // Reject second suggestion & accept first suggestion
+    const rejectButtons = screen.getAllByRole("button", { name: /^Reject$/i });
+    fireEvent.click(rejectButtons[0]);
+    const acceptButtons = screen.getAllByRole("button", { name: /^Accept$/i });
+    fireEvent.click(acceptButtons[0]);
+
+    // Save draft manually
+    fireEvent.click(screen.getByRole("button", { name: /Save Draft/i }));
+    await waitFor(() => {
+      assert.ok(apiRequests.some((r) => r.url.endsWith("/document") && r.method === "PUT"));
+    });
+
+    // Check Read-only Before vs After Diff shows rejected excluded list
+    fireEvent.click(screen.getByRole("button", { name: /Before vs After/i }));
+    assert.ok(screen.getByText(/Read-only Diff View/i));
+    assert.ok(screen.getByText(/Rejected Suggestions — Excluded from Export/i));
+
+    // Re-analyze saved edited document via real /reanalyze endpoint
+    fireEvent.click(screen.getByRole("button", { name: /Rescan Revised Text/i }));
+    await waitFor(() => {
+      assert.ok(apiRequests.some((r) => r.url.endsWith("/reanalyze") && r.method === "POST"));
+      assert.equal(screen.getByTestId("measured-ats-score").textContent, "88");
+    });
+
+    // Verify Exports tab renders Same-Format DOCX download & Original File download
+    fireEvent.click(screen.getByRole("button", { name: /Exports/i }));
+    const dlEdited = screen.getByRole("button", { name: /Download Edited DOCX/i });
+    fireEvent.click(dlEdited);
+    await waitFor(() => {
+      assert.ok(apiRequests.some((r) => r.url.includes("/export?variant=edited&format=same")));
+    });
   });
 });

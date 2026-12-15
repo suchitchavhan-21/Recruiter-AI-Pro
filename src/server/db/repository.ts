@@ -5,7 +5,10 @@ import {
   UserSession,
   UserActivity,
   InterviewSessionRecord,
+  ResumeDocumentFormat,
   ResumeRecord,
+  ResumeRevisionRecord,
+  ResumeSuggestionState,
   JobApplicationRecord,
   SavedSTARStoryRecord,
   AdminAuditLog,
@@ -16,6 +19,7 @@ import {
   AIUsageRecord
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
+import { deletePrivateResumeDirectory, deleteUserResumeStorage } from "../services/resumeStorage.service";
 import { ENV } from "../config/env";
 import {
   ALL_USER_ROLES,
@@ -173,15 +177,47 @@ function mapResumeRow(row: any): ResumeRecord {
     resumeName: row.resume_name,
     fileSize: row.file_size,
     fileMimeType: row.file_mime_type,
+    originalFormat: (row.original_format ?? undefined) as ResumeDocumentFormat | undefined,
+    originalExtension: row.original_extension ?? undefined,
+    originalStorageKey: row.original_storage_key ?? undefined,
+    editedStorageKey: row.edited_storage_key ?? undefined,
     atsScore: row.ats_score,
     matchScore: row.match_score ?? undefined,
+    baselineAtsScore: row.baseline_ats_score ?? row.ats_score,
+    baselineMatchScore: row.baseline_match_score ?? row.match_score ?? undefined,
     targetRole: row.target_role ?? undefined,
     parsedContent: row.parsed_content ?? undefined,
+    editorHtml: row.editor_html ?? undefined,
+    editorText: row.editor_text ?? undefined,
+    suggestionStates: row.suggestion_states_json
+      ? parseJsonSafe<Record<string, ResumeSuggestionState> | undefined>(row.suggestion_states_json, undefined)
+      : undefined,
     analysis: row.analysis_json ? parseJsonSafe<Record<string, any> | undefined>(row.analysis_json, undefined) : undefined,
     suggestions: row.suggestions_json ? parseJsonSafe<Array<Record<string, any>> | undefined>(row.suggestions_json, undefined) : undefined,
     fileUrl: row.file_url ?? undefined,
+    lastSavedAt: row.last_saved_at ?? undefined,
+    lastExportFormat: row.last_export_format ?? undefined,
+    lastExportedAt: row.last_exported_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at
+  };
+}
+
+function mapResumeRevisionRow(row: any): ResumeRevisionRecord {
+  return {
+    id: row.id,
+    resumeId: row.resume_id,
+    userId: row.user_id,
+    revisionNumber: Number(row.revision_number || 1),
+    label: row.label || "Saved revision",
+    editorHtml: row.editor_html || "",
+    editorText: row.editor_text || "",
+    suggestionStates: row.suggestion_states_json
+      ? parseJsonSafe<Record<string, ResumeSuggestionState> | undefined>(row.suggestion_states_json, {})
+      : {},
+    atsScore: row.ats_score ?? undefined,
+    matchScore: row.match_score ?? undefined,
+    createdAt: row.created_at
   };
 }
 
@@ -381,6 +417,9 @@ export async function updateUserById(id: string, updates: Partial<User>): Promis
 export async function deleteUserById(id: string): Promise<boolean> {
   const db = getDatabase();
   const res = db.prepare("DELETE FROM users WHERE id = ?").run(id);
+  if (res.changes > 0) {
+    await deleteUserResumeStorage(id);
+  }
   return res.changes > 0;
 }
 
@@ -726,35 +765,63 @@ export async function deleteAllInterviewsByUserId(userId: string): Promise<numbe
 
 const RESUME_UPDATE_MAP = {
   resumeName: { column: "resume_name" },
+  originalFormat: { column: "original_format" },
+  originalExtension: { column: "original_extension" },
+  originalStorageKey: { column: "original_storage_key" },
+  editedStorageKey: { column: "edited_storage_key" },
   atsScore: { column: "ats_score" },
   matchScore: { column: "match_score" },
+  baselineAtsScore: { column: "baseline_ats_score" },
+  baselineMatchScore: { column: "baseline_match_score" },
   targetRole: { column: "target_role" },
   parsedContent: { column: "parsed_content" },
+  editorHtml: { column: "editor_html" },
+  editorText: { column: "editor_text" },
+  suggestionStates: { column: "suggestion_states_json", serialize: (v: any) => (v ? JSON.stringify(v) : null) },
   analysis: { column: "analysis_json", serialize: (v: any) => (v ? JSON.stringify(v) : null) },
   suggestions: { column: "suggestions_json", serialize: (v: any) => (v ? JSON.stringify(v) : null) },
-  fileUrl: { column: "file_url" }
+  fileUrl: { column: "file_url" },
+  lastSavedAt: { column: "last_saved_at" },
+  lastExportFormat: { column: "last_export_format" },
+  lastExportedAt: { column: "last_exported_at" }
 };
 
 export async function insertResume(resume: ResumeRecord): Promise<ResumeRecord> {
   const db = getDatabase();
   db.prepare(`
     INSERT INTO resumes (
-      id, user_id, resume_name, file_size, file_mime_type, ats_score, match_score,
-      target_role, parsed_content, analysis_json, suggestions_json, file_url, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      id, user_id, resume_name, file_size, file_mime_type,
+      original_format, original_extension, original_storage_key, edited_storage_key,
+      ats_score, match_score, baseline_ats_score, baseline_match_score,
+      target_role, parsed_content, editor_html, editor_text, suggestion_states_json,
+      analysis_json, suggestions_json, file_url, last_saved_at, last_export_format, last_exported_at,
+      created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     resume.id,
     resume.userId,
     resume.resumeName,
     resume.fileSize,
     resume.fileMimeType,
+    resume.originalFormat ?? null,
+    resume.originalExtension ?? null,
+    resume.originalStorageKey ?? null,
+    resume.editedStorageKey ?? null,
     resume.atsScore,
     resume.matchScore ?? null,
+    resume.baselineAtsScore ?? resume.atsScore,
+    resume.baselineMatchScore ?? resume.matchScore ?? null,
     resume.targetRole ?? null,
     resume.parsedContent ?? null,
+    resume.editorHtml ?? null,
+    resume.editorText ?? null,
+    resume.suggestionStates ? JSON.stringify(resume.suggestionStates) : null,
     resume.analysis ? JSON.stringify(resume.analysis) : null,
     resume.suggestions ? JSON.stringify(resume.suggestions) : null,
     resume.fileUrl ?? null,
+    resume.lastSavedAt ?? resume.updatedAt,
+    resume.lastExportFormat ?? null,
+    resume.lastExportedAt ?? null,
     resume.createdAt,
     resume.updatedAt
   );
@@ -764,6 +831,12 @@ export async function insertResume(resume: ResumeRecord): Promise<ResumeRecord> 
 export async function findResumeById(id: string): Promise<ResumeRecord | null> {
   const db = getDatabase();
   const row = db.prepare("SELECT * FROM resumes WHERE id = ?").get(id);
+  return row ? mapResumeRow(row) : null;
+}
+
+export async function findResumeByIdForUser(id: string, userId: string): Promise<ResumeRecord | null> {
+  const db = getDatabase();
+  const row = db.prepare("SELECT * FROM resumes WHERE id = ? AND user_id = ?").get(id, userId);
   return row ? mapResumeRow(row) : null;
 }
 
@@ -785,7 +858,6 @@ export async function updateResumeForUser(
   userId: string,
   updates: Partial<ResumeRecord>
 ): Promise<ResumeRecord | null> {
-  const db = getDatabase();
   const existing = await findResumeById(id);
   if (!existing || existing.userId !== userId) {
     return null;
@@ -807,7 +879,63 @@ export async function countResumesByUserId(userId: string): Promise<number> {
 export async function deleteResumeById(id: string, userId: string): Promise<boolean> {
   const db = getDatabase();
   const res = db.prepare("DELETE FROM resumes WHERE id = ? AND user_id = ?").run(id, userId);
+  if (res.changes > 0) {
+    await deletePrivateResumeDirectory(userId, id);
+  }
   return res.changes > 0;
+}
+
+export async function getNextResumeRevisionNumber(resumeId: string, userId: string): Promise<number> {
+  const db = getDatabase();
+  const row = db
+    .prepare("SELECT COALESCE(MAX(revision_number), 0) AS maxRev FROM resume_revisions WHERE resume_id = ? AND user_id = ?")
+    .get(resumeId, userId) as { maxRev?: number } | undefined;
+  return Number(row?.maxRev || 0) + 1;
+}
+
+export async function insertResumeRevision(revision: ResumeRevisionRecord): Promise<ResumeRevisionRecord> {
+  const db = getDatabase();
+  db.prepare(`
+    INSERT INTO resume_revisions (
+      id, resume_id, user_id, revision_number, label, editor_html, editor_text,
+      suggestion_states_json, ats_score, match_score, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    revision.id,
+    revision.resumeId,
+    revision.userId,
+    revision.revisionNumber,
+    revision.label,
+    revision.editorHtml,
+    revision.editorText,
+    JSON.stringify(revision.suggestionStates || {}),
+    revision.atsScore ?? null,
+    revision.matchScore ?? null,
+    revision.createdAt
+  );
+  return revision;
+}
+
+export async function listResumeRevisions(resumeId: string, userId: string, limit = 25): Promise<ResumeRevisionRecord[]> {
+  const db = getDatabase();
+  const rows = db
+    .prepare(
+      "SELECT * FROM resume_revisions WHERE resume_id = ? AND user_id = ? ORDER BY revision_number DESC LIMIT ?"
+    )
+    .all(resumeId, userId, Math.max(1, Math.min(100, limit)));
+  return rows.map(mapResumeRevisionRow);
+}
+
+export async function findResumeRevisionById(
+  revisionId: string,
+  resumeId: string,
+  userId: string
+): Promise<ResumeRevisionRecord | null> {
+  const db = getDatabase();
+  const row = db
+    .prepare("SELECT * FROM resume_revisions WHERE id = ? AND resume_id = ? AND user_id = ?")
+    .get(revisionId, resumeId, userId);
+  return row ? mapResumeRevisionRow(row) : null;
 }
 
 // ----------------------------------------------------

@@ -30,6 +30,7 @@ interface ActiveInterviewProps {
   companyName: string;
   roleName: string;
   interviewerCount?: number;
+  resumeGaps?: string[];
   currentUser?: any;
   savedStarStories?: SavedSTARStory[];
   onExitSession?: () => void;
@@ -90,6 +91,7 @@ export default function ActiveInterview({
   companyName,
   roleName,
   interviewerCount = 3,
+  resumeGaps = [],
   currentUser,
   savedStarStories = [],
   onExitSession
@@ -549,7 +551,8 @@ export default function ActiveInterview({
           speakerName: currentSpeakerMeta.name,
           speakerRole: currentSpeakerMeta.role,
           speakerFocus: currentSpeakerMeta.focus,
-          voiceName: currentSpeakerMeta.liveVoiceName
+          voiceName: currentSpeakerMeta.liveVoiceName,
+          ...(resumeGaps.length > 0 ? { resumeGaps } : {})
         },
         {
           onStatusChange: (status) => setLiveVoiceStatus(status),
@@ -695,7 +698,8 @@ export default function ActiveInterview({
           answerText: answerText.trim(),
           role: roleName,
           expectedFocus: currentQuestion.expectedFocus || "",
-          persona
+          persona,
+          ...(resumeGaps.length > 0 ? { resumeGaps } : {})
         })
       });
       const data = await res.json().catch(() => ({}));

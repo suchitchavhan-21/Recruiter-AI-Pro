@@ -255,6 +255,7 @@ export default function App() {
             companyName={interviewFlow.activeCompany}
             roleName={interviewFlow.activeRole}
             interviewerCount={interviewFlow.activeInterviewerCount}
+            resumeGaps={interviewFlow.activeResumeGaps}
             currentUser={workspace.currentUser}
             savedStarStories={workspace.savedStarStories}
             onExitSession={() => {

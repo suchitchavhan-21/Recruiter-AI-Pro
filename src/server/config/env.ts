@@ -127,6 +127,7 @@ export const ENV = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/msword",
-    "text/plain"
+    "text/plain",
+    "text/markdown"
   ]
 };

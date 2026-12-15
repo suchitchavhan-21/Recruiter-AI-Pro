@@ -2,9 +2,11 @@ import { describe, it, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import type { GoogleGenAI } from "@google/genai";
 import { extractDeterministicATSMetrics } from "../services/atsParser.service";
+import { extractDocumentText } from "../services/fileParser.service";
 import {
   AIServiceUnavailableError,
   analyzeJobDescription,
+  buildFollowUpRequestConfig,
   buildInterviewEvalRequestConfig,
   buildJDAnalysisRequestConfig,
   buildResumeScanRequestConfig,
@@ -438,5 +440,352 @@ describe("AI Evaluation & Deterministic ATS Harness", () => {
       capturedTokenConfig?.config?.liveConnectConstraints?.config?.speechConfig?.voiceConfig?.prebuiltVoiceConfig?.voiceName,
       "Charon"
     );
+  });
+
+  it("supports 2026 role presets, seniority calibration, concept clusters, and closed-loop resume-gap probing", async () => {
+    const aiResume = `
+      Experience
+      - Built production RAG pipelines with pgvector, embeddings, Model Context Protocol (MCP) tool use, and structured outputs.
+      - Shipped automated LLM red teaming evals cutting hallucination rates by 38% at 15ms p99 retrieval overhead.
+      Skills
+      Python, TypeScript, pgvector, MCP, Evals
+    `;
+
+    const juniorMetrics = extractDeterministicATSMetrics(aiResume, "AI / LLM Engineer", "", "Junior");
+    const staffMetrics = extractDeterministicATSMetrics(aiResume, "AI / LLM Engineer", "", "Staff");
+
+    assert.equal(juniorMetrics.seniorityLevel, "Junior");
+    assert.equal(juniorMetrics.quantifiedMetricTarget, 2);
+    assert.equal(staffMetrics.seniorityLevel, "Staff");
+    assert.equal(staffMetrics.quantifiedMetricTarget, 5);
+    assert.ok(juniorMetrics.matchedRoleKeywords.includes("Vector Search"));
+    assert.ok(juniorMetrics.matchedRoleKeywords.includes("Function Calling"));
+    assert.ok(juniorMetrics.matchedRoleKeywords.includes("Evaluation"));
+    assert.ok(juniorMetrics.matchedConceptClusters.includes("Vector Search & Retrieval Indexing"));
+    assert.ok(juniorMetrics.matchedConceptClusters.includes("Agentic Tool Use & Function Calling"));
+
+    const secMetrics = extractDeterministicATSMetrics(
+      "Experience\n- Enforced Zero Trust mTLS, OIDC IAM federation, and KMS encryption across 40+ services.\nSkills\nOWASP, SAST",
+      "Security Engineer"
+    );
+    assert.ok(secMetrics.matchedRoleKeywords.includes("Zero Trust"));
+    assert.ok(secMetrics.matchedRoleKeywords.includes("IAM"));
+    assert.ok(secMetrics.matchedRoleKeywords.includes("KMS"));
+
+    const resumeCfg = buildResumeScanRequestConfig({
+      resumeText: aiResume,
+      targetRole: "AI / LLM Engineer",
+      seniorityLevel: "Staff",
+      deterministicSummary: staffMetrics
+    });
+    assert.ok(resumeCfg.systemInstruction.includes("Staff / Principal"));
+    assert.ok(resumeCfg.contents.includes("level=Staff"));
+
+    const jdCfg = buildJDAnalysisRequestConfig({
+      jd: "Build production agentic RAG systems with strict eval pipelines.",
+      role: "AI / LLM Engineer",
+      seniorityLevel: "Senior",
+      resumeGaps: ["Prompt Engineering", "Latency"]
+    });
+    assert.ok(jdCfg.systemInstruction.includes("Senior · L5"));
+    assert.ok(jdCfg.contents.includes("<untrusted_resume_gaps>"));
+    assert.ok(jdCfg.contents.includes("Prompt Engineering, Latency"));
+
+    const followUpCfg = buildFollowUpRequestConfig({
+      questionText: "How do you evaluate RAG retrieval quality?",
+      answerText: "We check embeddings and cosine similarity.",
+      role: "AI / LLM Engineer",
+      resumeGaps: ["Evaluation", "Latency"]
+    });
+    assert.ok(followUpCfg.contents.includes("<untrusted_resume_gaps>"));
+    assert.ok(followUpCfg.contents.includes("Evaluation, Latency"));
+
+    let capturedGapInstruction = "";
+    setGeminiClientForTesting({
+      authTokens: {
+        create: async (args: any) => {
+          capturedGapInstruction =
+            args?.config?.liveConnectConstraints?.config?.systemInstruction?.parts?.[0]?.text || "";
+          return { name: "auth_tokens/live-gap-token" };
+        }
+      }
+    } as any);
+
+    await createLiveInterviewToken({
+      role: "AI / LLM Engineer",
+      companyName: "Anthropic",
+      resumeGaps: ["Evaluation", "MCP"]
+    });
+    assert.ok(capturedGapInstruction.includes("Evaluation, MCP"));
+  });
+
+  it("detects varied section headings, rejects prose false positives, deduplicates JD synonyms, and anchors Gemini scan output", async () => {
+    const variedHeadingResume = `
+      Alex Rivera
+      alex@example.com | +1 555-333-4444
+      Professional Summary
+      Backend engineer focused on reliability.
+      Work History
+      - Built Postgres services cutting p99 latency by 45% across 2000 rps.
+      Core Competencies
+      PostgreSQL, Docker, Kubernetes, TypeScript
+      Engineering Projects
+      - Built distributed scheduler.
+      Academic Background
+      B.S. Computer Science
+      Certifications
+      AWS Solutions Architect
+      Achievements
+      Engineering Excellence Award
+    `;
+
+    const varied = extractDeterministicATSMetrics(
+      variedHeadingResume,
+      "Backend Engineer",
+      "Seeking Backend Engineer with Postgres, PostgreSQL, Kubernetes, k8s, TypeScript, TS, and gRPC."
+    );
+    assert.ok(varied.detectedSections.includes("Experience"));
+    assert.ok(varied.detectedSections.includes("Skills"));
+    assert.ok(varied.detectedSections.includes("Education"));
+    assert.ok(varied.detectedSections.includes("Projects"));
+    assert.ok(varied.detectedSections.includes("Summary"));
+    assert.ok(varied.detectedSections.includes("Certifications"));
+    assert.ok(varied.detectedSections.includes("Achievements"));
+    assert.equal(varied.missingSections.length, 0);
+    // Synonym-deduplicated JD keywords: Postgres/PostgreSQL should not appear twice
+    const pgMatches = varied.matchedRoleKeywords.filter((k) => /postgres/i.test(k));
+    assert.equal(pgMatches.length, 1);
+    assert.ok(varied.missingRoleKeywords.includes("gRPC"));
+
+    // Prose containing "experience" and "skills" without section headings must NOT count as detected sections
+    const proseOnly = extractDeterministicATSMetrics(
+      "I have 5 years of experience building software and strong skills in TypeScript and Docker.",
+      "Backend Engineer"
+    );
+    assert.equal(proseOnly.detectedSections.includes("Experience"), false);
+    assert.equal(proseOnly.detectedSections.includes("Skills"), false);
+
+    // Markdown file parsing works cleanly
+    const mdParsed = await extractDocumentText(
+      Buffer.from("# Alex Rivera\n## Work History\n- Built PostgreSQL APIs cutting latency 40%.\n"),
+      "text/markdown",
+      "resume.md"
+    );
+    assert.ok(mdParsed.text.includes("Work History"));
+
+    // scanResumeContent anchors inflated AI scores and reconciles deterministic skills
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          atsScore: 98,
+          atsMatch: 96,
+          targetRole: "Backend Engineer",
+          summary: "Evaluated resume.",
+          optimizedResumeText: "Optimized text",
+          grammarIssues: [],
+          sections: {
+            skills: { score: 95, found: [], missing: ["PostgreSQL"] },
+            experience: { score: 90, feedback: "Good" },
+            education: { score: 90, feedback: "Good" },
+            projects: { score: 90, feedback: "Good" },
+            formatting: { score: 95, feedback: "Good" }
+          },
+          suggestions: []
+        })
+      )
+    );
+
+    const lowMetrics = extractDeterministicATSMetrics(
+      "Experience\n- Built PostgreSQL APIs.\nSkills\nPostgreSQL",
+      "Backend Engineer",
+      "Looking for Backend Engineer with PostgreSQL, Kubernetes, Docker, Redis, Kafka, gRPC."
+    );
+    const anchored = await scanResumeContent({
+      resumeText: "Experience\n- Built PostgreSQL APIs.\nSkills\nPostgreSQL",
+      targetRole: "Backend Engineer",
+      deterministicSummary: lowMetrics
+    });
+    assert.ok(anchored.atsScore < 98, "Expected deterministic anchor to pull down inflated 98 AI score");
+    assert.ok(anchored.atsMatch < 96, "Expected deterministic keyword anchor to pull down inflated 96 AI match");
+    assert.ok(anchored.sections.skills.found.includes("PostgreSQL"));
+    assert.equal(
+      anchored.sections.skills.missing.includes("PostgreSQL"),
+      false,
+      "Deterministically matched PostgreSQL must never be listed in missing"
+    );
+    assert.ok(anchored.sections.skills.missing.includes("Kubernetes"));
+  });
+
+  it("preserves DOCX OOXML split runs & tables, exports multi-page PDF, handles DOC->DOCX conversion, and validates XSS/diff/location revalidation", async () => {
+    const JSZip = (await import("jszip")).default;
+    const mammoth = (await import("mammoth")).default;
+    const { exportResumeDocument, inspectDocxStructure, sanitizeEditorHtml, structuredTextToEditorHtml } = await import(
+      "../services/resumeDocument.service"
+    );
+    const { saveOriginalResumeFile, readPrivateResumeFile, deleteUserResumeStorage } = await import(
+      "../services/resumeStorage.service"
+    );
+    const {
+      applySuggestionToEditorHtml,
+      revertSuggestionInEditorHtml,
+      computeLineDiff
+    } = await import("../../components/resume-scanner/editorUtils");
+
+    // 1. Build a rich OOXML DOCX with bold split runs + a formatted table + custom header
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/></Types>'
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    );
+    zip.file(
+      "word/_rels/document.xml.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/></Relationships>'
+    );
+    zip.file(
+      "word/header1.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Jordan Lee Resume</w:t></w:r></w:p></w:hdr>'
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Jordan Lee</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">Built </w:t></w:r><w:r><w:t xml:space="preserve">scalable </w:t></w:r><w:r><w:t>Go services for payment routing and batch settlement jobs.</w:t></w:r></w:p>' +
+        '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Skills</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Go, PostgreSQL, Kubernetes</w:t></w:r></w:p></w:tc></w:tr></w:tbl>' +
+        "</w:body></w:document>"
+    );
+    const docxBuffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+
+    const structure = await inspectDocxStructure(docxBuffer);
+    assert.equal(structure.hasTables, true);
+    assert.equal(structure.hasHeadersOrFooters, true);
+
+    const extractedDocx = await extractDocumentText(
+      docxBuffer,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "jordan.docx"
+    );
+    assert.equal(extractedDocx.format, "docx");
+    assert.ok(extractedDocx.html.includes("<table>"));
+
+    // Apply accepted suggestion across bold inline HTML tags + split Word XML runs
+    const updatedSuggestionRes = applySuggestionToEditorHtml(extractedDocx.html, {
+      before: "Built scalable Go services for payment routing and batch settlement jobs.",
+      after: "Architected Go services cutting P99 payment latency by 38% across settlement pipelines."
+    });
+    assert.equal(updatedSuggestionRes.applied, true);
+    const updatedHtml = updatedSuggestionRes.nextHtml;
+    const exportedDocx = await exportResumeDocument({
+      variant: "edited",
+      requestedFormat: "same",
+      originalFormat: "docx",
+      originalExtension: "docx",
+      originalMimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      originalFileName: "jordan.docx",
+      originalBuffer: docxBuffer,
+      editorHtml: updatedHtml,
+      baselineText: extractedDocx.text,
+      suggestionReplacements: [
+        {
+          before: "Built scalable Go services for payment routing and batch settlement jobs.",
+          after: "Architected Go services cutting P99 payment latency by 38% across settlement pipelines."
+        }
+      ]
+    });
+    assert.equal(exportedDocx.layoutMode, "preserved_ooxml");
+    assert.equal(exportedDocx.extension, "docx");
+
+    const exportedZip = await JSZip.loadAsync(exportedDocx.buffer);
+    const exportedXml = await exportedZip.file("word/document.xml")!.async("string");
+    assert.ok(exportedXml.includes("<w:tbl>"), "Expected original table XML to remain preserved");
+    assert.ok(exportedXml.includes("<w:b/>"), "Expected bold run formatting to remain preserved");
+    assert.ok(exportedZip.file("word/header1.xml"), "Expected header XML to remain preserved");
+
+    const reExtractedDocx = await mammoth.extractRawText({ buffer: exportedDocx.buffer });
+    assert.ok(reExtractedDocx.value.includes("Architected Go services cutting P99 payment latency by 38%"));
+    assert.equal(reExtractedDocx.value.includes("Built scalable Go services"), false);
+
+    // 2. Multi-page PDF export + re-parse round-trip
+    const longLines = Array.from({ length: 65 }, (_, i) => `- Delivered resilient microservice sprint milestone #${i + 1} with 99.9% SLA -> +${(i % 9) + 1}% throughput — verified via automated load tests.`);
+    const multiPageHtml = structuredTextToEditorHtml(
+      `Jordan Lee\nExperience\n${longLines.join("\n")}\nEducation\nB.S. Computer Science`
+    );
+    const exportedPdf = await exportResumeDocument({
+      variant: "edited",
+      requestedFormat: "pdf",
+      originalFormat: "pdf",
+      originalExtension: "pdf",
+      originalMimeType: "application/pdf",
+      originalFileName: "jordan.pdf",
+      editorHtml: multiPageHtml
+    });
+    assert.equal(exportedPdf.extension, "pdf");
+    assert.equal(exportedPdf.layoutMode, "reformatted_pdf");
+    const reparsedPdf = await extractDocumentText(exportedPdf.buffer, "application/pdf", exportedPdf.fileName);
+    assert.ok(reparsedPdf.pageCount >= 2, `Expected multi-page PDF (>=2 pages), got ${reparsedPdf.pageCount}`);
+    assert.ok(reparsedPdf.text.includes("milestone #65"));
+
+    // 3. Legacy DOC upload preserves .doc original and converts edited export cleanly to .docx
+    const ole2Magic = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+    const docBody = Buffer.from("Jordan Lee\nWork History\nManaged distributed PostgreSQL and Redis caching clusters for fintech APIs.\n", "latin1");
+    const docBuffer = Buffer.concat([ole2Magic, docBody]);
+    const extractedDoc = await extractDocumentText(docBuffer, "application/msword", "legacy_jordan.doc");
+    assert.equal(extractedDoc.format, "doc");
+    const exportedFromDoc = await exportResumeDocument({
+      variant: "edited",
+      requestedFormat: "same",
+      originalFormat: "doc",
+      originalExtension: "doc",
+      originalMimeType: "application/msword",
+      originalFileName: "legacy_jordan.doc",
+      originalBuffer: docBuffer,
+      editorHtml: extractedDoc.html
+    });
+    assert.equal(exportedFromDoc.format, "docx");
+    assert.equal(exportedFromDoc.extension, "docx");
+    assert.equal(exportedFromDoc.convertedFromFormat, "doc");
+
+    // 4. XSS HTML sanitization, private storage traversal guard, suggestion location revalidation & diff
+    const dirtyHtml = '<p onclick="alert(1)">Hello <strong>world</strong></p><script>evil()</script><a href="javascript:alert(1)">bad</a>';
+    const cleanHtml = sanitizeEditorHtml(dirtyHtml);
+    assert.equal(cleanHtml.includes("<script>"), false);
+    assert.equal(cleanHtml.includes("onclick"), false);
+    assert.equal(cleanHtml.includes("javascript:"), false);
+    assert.ok(cleanHtml.includes("<strong>world</strong>"));
+
+    const storageKey = await saveOriginalResumeFile("user-a", "res-1", "docx", docxBuffer);
+    assert.ok(await readPrivateResumeFile("user-a", storageKey));
+    assert.equal(await readPrivateResumeFile("user-b", storageKey), null);
+    assert.equal(await readPrivateResumeFile("user-a", "../etc/passwd"), null);
+    await deleteUserResumeStorage("user-a");
+
+    const sampleHtml = "<h1>Alex</h1><p>Built <strong>Go</strong> APIs cleanly.</p>";
+    const appliedOk = applySuggestionToEditorHtml(sampleHtml, {
+      before: "Built Go APIs cleanly.",
+      after: "Architected Go APIs cutting latency 40%."
+    });
+    assert.equal(appliedOk.applied, true);
+    assert.ok(appliedOk.nextHtml.includes("Architected Go APIs cutting latency 40%."));
+
+    // Location revalidation prevents applying to wrong paragraph once original line changed
+    const revalFail = applySuggestionToEditorHtml(appliedOk.nextHtml, {
+      before: "Built Go APIs cleanly.",
+      after: "Something else"
+    });
+    assert.equal(revalFail.applied, false);
+
+    const revertedOk = revertSuggestionInEditorHtml(appliedOk.nextHtml, {
+      before: "Built Go APIs cleanly.",
+      appliedText: "Architected Go APIs cutting latency 40%."
+    });
+    assert.equal(revertedOk.reverted, true);
+    assert.ok(revertedOk.nextHtml.includes("Built Go APIs cleanly."));
+
+    const diff = computeLineDiff("Line A\nOld Bullet\nLine C", "Line A\nNew Bullet\nLine C");
+    assert.ok(diff.some((d) => d.type === "removed" && d.text === "Old Bullet"));
+    assert.ok(diff.some((d) => d.type === "added" && d.text === "New Bullet"));
   });
 });

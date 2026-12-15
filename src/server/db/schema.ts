@@ -107,21 +107,56 @@ export interface InterviewSessionRecord {
   updatedAt: string;
 }
 
+export type ResumeDocumentFormat = "pdf" | "docx" | "doc" | "txt" | "md";
+
+export interface ResumeSuggestionState {
+  status: "pending" | "accepted" | "rejected";
+  customSuggested?: string;
+  targetSection?: string;
+  updatedAt: string;
+}
+
 export interface ResumeRecord {
   id: string;
   userId: string;
   resumeName: string;
   fileSize: number;
   fileMimeType: string;
+  originalFormat?: ResumeDocumentFormat;
+  originalExtension?: string;
+  originalStorageKey?: string;
+  editedStorageKey?: string;
   atsScore: number;
   matchScore?: number;
+  baselineAtsScore?: number;
+  baselineMatchScore?: number;
   targetRole?: string;
   parsedContent?: string;
+  editorHtml?: string;
+  editorText?: string;
+  suggestionStates?: Record<string, ResumeSuggestionState>;
   analysis?: Record<string, any>;
   suggestions?: Array<Record<string, any>>;
   fileUrl?: string;
+  lastSavedAt?: string;
+  lastExportFormat?: string;
+  lastExportedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ResumeRevisionRecord {
+  id: string;
+  resumeId: string;
+  userId: string;
+  revisionNumber: number;
+  label: string;
+  editorHtml: string;
+  editorText: string;
+  suggestionStates?: Record<string, ResumeSuggestionState>;
+  atsScore?: number;
+  matchScore?: number;
+  createdAt: string;
 }
 
 export interface JobApplicationRecord {

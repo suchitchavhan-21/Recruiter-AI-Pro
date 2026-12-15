@@ -16,10 +16,12 @@ interface SimulationConfig {
   jdText: string;
   style: "technical" | "behavioral" | "hybrid";
   difficulty: "Entry" | "Mid" | "Senior" | "Expert";
+  seniorityLevel?: string;
   persona: "mentor" | "architect" | "product_leader";
   interviewerCount?: number;
   useRagContext?: boolean;
   resumeContext?: string;
+  resumeGaps?: string[];
 }
 
 interface UseInterviewFlowOptions {
@@ -47,6 +49,7 @@ export function useInterviewFlow({
   const [activeRole, setActiveRole] = useState("");
   const [activeDifficulty, setActiveDifficulty] = useState<"Entry" | "Mid" | "Senior" | "Expert">("Senior");
   const [activeInterviewerCount, setActiveInterviewerCount] = useState<number>(1);
+  const [activeResumeGaps, setActiveResumeGaps] = useState<string[]>([]);
 
   const [isEvaluationLoading, setIsEvaluationLoading] = useState(false);
   const [latestFeedbackReport, setLatestFeedbackReport] = useState<FeedbackReport | null>(null);
@@ -81,6 +84,7 @@ export function useInterviewFlow({
     setActiveRole(config.role);
     setActiveDifficulty(config.difficulty);
     setActiveInterviewerPersona(config.persona);
+    setActiveResumeGaps(Array.isArray(config.resumeGaps) ? config.resumeGaps : []);
     const count = config.interviewerCount !== undefined ? config.interviewerCount : 1;
     setActiveInterviewerCount(count);
 
@@ -94,10 +98,12 @@ export function useInterviewFlow({
           companyName: config.company,
           style: config.style,
           difficulty: config.difficulty,
+          ...(config.seniorityLevel ? { seniorityLevel: config.seniorityLevel } : {}),
           persona: config.persona,
           interviewerCount: count,
           useRagContext: config.useRagContext,
-          ...(config.resumeContext ? { resumeContext: config.resumeContext } : {})
+          ...(config.resumeContext ? { resumeContext: config.resumeContext } : {}),
+          ...(config.resumeGaps?.length ? { resumeGaps: config.resumeGaps } : {})
         })
       });
 
@@ -278,6 +284,7 @@ export function useInterviewFlow({
     activeCompany,
     activeRole,
     activeInterviewerCount,
+    activeResumeGaps,
     isEvaluationLoading,
     latestFeedbackReport,
     setLatestFeedbackReport,

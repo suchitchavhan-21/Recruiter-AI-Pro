@@ -666,4 +666,196 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     assert.equal(cdp.runtimeExceptions.length, 0, `Unexpected browser exceptions: ${cdp.runtimeExceptions.join(" | ")}`);
     assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
   });
+
+  it("drives real DOCX upload, TipTap Word-like Document Editor, accept/reject/save, diff, reanalyze, and same-format export in real Chromium", async () => {
+    if (!browserBinary || !cdp) return;
+
+    const JSZip = (await import("jszip")).default;
+    const { setGeminiClientForTesting } = await import("../server/services/gemini.service");
+
+    // Build a real formatted OOXML DOCX in memory
+    const zip = new JSZip();
+    zip.file(
+      "[Content_Types].xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+    );
+    zip.file(
+      "_rels/.rels",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+    );
+    zip.file(
+      "word/document.xml",
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+        '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Jordan Browser</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>Work History</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>Built Go APIs for payment settlement.</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>Maintained legacy cron scripts.</w:t></w:r></w:p>' +
+        '<w:p><w:r><w:t>Core Competencies: Go, PostgreSQL, Docker</w:t></w:r></w:p>' +
+        "</w:body></w:document>"
+    );
+    const docxBase64 = (await zip.generateAsync({ type: "nodebuffer" })).toString("base64");
+
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async (args: any) => {
+          const txt = String(args?.contents || "");
+          const isReanalyzed = txt.includes("Architected Go") && txt.includes("Kubernetes");
+          return {
+            text: JSON.stringify({
+              atsScore: isReanalyzed ? 91 : 75,
+              atsMatch: isReanalyzed ? 90 : 72,
+              targetRole: "Backend Engineer",
+              summary: isReanalyzed
+                ? "Verified revised Go + Kubernetes metrics."
+                : "Solid Go foundation; quantify latency SLA.",
+              optimizedResumeText: "Optimized summary draft",
+              grammarIssues: isReanalyzed
+                ? []
+                : [
+                    {
+                      id: "e2e-g1",
+                      category: "Impact",
+                      current: "Built Go APIs for payment settlement.",
+                      suggested: "Architected Go & Kubernetes APIs cutting payment settlement P99 latency by 35%.",
+                      reason: "Quantify latency impact."
+                    }
+                  ],
+              sections: {
+                skills: {
+                  score: isReanalyzed ? 92 : 72,
+                  found: isReanalyzed ? ["Go", "PostgreSQL", "Docker", "Kubernetes"] : ["Go", "PostgreSQL", "Docker"],
+                  missing: isReanalyzed ? [] : ["Kubernetes"]
+                },
+                experience: { score: isReanalyzed ? 91 : 75, feedback: "Experience checked" },
+                education: { score: 85, feedback: "BS CS" },
+                projects: { score: 80, feedback: "Strong" },
+                formatting: { score: 86, feedback: "Clean OOXML" }
+              },
+              suggestions: isReanalyzed
+                ? []
+                : [
+                    {
+                      id: "e2e-r2",
+                      title: "Cron script phrasing",
+                      short: "Exclude if not applicable",
+                      before: "Maintained legacy cron scripts.",
+                      after: "SHOULD_NEVER_EXPORT_IF_REJECTED",
+                      points: 4
+                    }
+                  ]
+            })
+          };
+        }
+      }
+    } as any);
+
+    try {
+      await cdp.send("Page.navigate", { url: `${baseUrl}/resume` });
+      await cdp.waitFor('document.querySelector("#enterprise-resume-input") !== null');
+
+      // Upload genuine OOXML .docx binary via File + DataTransfer into input[type=file]
+      await cdp.evaluate(`(() => {
+        const b64 = ${JSON.stringify(docxBase64)};
+        const raw = atob(b64);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        const file = new File([bytes], "jordan_browser.docx", {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        });
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        const input = document.querySelector("#enterprise-resume-input");
+        input.files = dt.files;
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      })()`);
+
+      await cdp.waitFor('document.querySelector(\'[data-testid="measured-ats-score"]\') !== null', 15000);
+      const baselineScore = await cdp.evaluate(`document.querySelector('[data-testid="measured-ats-score"]').textContent`);
+      assert.ok(Number(baselineScore) > 0 && Number(baselineScore) < 88);
+
+      // Open Word-like TipTap Document Editor
+      await cdp.evaluate(
+        `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Document Editor")).click()`
+      );
+      await cdp.waitFor('document.querySelector(\'[data-testid="resume-document-editor-surface"]\') !== null');
+
+      // Reject 'Cron script phrasing' card & accept 'Built Go APIs for payment settlement.' card
+      await cdp.evaluate(`(() => {
+        const cards = Array.from(document.querySelectorAll("div")).reverse();
+        const cronCard = cards.find(c => c.innerText && c.innerText.includes("Cron script phrasing") && Array.from(c.querySelectorAll("button")).some(b => b.textContent.trim() === "Reject"));
+        const rejectBtn = cronCard && Array.from(cronCard.querySelectorAll("button")).find(b => b.textContent.trim() === "Reject");
+        if (rejectBtn) rejectBtn.click();
+      })()`);
+      await cdp.evaluate(`(() => {
+        const cards = Array.from(document.querySelectorAll("div")).reverse();
+        const goCard = cards.find(c => c.innerText && c.innerText.includes("Built Go APIs for payment settlement.") && Array.from(c.querySelectorAll("button")).some(b => b.textContent.trim() === "Accept"));
+        const acceptBtn = goCard && Array.from(goCard.querySelectorAll("button")).find(b => b.textContent.trim() === "Accept");
+        if (acceptBtn) acceptBtn.click();
+      })()`);
+
+      await cdp.waitFor('document.querySelector(\'[data-testid="resume-document-editor-surface"]\').innerText.includes("Architected Go & Kubernetes")');
+
+      // Toggle Page Preview & Save Draft
+      await cdp.evaluate(
+        `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Page Preview")).click()`
+      );
+      await cdp.waitFor('document.body.innerText.includes("Page Preview On")');
+      await cdp.evaluate(
+        `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Save Draft")).click()`
+      );
+      await cdp.waitFor('document.body.innerText.includes("Saved ")');
+
+      // Check Before vs After read-only diff
+      await cdp.evaluate(
+        `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Before vs After")).click()`
+      );
+      await cdp.waitFor('document.body.innerText.includes("Read-only Diff View") && document.body.innerText.includes("Rejected Suggestions — Excluded from Export")');
+
+      // Re-analyze real saved edited document via backend /reanalyze
+      await cdp.evaluate(
+        `Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Rescan Revised Text")).click()`
+      );
+      await cdp.waitFor(
+        `Number(document.querySelector('[data-testid="measured-ats-score"]').textContent) > ${Number(baselineScore)}`,
+        15000
+      );
+
+      // Verify binary export download response in browser session for both edited DOCX & original DOCX & PDF
+      const exportResult = await cdp.evaluate(`(async () => {
+        const listRes = await fetch("/api/resumes", { credentials: "include" });
+        const listJson = await listRes.json();
+        const resumeId = listJson.resumes[0].id;
+        const editedRes = await fetch("/api/resumes/" + encodeURIComponent(resumeId) + "/export?variant=edited&format=same", { credentials: "include" });
+        const origRes = await fetch("/api/resumes/" + encodeURIComponent(resumeId) + "/export?variant=original", { credentials: "include" });
+        const pdfRes = await fetch("/api/resumes/" + encodeURIComponent(resumeId) + "/export?variant=edited&format=pdf", { credentials: "include" });
+        return {
+          editedStatus: editedRes.status,
+          editedType: editedRes.headers.get("content-type"),
+          editedSize: (await editedRes.arrayBuffer()).byteLength,
+          origStatus: origRes.status,
+          origSize: (await origRes.arrayBuffer()).byteLength,
+          pdfStatus: pdfRes.status,
+          pdfType: pdfRes.headers.get("content-type"),
+          pdfSize: (await pdfRes.arrayBuffer()).byteLength
+        };
+      })()`);
+
+      assert.equal(exportResult.editedStatus, 200);
+      assert.equal(
+        exportResult.editedType,
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      );
+      assert.ok(exportResult.editedSize > 1000);
+      assert.equal(exportResult.origStatus, 200);
+      assert.ok(exportResult.origSize > 1000);
+      assert.equal(exportResult.pdfStatus, 200);
+      assert.equal(exportResult.pdfType, "application/pdf");
+      assert.ok(exportResult.pdfSize > 500);
+
+      assert.equal(cdp.runtimeExceptions.length, 0, `Unexpected browser exceptions: ${cdp.runtimeExceptions.join(" | ")}`);
+      assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
 });

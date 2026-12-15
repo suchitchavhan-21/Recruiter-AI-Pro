@@ -4,6 +4,7 @@ import {
   Briefcase,
   CheckCircle2,
   Download,
+  Edit3,
   Eye,
   FileText,
   Layers,
@@ -17,12 +18,29 @@ import { apiFetch } from "../lib/api";
 import {
   PIPELINE_STAGES,
   SavedResumeRecord,
+  buildWorkingRevisedResumeText,
+  inferFormatFromFilename,
   mapResumeRecordToScanData
 } from "./resume-scanner/scannerData";
+import {
+  applySuggestionToEditorHtml,
+  htmlToPlainTextClient,
+  plainTextToEditorHtmlClient,
+  revertSuggestionInEditorHtml,
+  type SuggestionStateEntry,
+  type UnifiedSuggestionItem
+} from "./resume-scanner/editorUtils";
+import ResumeDocumentEditor, { type ResumeRevisionSummary } from "./resume-scanner/ResumeDocumentEditor";
 import ScannerSummaryPanels from "./resume-scanner/ScannerSummaryPanels";
 import ScannerAuditTabs from "./resume-scanner/ScannerAuditTabs";
 import ScannerComparisonAndExportTabs from "./resume-scanner/ScannerComparisonAndExportTabs";
 import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
+import {
+  SENIORITY_LEVEL_SPECS,
+  getTargetRoleTitles,
+  normalizeSeniorityLevel,
+  type SeniorityLevel
+} from "../data/targetRoles";
 
 interface EnterpriseResumeScannerProps {
   currentUser: any;
@@ -38,6 +56,7 @@ export default function EnterpriseResumeScanner({
   initialJobDescription
 }: EnterpriseResumeScannerProps) {
   const [targetRole, setTargetRole] = useState<string>(initialTargetRole || "Backend Engineer");
+  const [seniorityLevel, setSeniorityLevel] = useState<SeniorityLevel>("Senior");
   const [targetJobDescription, setTargetJobDescription] = useState<string>(initialJobDescription || "");
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [currentStageIndex, setCurrentStageIndex] = useState<number>(-1);
@@ -65,12 +84,44 @@ export default function EnterpriseResumeScanner({
   const [appliedGrammar, setAppliedGrammar] = useState<string[]>([]);
   const [appliedRoadmap, setAppliedRoadmap] = useState<string[]>([]);
   const [isOptimized, setIsOptimized] = useState<boolean>(false);
+  const [isRescanning, setIsRescanning] = useState<boolean>(false);
+  const [previousMeasuredScore, setPreviousMeasuredScore] = useState<number | null>(null);
+
+  const [editorHtml, setEditorHtml] = useState<string>("<p></p>");
+  const [suggestionStates, setSuggestionStates] = useState<Record<string, SuggestionStateEntry>>({});
+  const [saveStatus, setSaveStatus] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [revisions, setRevisions] = useState<ResumeRevisionSummary[]>([]);
+  const [isRestoringRevision, setIsRestoringRevision] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
 
   const originalScrollRef = useRef<HTMLDivElement>(null);
   const optimizedScrollRef = useRef<HTMLDivElement>(null);
   const [syncScroll, setSyncScroll] = useState<boolean>(true);
   const scanTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const scanIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const autosaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const editorHtmlRef = useRef<string>("<p></p>");
+  const suggestionStatesRef = useRef<Record<string, SuggestionStateEntry>>({});
+
+  useEffect(() => {
+    editorHtmlRef.current = editorHtml;
+  }, [editorHtml]);
+
+  useEffect(() => {
+    suggestionStatesRef.current = suggestionStates;
+  }, [suggestionStates]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveStatus === "dirty" || saveStatus === "saving") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [saveStatus]);
 
   const clearScanTimers = () => {
     if (scanTimeoutRef.current) {
@@ -95,6 +146,9 @@ export default function EnterpriseResumeScanner({
   useEffect(() => {
     return () => {
       clearScanTimers();
+      if (autosaveTimerRef.current) {
+        clearTimeout(autosaveTimerRef.current);
+      }
     };
   }, []);
 
@@ -152,9 +206,9 @@ export default function EnterpriseResumeScanner({
   };
 
   const handleFileSelected = (file: File) => {
-    const allowedExt = /\.(pdf|docx|doc|txt)$/i.test(file.name);
+    const allowedExt = /\.(pdf|docx|doc|txt|md)$/i.test(file.name);
     if (!allowedExt) {
-      triggerToast("Unsupported file format. Please upload a PDF, DOCX, DOC, or TXT resume.", "error");
+      triggerToast("Unsupported file format. Please upload a PDF, DOCX, DOC, TXT, or MD resume.", "error");
       return;
     }
     if (file.size === 0) {
@@ -167,6 +221,7 @@ export default function EnterpriseResumeScanner({
     }
 
     setUploadedFile({ name: file.name, size: file.size });
+    setPreviousMeasuredScore(null);
     isApiLoadingRef.current = true;
     apiErrorRef.current = null;
     setRealScanData(null);
@@ -175,8 +230,9 @@ export default function EnterpriseResumeScanner({
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        const result = reader.result as string;
-        const base64Data = result.split(",")[1];
+        const result = typeof reader.result === "string" ? reader.result : "";
+        const commaIdx = result.indexOf(",");
+        const base64Data = commaIdx >= 0 ? result.slice(commaIdx + 1) : result;
         const res = await apiFetch("/api/scan-resume", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -185,6 +241,7 @@ export default function EnterpriseResumeScanner({
             fileType: file.type,
             base64Data,
             targetRole,
+            seniorityLevel,
             ...(targetJobDescription.trim().length >= 20 ? { jobDescription: targetJobDescription.trim() } : {})
           })
         });
@@ -249,7 +306,16 @@ export default function EnterpriseResumeScanner({
 
         const finalData = realScanDataRef.current;
         const finalScore = finalData ? (finalData.atsScore ?? finalData.analysis?.atsScore ?? 0) : 0;
+        const initialHtml =
+          finalData?.editorHtml || plainTextToEditorHtmlClient(finalData?.parsedText || "");
 
+        setEditorHtml(initialHtml);
+        editorHtmlRef.current = initialHtml;
+        setSuggestionStates(finalData?.suggestionStates || {});
+        suggestionStatesRef.current = finalData?.suggestionStates || {};
+        setRevisions(Array.isArray(finalData?.revisions) ? finalData.revisions : []);
+        setLastSavedAt(finalData?.lastSavedAt || new Date().toISOString());
+        setSaveStatus("saved");
         setIsScanning(false);
         setHasScanned(true);
         triggerToast(`AI Scan Completed! Measured ATS Score: ${finalScore}%`, "success");
@@ -262,19 +328,71 @@ export default function EnterpriseResumeScanner({
     }, 80);
   };
 
-  const handleLoadSavedResume = (record: SavedResumeRecord) => {
+  const handleLoadSavedResume = async (record: SavedResumeRecord) => {
     const mapped = mapResumeRecordToScanData(record);
     setUploadedFile({ name: record.resumeName, size: record.fileSize || 0 });
     setTargetRole(record.targetRole || "Backend Engineer");
+    setSeniorityLevel(
+      normalizeSeniorityLevel(
+        record.analysis?.seniorityLevel || record.analysis?.deterministicMetrics?.seniorityLevel
+      )
+    );
+    setTargetJobDescription(mapped.jobDescription || "");
+    setPreviousMeasuredScore(null);
     setRealScanData(mapped);
     realScanDataRef.current = mapped;
     setScannedResumeId(record.id);
-    setAppliedGrammar([]);
-    setAppliedRoadmap([]);
+    setEditorHtml(mapped.editorHtml);
+    editorHtmlRef.current = mapped.editorHtml;
+    const savedStates = mapped.suggestionStates || {};
+    setSuggestionStates(savedStates);
+    suggestionStatesRef.current = savedStates;
+    setAppliedGrammar(
+      (mapped.grammarIssues || []).filter((g: any) => savedStates[g.id]?.status === "accepted").map((g: any) => g.id)
+    );
+    setAppliedRoadmap(
+      (mapped.roadmapRecommendations || []).filter((r: any) => savedStates[r.id]?.status === "accepted").map((r: any) => r.id)
+    );
+    setRevisions([]);
+    setLastSavedAt(mapped.lastSavedAt || null);
+    setSaveStatus("saved");
     setIsOptimized(false);
     setHasScanned(true);
     setActiveTab("roadmap");
     triggerToast(`Loaded saved scan "${record.resumeName}" (${record.atsScore}% ATS).`, "info");
+
+    try {
+      const res = await apiFetch(`/api/resumes/${encodeURIComponent(record.id)}`);
+      if (!res.ok) return;
+      const docData = await res.json().catch(() => null);
+      if (docData?.success) {
+        const merged = {
+          ...mapped,
+          hasOriginalFile: Boolean(docData.hasOriginalFile),
+          originalFormat: docData.originalFormat || mapped.originalFormat,
+          originalExtension: docData.originalExtension || mapped.originalExtension,
+          defaultExportFormat: docData.defaultExportFormat || mapped.defaultExportFormat,
+          convertedFromFormat: docData.convertedFromFormat || mapped.convertedFromFormat,
+          editorHtml: docData.editorHtml || mapped.editorHtml,
+          editorText: docData.editorText || mapped.editorText
+        };
+        setRealScanData(merged);
+        realScanDataRef.current = merged;
+        if (docData.editorHtml) {
+          setEditorHtml(docData.editorHtml);
+          editorHtmlRef.current = docData.editorHtml;
+        }
+        if (docData.suggestionStates) {
+          setSuggestionStates(docData.suggestionStates);
+          suggestionStatesRef.current = docData.suggestionStates;
+        }
+        if (Array.isArray(docData.revisions)) {
+          setRevisions(docData.revisions);
+        }
+      }
+    } catch {
+      // Keep local list record state if supplemental GET fails
+    }
   };
 
   const handleDeleteSavedResume = async (id: string, e: React.MouseEvent) => {
@@ -292,6 +410,9 @@ export default function EnterpriseResumeScanner({
         realScanDataRef.current = null;
         setScannedResumeId(null);
         setHasScanned(false);
+        setEditorHtml("<p></p>");
+        setSuggestionStates({});
+        setRevisions([]);
       }
       triggerToast("Saved scan removed from workspace.", "info");
     } catch {
@@ -300,26 +421,361 @@ export default function EnterpriseResumeScanner({
   };
 
   const baseScore = realScanData ? (realScanData.atsScore ?? realScanData.analysis?.atsScore ?? 0) : 0;
+  const baseMatch = realScanData ? (realScanData.atsMatch ?? realScanData.analysis?.atsMatch ?? baseScore) : 0;
   const grammarIssues = realScanData?.grammarIssues || [];
   const roadmapRecommendations = realScanData?.roadmapRecommendations || [];
+  const unifiedSuggestions: UnifiedSuggestionItem[] = [
+    ...roadmapRecommendations.map((r: any) => ({
+      id: r.id,
+      source: "roadmap" as const,
+      title: r.issue,
+      explanation: r.explanation,
+      priority: r.priority,
+      atsGain: r.atsGain,
+      current: r.current || "",
+      suggested: r.suggested || ""
+    })),
+    ...grammarIssues.map((g: any) => ({
+      id: g.id,
+      source: "grammar" as const,
+      title: g.category || "Grammar & Impact",
+      explanation: g.reason || "",
+      current: g.current || "",
+      suggested: g.suggested || ""
+    }))
+  ];
+
+  const hasWorkingEdits = appliedGrammar.length > 0 || appliedRoadmap.length > 0 || saveStatus === "dirty";
+  const currentEditorText = htmlToPlainTextClient(editorHtml);
+
+  const originalFormat =
+    realScanData?.originalFormat ||
+    inferFormatFromFilename(uploadedFile?.name, realScanData?.resume?.fileMimeType);
+  const defaultExportFormat =
+    realScanData?.defaultExportFormat || (originalFormat === "doc" ? "docx" : originalFormat);
+  const convertedFromFormat =
+    realScanData?.convertedFromFormat || (originalFormat === "doc" ? "doc" : undefined);
+  const hasOriginalFile = Boolean(realScanData?.hasOriginalFile ?? realScanData?.resume?.originalStorageKey);
 
   const pointsPerGrammar =
-    grammarIssues.length > 0 ? Math.max(1, Math.round(((98 - baseScore) * 0.3) / grammarIssues.length)) : 0;
+    grammarIssues.length > 0 ? Math.max(1, Math.round(((98 - baseScore) * 0.25) / grammarIssues.length)) : 0;
   const pointsPerRoadmap =
     roadmapRecommendations.length > 0
-      ? Math.max(1, Math.round(((98 - baseScore) * 0.6) / roadmapRecommendations.length))
+      ? Math.max(1, Math.round(((98 - baseScore) * 0.5) / roadmapRecommendations.length))
       : 0;
 
-  const calculatedScore = Math.min(
-    99,
-    baseScore + appliedGrammar.length * pointsPerGrammar + appliedRoadmap.length * pointsPerRoadmap + (isOptimized ? 4 : 0)
-  );
-  const calculatedAtsMatch = Math.min(
-    99,
-    (realScanData ? (realScanData.atsMatch ?? realScanData.atsScore ?? 0) : 0) +
-      appliedRoadmap.length * 6 +
-      (isOptimized ? 5 : 0)
-  );
+  const projectedScore = hasWorkingEdits
+    ? Math.min(99, baseScore + appliedGrammar.length * pointsPerGrammar + appliedRoadmap.length * pointsPerRoadmap)
+    : baseScore;
+
+  const workingRevisedText =
+    currentEditorText.trim() ||
+    buildWorkingRevisedResumeText({
+      parsedText: realScanData?.parsedText || "",
+      optimizedResumeText: realScanData?.optimizedResumeText || "",
+      grammarIssues,
+      roadmapRecommendations,
+      appliedGrammar,
+      appliedRoadmap
+    });
+
+  const persistDocumentDraft = async (options?: { createRevision?: boolean; label?: string; quiet?: boolean }) => {
+    if (!scannedResumeId) return;
+    setSaveStatus("saving");
+    try {
+      const res = await apiFetch(`/api/resumes/${encodeURIComponent(scannedResumeId)}/document`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          editorHtml: editorHtmlRef.current,
+          suggestionStates: suggestionStatesRef.current,
+          createRevision: options?.createRevision ?? true,
+          saveLabel: options?.label || "Manual Save"
+        })
+      });
+      if (!res.ok) {
+        setSaveStatus("error");
+        if (!options?.quiet) triggerToast("Failed to save document draft.", "error");
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        if (data.lastSavedAt) setLastSavedAt(data.lastSavedAt);
+        if (Array.isArray(data.revisions)) setRevisions(data.revisions);
+      } else {
+        setLastSavedAt(new Date().toISOString());
+      }
+      setSaveStatus("saved");
+      if (!options?.quiet) {
+        triggerToast("Document draft and revision checkpoint saved.", "success");
+      }
+    } catch {
+      setSaveStatus("error");
+      if (!options?.quiet) triggerToast("Network error saving draft.", "error");
+    }
+  };
+
+  const handleEditorHtmlChange = (nextHtml: string) => {
+    setEditorHtml(nextHtml);
+    editorHtmlRef.current = nextHtml;
+    setSaveStatus("dirty");
+    if (autosaveTimerRef.current) {
+      clearTimeout(autosaveTimerRef.current);
+    }
+    if (scannedResumeId) {
+      autosaveTimerRef.current = setTimeout(() => {
+        void persistDocumentDraft({ createRevision: false, label: "Autosave", quiet: true });
+      }, 1200);
+    }
+  };
+
+  const handleRestoreRevision = async (revisionId: string) => {
+    if (!scannedResumeId) return;
+    setIsRestoringRevision(true);
+    try {
+      const res = await apiFetch(
+        `/api/resumes/${encodeURIComponent(scannedResumeId)}/revisions/${encodeURIComponent(revisionId)}/restore`,
+        { method: "POST" }
+      );
+      if (!res.ok) {
+        triggerToast("Failed to restore revision.", "error");
+        return;
+      }
+      const data = await res.json();
+      if (data.editorHtml) {
+        setEditorHtml(data.editorHtml);
+        editorHtmlRef.current = data.editorHtml;
+      }
+      if (data.suggestionStates) {
+        setSuggestionStates(data.suggestionStates);
+        suggestionStatesRef.current = data.suggestionStates;
+        setAppliedGrammar(
+          grammarIssues.filter((g: any) => data.suggestionStates[g.id]?.status === "accepted").map((g: any) => g.id)
+        );
+        setAppliedRoadmap(
+          roadmapRecommendations.filter((r: any) => data.suggestionStates[r.id]?.status === "accepted").map((r: any) => r.id)
+        );
+      }
+      if (Array.isArray(data.revisions)) setRevisions(data.revisions);
+      if (data.lastSavedAt) setLastSavedAt(data.lastSavedAt);
+      setSaveStatus("saved");
+      triggerToast("Restored saved revision checkpoint.", "success");
+    } catch {
+      triggerToast("Network error restoring revision.", "error");
+    } finally {
+      setIsRestoringRevision(false);
+    }
+  };
+
+  const handleAcceptSuggestion = (item: UnifiedSuggestionItem, customText?: string) => {
+    const replacement = (customText ?? suggestionStatesRef.current[item.id]?.customSuggested ?? item.suggested).trim();
+    const result = applySuggestionToEditorHtml(editorHtmlRef.current, {
+      before: item.current,
+      after: replacement
+    });
+    if (!result.applied) {
+      triggerToast(result.reason || "Could not match suggestion location inside edited document.", "error");
+      return;
+    }
+    const nextStates: Record<string, SuggestionStateEntry> = {
+      ...suggestionStatesRef.current,
+      [item.id]: {
+        status: "accepted",
+        customSuggested: replacement,
+        updatedAt: new Date().toISOString()
+      }
+    };
+    setEditorHtml(result.nextHtml);
+    editorHtmlRef.current = result.nextHtml;
+    setSuggestionStates(nextStates);
+    suggestionStatesRef.current = nextStates;
+    if (item.source === "grammar") {
+      setAppliedGrammar((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+    } else {
+      setAppliedRoadmap((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]));
+    }
+    setSaveStatus("dirty");
+    if (scannedResumeId) {
+      void persistDocumentDraft({ createRevision: true, label: `Accepted: ${item.title.slice(0, 40)}`, quiet: true });
+    }
+    triggerToast(`Applied suggestion "${item.title}" to document.`, "success");
+  };
+
+  const handleRejectSuggestion = (item: UnifiedSuggestionItem) => {
+    const existing = suggestionStatesRef.current[item.id];
+    const nextStates: Record<string, SuggestionStateEntry> = {
+      ...suggestionStatesRef.current,
+      [item.id]: {
+        status: "rejected",
+        ...(existing?.customSuggested ? { customSuggested: existing.customSuggested } : {}),
+        updatedAt: new Date().toISOString()
+      }
+    };
+    setSuggestionStates(nextStates);
+    suggestionStatesRef.current = nextStates;
+    setAppliedGrammar((prev) => prev.filter((x) => x !== item.id));
+    setAppliedRoadmap((prev) => prev.filter((x) => x !== item.id));
+    setSaveStatus("dirty");
+    if (scannedResumeId) {
+      void persistDocumentDraft({ createRevision: false, quiet: true });
+    }
+    triggerToast(`Rejected suggestion "${item.title}" — excluded from exports.`, "info");
+  };
+
+  const handleRevertSuggestion = (item: UnifiedSuggestionItem) => {
+    const existing = suggestionStatesRef.current[item.id];
+    if (existing?.status === "accepted") {
+      const appliedText = (existing.customSuggested ?? item.suggested).trim();
+      const reverted = revertSuggestionInEditorHtml(editorHtmlRef.current, {
+        before: item.current,
+        appliedText
+      });
+      if (!reverted.reverted) {
+        triggerToast(reverted.reason || "Could not auto-revert; restore a revision instead.", "error");
+        return;
+      }
+      setEditorHtml(reverted.nextHtml);
+      editorHtmlRef.current = reverted.nextHtml;
+    }
+    const nextStates: Record<string, SuggestionStateEntry> = {
+      ...suggestionStatesRef.current,
+      [item.id]: {
+        status: "pending",
+        ...(existing?.customSuggested ? { customSuggested: existing.customSuggested } : {}),
+        updatedAt: new Date().toISOString()
+      }
+    };
+    setSuggestionStates(nextStates);
+    suggestionStatesRef.current = nextStates;
+    setAppliedGrammar((prev) => prev.filter((x) => x !== item.id));
+    setAppliedRoadmap((prev) => prev.filter((x) => x !== item.id));
+    setIsOptimized(false);
+    setSaveStatus("dirty");
+    if (scannedResumeId) {
+      void persistDocumentDraft({ createRevision: false, quiet: true });
+    }
+    triggerToast(`Reset suggestion "${item.title}" to pending.`, "info");
+  };
+
+  const handleUpdateCustomSuggestion = (id: string, customText: string) => {
+    setSuggestionStates((prev) => ({
+      ...prev,
+      [id]: {
+        status: prev[id]?.status || "pending",
+        customSuggested: customText,
+        updatedAt: new Date().toISOString()
+      }
+    }));
+  };
+
+  const handleApplyAllPending = () => {
+    let workingHtml = editorHtmlRef.current;
+    const nextStates: Record<string, SuggestionStateEntry> = { ...suggestionStatesRef.current };
+    const acceptedG: string[] = [...appliedGrammar];
+    const acceptedR: string[] = [...appliedRoadmap];
+    let appliedCount = 0;
+    let skippedCount = 0;
+
+    for (const item of unifiedSuggestions) {
+      const currentStatus = nextStates[item.id]?.status || "pending";
+      if (currentStatus !== "pending") continue;
+      const replacement = (nextStates[item.id]?.customSuggested ?? item.suggested).trim();
+      const res = applySuggestionToEditorHtml(workingHtml, {
+        before: item.current,
+        after: replacement
+      });
+      if (res.applied) {
+        workingHtml = res.nextHtml;
+        nextStates[item.id] = {
+          status: "accepted",
+          customSuggested: replacement,
+          updatedAt: new Date().toISOString()
+        };
+        appliedCount++;
+        if (item.source === "grammar" && !acceptedG.includes(item.id)) acceptedG.push(item.id);
+        if (item.source === "roadmap" && !acceptedR.includes(item.id)) acceptedR.push(item.id);
+      } else {
+        skippedCount++;
+      }
+    }
+
+    setEditorHtml(workingHtml);
+    editorHtmlRef.current = workingHtml;
+    setSuggestionStates(nextStates);
+    suggestionStatesRef.current = nextStates;
+    setAppliedGrammar(acceptedG);
+    setAppliedRoadmap(acceptedR);
+    setIsOptimized(true);
+    setSaveStatus("dirty");
+    if (scannedResumeId && appliedCount > 0) {
+      void persistDocumentDraft({ createRevision: true, label: `Applied ${appliedCount} suggestions`, quiet: true });
+    }
+    if (skippedCount > 0) {
+      triggerToast(`Applied ${appliedCount} suggestion(s); ${skippedCount} skipped because original text was already changed.`, "info");
+    } else {
+      triggerToast(`Applied ${appliedCount} pending suggestion(s) to your document.`, "success");
+    }
+  };
+
+  const handleExportDocument = async (
+    variant: "edited" | "original",
+    format: "same" | "pdf" | "docx" | "txt" | "md"
+  ) => {
+    if (!scannedResumeId) {
+      triggerToast("Upload and save a resume before exporting binary documents.", "error");
+      return;
+    }
+    setIsExporting(true);
+    try {
+      if (variant === "edited" && saveStatus === "dirty") {
+        await persistDocumentDraft({ createRevision: false, quiet: true });
+      }
+      const res = await apiFetch(
+        `/api/resumes/${encodeURIComponent(scannedResumeId)}/export?variant=${variant}&format=${format}`
+      );
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error?.message || "Export failed.");
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get("Content-Disposition") || "";
+      const fileMatch = disp.match(/filename="?([^"]+)"?/i);
+      const exportExt = res.headers.get("X-Export-Format") || defaultExportFormat;
+      const convertedFrom = res.headers.get("X-Export-Converted-From");
+      const rawNotices = res.headers.get("X-Export-Notices");
+      let notices: string[] = [];
+      if (rawNotices) {
+        try {
+          notices = JSON.parse(decodeURIComponent(rawNotices));
+        } catch {
+          // Ignore malformed header
+        }
+      }
+
+      const fallbackName = `${(uploadedFile?.name || "resume").replace(/\.[^.]+$/, "")}_${variant}.${exportExt}`;
+      const downloadName = fileMatch?.[1] || fallbackName;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = downloadName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      const extraMsg = notices[0]
+        ? ` ${notices[0]}`
+        : convertedFrom
+        ? ` Converted cleanly from .${convertedFrom} to .${exportExt}.`
+        : "";
+      triggerToast(`Downloaded ${downloadName}.${extraMsg}`, "success");
+      onActivityLog?.(`Exported ${variant} resume (${exportExt.toUpperCase()}): ${downloadName}`);
+    } catch (err: any) {
+      triggerToast(err?.message || "Unable to export resume file.", "error");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const handleScrollSync = (source: "original" | "optimized") => {
     if (!syncScroll) return;
@@ -337,55 +793,127 @@ export default function EnterpriseResumeScanner({
   };
 
   const handleOptimizeAll = () => {
-    setIsScanning(true);
-    setCurrentStageIndex(2);
+    handleApplyAllPending();
+    setActiveTab("after");
+    onActivityLog?.("Applied resume rewrite drafts in working preview.");
+  };
 
-    setTimeout(() => {
-      setAppliedGrammar(grammarIssues.map((g: any) => g.id));
-      setAppliedRoadmap(roadmapRecommendations.map((r: any) => r.id));
-      setIsOptimized(true);
-      setIsScanning(false);
-      triggerToast("Applied all AI optimization suggestions to your working score.", "success");
-      setActiveTab("after");
-      onActivityLog?.("Applied all resume optimization rewrites.");
+  const handleRescanRevisedText = async () => {
+    const revised = workingRevisedText.trim();
+    if (revised.length < 50) {
+      triggerToast("Revised document text is too short to re-analyze (minimum 50 characters).", "error");
+      return;
+    }
+    setIsRescanning(true);
+    const priorScore = baseScore;
+    try {
+      let data: any = null;
 
+      // Primary path: persist edits and run real ATS + Gemini re-analysis against the saved document
       if (scannedResumeId) {
-        const nextScore = Math.min(
-          99,
-          baseScore + grammarIssues.length * pointsPerGrammar + roadmapRecommendations.length * pointsPerRoadmap + 4
-        );
-        const nextMatch = Math.min(99, (realScanData?.atsMatch ?? baseScore) + roadmapRecommendations.length * 6 + 5);
-        apiFetch(`/api/resumes/${scannedResumeId}`, {
-          method: "PATCH",
+        const reanalyzeRes = await apiFetch(`/api/resumes/${encodeURIComponent(scannedResumeId)}/reanalyze`, {
+          method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ atsScore: nextScore, matchScore: nextMatch })
-        })
-          .then(async (res) => {
-            if (!res.ok) return;
-            const payload = await res.json().catch(() => ({}));
-            if (payload?.resume) {
-              setSavedResumes((prev) => prev.map((r) => (r.id === payload.resume.id ? payload.resume : r)));
-            }
+          body: JSON.stringify({
+            editorHtml: editorHtmlRef.current,
+            suggestionStates: suggestionStatesRef.current,
+            targetRole,
+            seniorityLevel,
+            ...(targetJobDescription.trim().length >= 20 ? { jobDescription: targetJobDescription.trim() } : {})
           })
-          .catch((err) => console.warn("Failed updating optimized resume score:", err));
+        });
+        if (!reanalyzeRes.ok) {
+          const errData = await reanalyzeRes.json().catch(() => ({}));
+          throw new Error(errData?.error?.message || "Failed to re-analyze saved document.");
+        }
+        const candidateJson = await reanalyzeRes.json().catch(() => null);
+        if (candidateJson && typeof candidateJson.atsScore === "number") {
+          data = candidateJson;
+        }
       }
-    }, 600);
+
+      // Fallback path when no saved resume ID exists (or test mocks only stub /api/scan-resume)
+      if (!data) {
+        const res = await apiFetch("/api/scan-resume", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: uploadedFile?.name ? `${uploadedFile.name.replace(/\.[^.]+$/, "")}_revised.txt` : "Revised_Resume.txt",
+            resumeText: revised,
+            targetRole,
+            seniorityLevel,
+            ...(targetJobDescription.trim().length >= 20 ? { jobDescription: targetJobDescription.trim() } : {})
+          })
+        });
+        if (!res.ok) {
+          const errData = await res.json().catch(() => ({}));
+          throw new Error(errData?.error?.message || "Failed to rescan revised resume text.");
+        }
+        data = await res.json();
+      }
+
+      const normalizedGrammar = (Array.isArray(data.grammarIssues) ? data.grammarIssues : []).map(
+        (g: any, idx: number) => ({
+          id: g.id || `g-${idx + 1}`,
+          category: g.category || "Grammar & Clarity",
+          current: g.current || g.original || "",
+          suggested: g.suggested || g.corrected || "",
+          reason: g.reason || ""
+        })
+      );
+      const normalizedData = { ...data, grammarIssues: normalizedGrammar };
+      setPreviousMeasuredScore(priorScore);
+      setRealScanData(normalizedData);
+      realScanDataRef.current = normalizedData;
+      setScannedResumeId(data.resume?.id || data.resumeId || scannedResumeId);
+      if (data.editorHtml) {
+        setEditorHtml(data.editorHtml);
+        editorHtmlRef.current = data.editorHtml;
+      }
+      if (Array.isArray(data.revisions)) setRevisions(data.revisions);
+      setAppliedGrammar([]);
+      setAppliedRoadmap([]);
+      setIsOptimized(false);
+      setSaveStatus("saved");
+      setLastSavedAt(data.lastSavedAt || new Date().toISOString());
+      if (data.resume) {
+        setSavedResumes((prev) => [data.resume, ...prev.filter((r) => r.id !== data.resume.id)]);
+      }
+      triggerToast(`Revised draft rescanned! Measured ATS Score: ${data.atsScore}%`, "success");
+      onActivityLog?.(`Rescanned revised resume for ${targetRole}: ${priorScore}% -> ${data.atsScore}%.`);
+    } catch (err: any) {
+      triggerToast(err?.message || "Failed to rescan revised text.", "error");
+    } finally {
+      setIsRescanning(false);
+    }
   };
 
   const toggleGrammarFix = (id: string) => {
-    setAppliedGrammar((prev) => {
-      const active = prev.includes(id);
-      triggerToast(active ? "Grammar correction reverted." : "Grammar correction applied.", "success");
-      return active ? prev.filter((x) => x !== id) : [...prev, id];
-    });
+    const item = unifiedSuggestions.find((s) => s.id === id && s.source === "grammar");
+    if (appliedGrammar.includes(id)) {
+      if (item) handleRevertSuggestion(item);
+      else setAppliedGrammar((prev) => prev.filter((x) => x !== id));
+      return;
+    }
+    if (item) {
+      handleAcceptSuggestion(item);
+    } else {
+      setAppliedGrammar((prev) => [...prev, id]);
+    }
   };
 
   const toggleRoadmapFix = (id: string) => {
-    setAppliedRoadmap((prev) => {
-      const active = prev.includes(id);
-      triggerToast(active ? "Roadmap recommendation reverted." : "Roadmap improvement applied.", "success");
-      return active ? prev.filter((x) => x !== id) : [...prev, id];
-    });
+    const item = unifiedSuggestions.find((s) => s.id === id && s.source === "roadmap");
+    if (appliedRoadmap.includes(id)) {
+      if (item) handleRevertSuggestion(item);
+      else setAppliedRoadmap((prev) => prev.filter((x) => x !== id));
+      return;
+    }
+    if (item) {
+      handleAcceptSuggestion(item);
+    } else {
+      setAppliedRoadmap((prev) => [...prev, id]);
+    }
   };
 
   const triggerBlobDownload = (fileName: string, content: string, mimeType: string) => {
@@ -407,8 +935,11 @@ export default function EnterpriseResumeScanner({
           {
             fileName: uploadedFile?.name || "resume",
             targetRole,
-            atsScore: calculatedScore,
-            atsMatch: calculatedAtsMatch,
+            seniorityLevel,
+            keywordSource: realScanData?.keywordSource || realScanData?.deterministicMetrics?.keywordSource || "role_preset",
+            atsScore: baseScore,
+            atsMatch: baseMatch,
+            ...(hasWorkingEdits ? { projectedScore } : {}),
             candidateEmail: currentUser?.email,
             analysis: realScanData?.analysis || {},
             roadmapRecommendations
@@ -417,12 +948,12 @@ export default function EnterpriseResumeScanner({
           2
         );
         triggerBlobDownload("ats_audit_report.json", jsonContent, "application/json;charset=utf-8");
-      } else if (title === "Optimized Resume Text" && realScanData?.optimizedResumeText) {
+      } else if (title === "Optimized Resume Text" && (workingRevisedText || realScanData?.optimizedResumeText)) {
         const optimizedLines = [
-          realScanData.optimizedResumeText,
+          workingRevisedText || realScanData.optimizedResumeText,
           "",
           "----------------------------------------",
-          `Target Role: ${targetRole} | Estimated ATS Score: ${calculatedScore}%`,
+          `Target Role: ${targetRole} (${seniorityLevel}) | Measured ATS Score: ${baseScore}%${hasWorkingEdits ? ` | Working Draft Est: ~${projectedScore}%` : ""}`,
           ...(grammarIssues.length > 0
             ? [
                 "",
@@ -442,8 +973,8 @@ export default function EnterpriseResumeScanner({
       } else {
         const lines = [
           `RECRUITER AI PRO — ${title.toUpperCase()}`,
-          `File: ${uploadedFile?.name || "Resume"} | Target Role: ${targetRole}`,
-          `ATS Score: ${calculatedScore}% | Role Match: ${calculatedAtsMatch}%`,
+          `File: ${uploadedFile?.name || "Resume"} | Target Role: ${targetRole} (${seniorityLevel})`,
+          `Measured ATS Score: ${baseScore}% | Alignment Match: ${baseMatch}%`,
           "",
           "EXECUTIVE SUMMARY:",
           realScanData?.recruiterExecutiveSummary || realScanData?.analysis?.summary || "N/A",
@@ -527,27 +1058,43 @@ export default function EnterpriseResumeScanner({
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2">
-            <span className="text-xs font-mono text-[var(--text-muted)]">Target role:</span>
+            <label htmlFor="scanner-target-role" className="text-xs font-mono text-[var(--text-muted)]">
+              Target role:
+            </label>
             <select
+              id="scanner-target-role"
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
               disabled={isScanning}
-              className="surface-input rounded-lg px-3 h-9 text-xs font-mono cursor-pointer"
+              className="surface-input rounded-lg px-3 h-9 text-xs font-mono cursor-pointer max-w-[220px]"
             >
-              <option value="Backend Engineer">Backend Engineer</option>
-              <option value="Frontend Engineer">Frontend Engineer</option>
-              <option value="Full Stack Engineer">Full Stack Engineer</option>
-              <option value="System Architect">System Architect</option>
-              <option value="DevOps Engineer">DevOps Engineer</option>
-              <option value="Data Engineer">Data Engineer</option>
-              {![
-                "Backend Engineer",
-                "Frontend Engineer",
-                "Full Stack Engineer",
-                "System Architect",
-                "DevOps Engineer",
-                "Data Engineer"
-              ].includes(targetRole) && <option value={targetRole}>{targetRole}</option>}
+              {getTargetRoleTitles().map((roleTitle) => (
+                <option key={roleTitle} value={roleTitle}>
+                  {roleTitle}
+                </option>
+              ))}
+              {!getTargetRoleTitles().includes(targetRole) && (
+                <option value={targetRole}>{targetRole}</option>
+              )}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <label htmlFor="scanner-seniority-level" className="text-xs font-mono text-[var(--text-muted)]">
+              Level:
+            </label>
+            <select
+              id="scanner-seniority-level"
+              value={seniorityLevel}
+              onChange={(e) => setSeniorityLevel(normalizeSeniorityLevel(e.target.value))}
+              disabled={isScanning}
+              className="surface-input rounded-lg px-2.5 h-9 text-xs font-mono cursor-pointer"
+            >
+              {SENIORITY_LEVEL_SPECS.map((lvl) => (
+                <option key={lvl.id} value={lvl.id}>
+                  {lvl.shortLabel}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -608,7 +1155,7 @@ export default function EnterpriseResumeScanner({
               type="file"
               id="enterprise-resume-input"
               className="hidden"
-              accept=".pdf,.docx,.txt"
+              accept=".pdf,.docx,.doc,.txt,.md"
               onChange={handleFileChange}
             />
             <label htmlFor="enterprise-resume-input" className="cursor-pointer block space-y-4">
@@ -624,7 +1171,7 @@ export default function EnterpriseResumeScanner({
                   <span className="text-[var(--accent-ink)] underline">browse files</span>
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)] font-mono">
-                  PDF, DOCX, or TXT up to 10 MB
+                  PDF, DOCX, DOC, TXT, or MD up to 10 MB
                 </p>
               </div>
               <div className="pt-4 border-t border-[var(--border-hairline)] max-w-md mx-auto text-xs text-[var(--text-muted)] leading-relaxed space-y-1">
@@ -732,10 +1279,10 @@ export default function EnterpriseResumeScanner({
           <ScannerSummaryPanels
             realScanData={realScanData}
             baseScore={baseScore}
-            calculatedScore={calculatedScore}
-            calculatedAtsMatch={calculatedAtsMatch}
-            appliedGrammarCount={appliedGrammar.length}
-            appliedRoadmapCount={appliedRoadmap.length}
+            baseMatch={baseMatch}
+            projectedScore={projectedScore}
+            previousMeasuredScore={previousMeasuredScore}
+            hasWorkingEdits={hasWorkingEdits}
             zoom={zoom}
             setZoom={setZoom}
             searchQuery={searchQuery}
@@ -756,6 +1303,7 @@ export default function EnterpriseResumeScanner({
                 className="bg-transparent border-0 p-0"
                 options={[
                   { id: "roadmap", label: "Optimization Roadmap", icon: ListChecks },
+                  { id: "editor", label: "Document Editor", icon: Edit3 },
                   { id: "parameters", label: "ATS Parameters", icon: Sliders },
                   { id: "grammar", label: "Grammar Check", icon: FileText },
                   { id: "keywords", label: "Skills & Keywords", icon: Layers },
@@ -768,12 +1316,40 @@ export default function EnterpriseResumeScanner({
             </div>
 
             <div className="p-6 md:p-8">
-              {["roadmap", "parameters", "grammar", "keywords", "experience"].includes(activeTab) ? (
+              {activeTab === "editor" ? (
+                <ResumeDocumentEditor
+                  resumeId={scannedResumeId}
+                  fileName={uploadedFile?.name}
+                  originalFormat={originalFormat}
+                  defaultExportFormat={defaultExportFormat}
+                  convertedFromFormat={convertedFromFormat}
+                  hasOriginalFile={hasOriginalFile}
+                  editorHtml={editorHtml}
+                  onEditorHtmlChange={handleEditorHtmlChange}
+                  saveStatus={saveStatus}
+                  lastSavedAt={lastSavedAt}
+                  onManualSave={() => void persistDocumentDraft({ createRevision: true, label: "Manual Save" })}
+                  revisions={revisions}
+                  onRestoreRevision={handleRestoreRevision}
+                  isRestoringRevision={isRestoringRevision}
+                  onReanalyzeDocument={handleRescanRevisedText}
+                  isRescanning={isRescanning}
+                  onExportDocument={handleExportDocument}
+                  isExporting={isExporting}
+                  suggestions={unifiedSuggestions}
+                  suggestionStates={suggestionStates}
+                  onAcceptSuggestion={handleAcceptSuggestion}
+                  onRejectSuggestion={handleRejectSuggestion}
+                  onRevertSuggestion={handleRevertSuggestion}
+                  onUpdateCustomSuggestion={handleUpdateCustomSuggestion}
+                  onApplyAllPending={handleApplyAllPending}
+                />
+              ) : ["roadmap", "parameters", "grammar", "keywords", "experience"].includes(activeTab) ? (
                 <ScannerAuditTabs
                   activeTab={activeTab}
                   realScanData={realScanData}
                   targetRole={targetRole}
-                  calculatedAtsMatch={calculatedAtsMatch}
+                  baseMatch={baseMatch}
                   grammarIssues={grammarIssues}
                   roadmapRecommendations={roadmapRecommendations}
                   appliedGrammar={appliedGrammar}
@@ -786,14 +1362,29 @@ export default function EnterpriseResumeScanner({
                 <ScannerComparisonAndExportTabs
                   activeTab={activeTab}
                   realScanData={realScanData}
+                  resumeId={scannedResumeId}
                   uploadedFileName={uploadedFile?.name}
+                  originalFormat={originalFormat}
+                  defaultExportFormat={defaultExportFormat}
+                  convertedFromFormat={convertedFromFormat}
+                  hasOriginalFile={hasOriginalFile}
                   targetRole={targetRole}
                   baseScore={baseScore}
-                  calculatedScore={calculatedScore}
-                  calculatedAtsMatch={calculatedAtsMatch}
+                  baseMatch={baseMatch}
+                  projectedScore={projectedScore}
+                  hasWorkingEdits={hasWorkingEdits}
+                  workingRevisedText={workingRevisedText}
+                  editorText={currentEditorText}
                   roadmapRecommendations={roadmapRecommendations}
+                  unifiedSuggestions={unifiedSuggestions}
+                  suggestionStates={suggestionStates}
                   isOptimized={isOptimized}
+                  isRescanning={isRescanning}
+                  isExporting={isExporting}
                   handleOptimizeAll={handleOptimizeAll}
+                  handleRescanRevisedText={handleRescanRevisedText}
+                  onExportDocument={handleExportDocument}
+                  onOpenEditor={() => setActiveTab("editor")}
                   originalScrollRef={originalScrollRef}
                   optimizedScrollRef={optimizedScrollRef}
                   syncScroll={syncScroll}

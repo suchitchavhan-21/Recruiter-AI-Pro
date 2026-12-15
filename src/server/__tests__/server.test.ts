@@ -2324,4 +2324,514 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
       (ENV as any).NODE_ENV = prevEnv;
     }
   });
+
+  it("parses real PDF and DOCX uploads end-to-end, persists JD metadata, and supports real rescanning", async () => {
+    const { setGeminiClientForTesting } = await import("../services/gemini.service");
+
+    const buildMinimalPdf = (text: string): Buffer => {
+      const escaped = text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+      const streamBody = `BT /F1 12 Tf 72 720 Td (${escaped}) Tj ET`;
+      const objects = [
+        "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+        `4 0 obj\n<< /Length ${Buffer.byteLength(streamBody, "latin1")} >>\nstream\n${streamBody}\nendstream\nendobj\n`,
+        "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"
+      ];
+      let pdf = "%PDF-1.4\n";
+      const offsets: number[] = [];
+      for (const obj of objects) {
+        offsets.push(Buffer.byteLength(pdf, "latin1"));
+        pdf += obj;
+      }
+      const xrefOffset = Buffer.byteLength(pdf, "latin1");
+      pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+      for (const off of offsets) {
+        pdf += `${String(off).padStart(10, "0")} 00000 n \n`;
+      }
+      pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+      return Buffer.from(pdf, "latin1");
+    };
+
+    const crc32 = (buf: Buffer): number => {
+      let crc = 0xffffffff;
+      for (let i = 0; i < buf.length; i++) {
+        crc ^= buf[i];
+        for (let b = 0; b < 8; b++) {
+          crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+
+    const buildMinimalDocx = (paragraphs: string[]): Buffer => {
+      const contentTypes =
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/>' +
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
+        "</Types>";
+      const rels =
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
+        "</Relationships>";
+      const bodyXml = paragraphs.map((p) => `<w:p><w:r><w:t>${p}</w:t></w:r></w:p>`).join("");
+      const docXml =
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        `<w:body>${bodyXml}</w:body></w:document>`;
+
+      const files = [
+        { name: "[Content_Types].xml", data: Buffer.from(contentTypes, "utf8") },
+        { name: "_rels/.rels", data: Buffer.from(rels, "utf8") },
+        { name: "word/document.xml", data: Buffer.from(docXml, "utf8") }
+      ];
+
+      const localChunks: Buffer[] = [];
+      const centralChunks: Buffer[] = [];
+      let offset = 0;
+      for (const f of files) {
+        const nameBuf = Buffer.from(f.name, "utf8");
+        const crc = crc32(f.data);
+        const lfh = Buffer.alloc(30 + nameBuf.length);
+        lfh.writeUInt32LE(0x04034b50, 0);
+        lfh.writeUInt16LE(20, 4);
+        lfh.writeUInt16LE(0, 6);
+        lfh.writeUInt16LE(0, 8);
+        lfh.writeUInt16LE(0, 10);
+        lfh.writeUInt16LE(0, 12);
+        lfh.writeUInt32LE(crc, 14);
+        lfh.writeUInt32LE(f.data.length, 18);
+        lfh.writeUInt32LE(f.data.length, 22);
+        lfh.writeUInt16LE(nameBuf.length, 26);
+        lfh.writeUInt16LE(0, 28);
+        nameBuf.copy(lfh, 30);
+        localChunks.push(lfh, f.data);
+
+        const cdh = Buffer.alloc(46 + nameBuf.length);
+        cdh.writeUInt32LE(0x02014b50, 0);
+        cdh.writeUInt16LE(20, 4);
+        cdh.writeUInt16LE(20, 6);
+        cdh.writeUInt16LE(0, 8);
+        cdh.writeUInt16LE(0, 10);
+        cdh.writeUInt16LE(0, 12);
+        cdh.writeUInt16LE(0, 14);
+        cdh.writeUInt32LE(crc, 16);
+        cdh.writeUInt32LE(f.data.length, 20);
+        cdh.writeUInt32LE(f.data.length, 24);
+        cdh.writeUInt16LE(nameBuf.length, 28);
+        cdh.writeUInt16LE(0, 30);
+        cdh.writeUInt16LE(0, 32);
+        cdh.writeUInt16LE(0, 34);
+        cdh.writeUInt16LE(0, 36);
+        cdh.writeUInt32LE(0, 38);
+        cdh.writeUInt32LE(offset, 42);
+        nameBuf.copy(cdh, 46);
+        centralChunks.push(cdh);
+        offset += lfh.length + f.data.length;
+      }
+      const centralBuf = Buffer.concat(centralChunks);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(0, 4);
+      eocd.writeUInt16LE(0, 6);
+      eocd.writeUInt16LE(files.length, 8);
+      eocd.writeUInt16LE(files.length, 10);
+      eocd.writeUInt32LE(centralBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      eocd.writeUInt16LE(0, 20);
+      return Buffer.concat([...localChunks, centralBuf, eocd]);
+    };
+
+    const user = await registerAndVerifyUser(`real-doc-scan-${Date.now()}@example.com`, "+1 555-777-8899");
+    let aiCallCount = 0;
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async () => {
+          aiCallCount += 1;
+          return {
+            text: JSON.stringify({
+              atsScore: 84,
+              atsMatch: 82,
+              targetRole: "Backend Engineer",
+              summary: "Solid backend engineering resume.",
+              optimizedResumeText: "Revised resume text",
+              grammarIssues: [],
+              sections: {
+                skills: { score: 82, found: ["PostgreSQL", "Docker"], missing: ["Kubernetes"] },
+                experience: { score: 85, feedback: "Quantified latency improvements." },
+                education: { score: 85, feedback: "CS degree listed." },
+                projects: { score: 80, feedback: "Good project depth." },
+                formatting: { score: 86, feedback: "Clean structure." }
+              },
+              suggestions: [
+                {
+                  id: "s1",
+                  title: "Quantify Kubernetes rollout",
+                  short: "Add cluster metric",
+                  before: "Built PostgreSQL APIs",
+                  after: "Built PostgreSQL and Kubernetes APIs cutting p99 by 35%",
+                  points: 5
+                }
+              ]
+            })
+          };
+        }
+      }
+    } as any);
+
+    try {
+      // 1. Real PDF multipart upload with explicit Job Description
+      const pdfBuf = buildMinimalPdf(
+        "Alex Rivera Backend Engineer Work History Built PostgreSQL and Docker APIs cutting latency 40%."
+      );
+      const pdfForm = new FormData();
+      pdfForm.append("resume", new Blob([new Uint8Array(pdfBuf)], { type: "application/pdf" }), "alex_cv.pdf");
+      pdfForm.append("targetRole", "Backend Engineer");
+      pdfForm.append("seniorityLevel", "Senior");
+      pdfForm.append("jobDescription", "Looking for a Backend Engineer skilled in PostgreSQL, Docker, and Kubernetes.");
+
+      const pdfRes = await fetch(`${baseUrl}/api/scan-resume`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+        body: pdfForm
+      });
+      assert.equal(pdfRes.status, 200);
+      const pdfJson = (await pdfRes.json()) as any;
+      assert.ok(pdfJson.parsedText.includes("PostgreSQL"));
+      assert.equal(pdfJson.keywordSource, "job_description");
+      assert.ok(pdfJson.jobDescription.includes("Kubernetes"));
+
+      // 2. Real DOCX multipart upload without Job Description (role_preset)
+      const docxBuf = buildMinimalDocx([
+        "Alex Rivera",
+        "Work History",
+        "- Scaled PostgreSQL and Docker microservices handling 1500 rps.",
+        "Core Competencies",
+        "PostgreSQL, Docker, TypeScript"
+      ]);
+      const docxForm = new FormData();
+      docxForm.append(
+        "resume",
+        new Blob([new Uint8Array(docxBuf)], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        }),
+        "alex_cv.docx"
+      );
+      docxForm.append("targetRole", "Backend Engineer");
+
+      const docxRes = await fetch(`${baseUrl}/api/scan-resume`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${user.accessToken}` },
+        body: docxForm
+      });
+      assert.equal(docxRes.status, 200);
+      const docxJson = (await docxRes.json()) as any;
+      assert.ok(docxJson.parsedText.includes("Core Competencies"));
+      assert.equal(docxJson.keywordSource, "role_preset");
+      assert.ok(docxJson.deterministicMetrics.detectedSections.includes("Experience"));
+      assert.ok(docxJson.deterministicMetrics.detectedSections.includes("Skills"));
+
+      // 3. Real rescan of revised plain text persists a new measured scan
+      const rescanRes = await fetch(`${baseUrl}/api/scan-resume`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${user.accessToken}`
+        },
+        body: JSON.stringify({
+          fileName: "alex_cv_revised.txt",
+          resumeText:
+            "Alex Rivera\nWork History\n- Built PostgreSQL, Docker, and Kubernetes APIs cutting p99 by 35%.\nCore Competencies\nPostgreSQL, Docker, Kubernetes",
+          targetRole: "Backend Engineer",
+          jobDescription: "Looking for a Backend Engineer skilled in PostgreSQL, Docker, and Kubernetes."
+        })
+      });
+      assert.equal(rescanRes.status, 200);
+      assert.equal(aiCallCount, 3);
+
+      const savedList = (await (
+        await fetch(`${baseUrl}/api/resumes`, {
+          headers: { Authorization: `Bearer ${user.accessToken}` }
+        })
+      ).json()) as any;
+      assert.equal(savedList.resumes.length, 3);
+      assert.equal(savedList.resumes[0].analysis.keywordSource, "job_description");
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
+
+  it("preserves originals separately, saves revisions, exports same/converted formats cleanly, reanalyzes saved draft, and isolates files per owner", async () => {
+    const JSZip = (await import("jszip")).default;
+    const mammoth = (await import("mammoth")).default;
+    const { setGeminiClientForTesting } = await import("../services/gemini.service");
+
+    let aiCalls = 0;
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async (args: any) => {
+          aiCalls += 1;
+          const promptText = String(args?.contents || "");
+          const hasK8sAndLatency =
+            promptText.includes("Architected") && promptText.includes("Kubernetes");
+          return {
+            text: JSON.stringify({
+              atsScore: hasK8sAndLatency ? 90 : 74,
+              atsMatch: hasK8sAndLatency ? 89 : 70,
+              targetRole: "Backend Engineer",
+              summary: hasK8sAndLatency
+                ? "Improved impact metrics and Kubernetes readiness."
+                : "Initial scan detected generic Go phrasing.",
+              optimizedResumeText: "Optimized text placeholder",
+              grammarIssues: hasK8sAndLatency
+                ? []
+                : [
+                    {
+                      id: "g-1",
+                      category: "Impact",
+                      current: "Built Go services for billing.",
+                      suggested: "Architected Go & Kubernetes services cutting billing latency by 35%.",
+                      reason: "Quantify latency impact."
+                    }
+                  ],
+              sections: {
+                skills: {
+                  score: hasK8sAndLatency ? 92 : 70,
+                  found: hasK8sAndLatency ? ["Go", "PostgreSQL", "Kubernetes"] : ["Go", "PostgreSQL"],
+                  missing: hasK8sAndLatency ? [] : ["Kubernetes"]
+                },
+                experience: { score: hasK8sAndLatency ? 90 : 74, feedback: "Experience checked" },
+                education: { score: 85, feedback: "BS CS" },
+                projects: { score: 80, feedback: "Good" },
+                formatting: { score: 86, feedback: "Clean structure" }
+              },
+              suggestions: [
+                {
+                  id: "r-rejected",
+                  title: "Rejected claim check",
+                  short: "Should stay excluded when rejected",
+                  before: "Managed billing jobs.",
+                  after: "SHOULD_NEVER_EXPORT_WHEN_REJECTED",
+                  points: 4
+                }
+              ]
+            })
+          };
+        }
+      }
+    } as any);
+
+    try {
+      const owner = await registerAndVerifyUser(`doc-owner-${Date.now()}@example.com`, "+1 555-888-1111");
+      const attacker = await registerAndVerifyUser(`doc-attacker-${Date.now()}@example.com`, "+1 555-888-2222");
+
+      // Build valid OOXML DOCX
+      const zip = new JSZip();
+      zip.file(
+        "[Content_Types].xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'
+      );
+      zip.file(
+        "_rels/.rels",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'
+      );
+      zip.file(
+        "word/document.xml",
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+          '<w:p><w:r><w:t>Jordan Chen</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Experience</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Built Go services for billing.</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Managed billing jobs.</w:t></w:r></w:p>' +
+          '<w:p><w:r><w:t>Skills: Go, PostgreSQL</w:t></w:r></w:p>' +
+          "</w:body></w:document>"
+      );
+      const originalDocxBuffer = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+
+      // 1. Upload original DOCX
+      const form = new FormData();
+      form.append(
+        "resume",
+        new Blob([new Uint8Array(originalDocxBuffer)], {
+          type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        }),
+        "jordan_chen.docx"
+      );
+      form.append("targetRole", "Backend Engineer");
+
+      const uploadRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner.accessToken}` },
+        body: form
+      });
+      assert.equal(uploadRes.status, 200);
+      const uploaded = (await uploadRes.json()) as any;
+      const resumeId = uploaded.resumeId;
+      assert.equal(uploaded.originalFormat, "docx");
+      assert.equal(uploaded.hasOriginalFile, true);
+      const initialScore = uploaded.atsScore;
+      assert.equal(uploaded.baselineAtsScore, initialScore);
+
+      // 2. Save live edited draft with accepted + rejected suggestions
+      const editedHtml = uploaded.editorHtml.replace(
+        "Built Go services for billing.",
+        "Architected Go & Kubernetes services cutting billing latency by 35%."
+      );
+      const saveRes = await fetch(`${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/document`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          editorHtml: editedHtml,
+          saveLabel: "Accepted impact fix",
+          suggestionStates: {
+            "g-1": {
+              status: "accepted",
+              customSuggested: "Architected Go & Kubernetes services cutting billing latency by 35%.",
+              updatedAt: new Date().toISOString()
+            },
+            "r-rejected": {
+              status: "rejected",
+              updatedAt: new Date().toISOString()
+            }
+          }
+        })
+      });
+      assert.equal(saveRes.status, 200);
+      const savedDoc = (await saveRes.json()) as any;
+      assert.ok(savedDoc.revisions.length >= 2);
+      const rev1Id = savedDoc.revisions[savedDoc.revisions.length - 1].id;
+
+      // 3. Re-analyze the actual saved edited document & verify baseline stays immutable
+      const reanalyzeRes = await fetch(`${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/reanalyze`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({})
+      });
+      assert.equal(reanalyzeRes.status, 200);
+      const reanalyzed = (await reanalyzeRes.json()) as any;
+      assert.equal(reanalyzed.baselineAtsScore, initialScore, "Original baseline ATS score must stay immutable");
+      assert.ok(reanalyzed.atsScore > initialScore, "Re-analyzed edited document should reflect improved real content");
+      assert.equal(reanalyzed.parsedText.includes("Built Go services for billing."), true, "Original extracted content stays separate");
+
+      // 4. Same-format edited DOCX export vs unchanged original DOCX export + optional PDF export
+      const exportedEditedRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/export?variant=edited&format=same`,
+        { headers: { Authorization: `Bearer ${owner.accessToken}` } }
+      );
+      assert.equal(exportedEditedRes.status, 200);
+      assert.equal(
+        exportedEditedRes.headers.get("content-type"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      );
+      const editedBuf = Buffer.from(await exportedEditedRes.arrayBuffer());
+      const parsedEditedText = (await mammoth.extractRawText({ buffer: editedBuf })).value;
+      assert.ok(parsedEditedText.includes("Architected Go & Kubernetes services cutting billing latency by 35%."));
+      assert.equal(parsedEditedText.includes("SHOULD_NEVER_EXPORT_WHEN_REJECTED"), false);
+
+      const exportedOrigRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/export?variant=original`,
+        { headers: { Authorization: `Bearer ${owner.accessToken}` } }
+      );
+      assert.equal(exportedOrigRes.status, 200);
+      const origReturnedBuf = Buffer.from(await exportedOrigRes.arrayBuffer());
+      assert.equal(Buffer.compare(origReturnedBuf, originalDocxBuffer), 0, "Original file must remain byte-for-byte unchanged");
+
+      const exportedPdfRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/export?variant=edited&format=pdf`,
+        { headers: { Authorization: `Bearer ${owner.accessToken}` } }
+      );
+      assert.equal(exportedPdfRes.status, 200);
+      assert.equal(exportedPdfRes.headers.get("content-type"), "application/pdf");
+      const pdfBuf = Buffer.from(await exportedPdfRes.arrayBuffer());
+      assert.ok(pdfBuf.subarray(0, 5).toString("ascii") === "%PDF-");
+
+      // 5. Restore Revision #1 (Initial Import) and verify content reverts
+      const restoreRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}/revisions/${encodeURIComponent(rev1Id)}/restore`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${owner.accessToken}` }
+        }
+      );
+      assert.equal(restoreRes.status, 200);
+      const restored = (await restoreRes.json()) as any;
+      assert.ok(restored.editorText.includes("Built Go services for billing."));
+
+      // 6. Legacy DOC upload exports honestly as .docx with conversion notice header
+      const docMagic = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+      const legacyDocBuf = Buffer.concat([
+        docMagic,
+        Buffer.from("Jordan Chen\nExperience\nBuilt Go APIs and SQL schemas for enterprise payroll tools.\n", "latin1")
+      ]);
+      const docForm = new FormData();
+      docForm.append("resume", new Blob([new Uint8Array(legacyDocBuf)], { type: "application/msword" }), "legacy.doc");
+      docForm.append("targetRole", "Backend Engineer");
+      const docUploadRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner.accessToken}` },
+        body: docForm
+      });
+      assert.equal(docUploadRes.status, 200);
+      const docUploaded = (await docUploadRes.json()) as any;
+      assert.equal(docUploaded.originalFormat, "doc");
+      assert.equal(docUploaded.defaultExportFormat, "docx");
+      assert.equal(docUploaded.convertedFromFormat, "doc");
+
+      const docExportRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(docUploaded.resumeId)}/export?variant=edited&format=same`,
+        { headers: { Authorization: `Bearer ${owner.accessToken}` } }
+      );
+      assert.equal(docExportRes.status, 200);
+      assert.equal(docExportRes.headers.get("x-export-converted-from"), "doc");
+      assert.equal(docExportRes.headers.get("x-export-format"), "docx");
+
+      // 7. Cross-user access control: attacker receives 404 on every endpoint
+      for (const [method, endpoint] of [
+        ["GET", `/api/resumes/${encodeURIComponent(resumeId)}`],
+        ["PUT", `/api/resumes/${encodeURIComponent(resumeId)}/document`],
+        ["GET", `/api/resumes/${encodeURIComponent(resumeId)}/revisions`],
+        ["POST", `/api/resumes/${encodeURIComponent(resumeId)}/reanalyze`],
+        ["GET", `/api/resumes/${encodeURIComponent(resumeId)}/export?variant=original`],
+        ["GET", `/api/resumes/${encodeURIComponent(resumeId)}/export?variant=edited&format=same`]
+      ] as const) {
+        const res = await fetch(`${baseUrl}${endpoint}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${attacker.accessToken}`,
+            ...(method === "PUT" || method === "POST" ? { "Content-Type": "application/json" } : {})
+          },
+          ...(method === "PUT" ? { body: JSON.stringify({ editorHtml: "<p>hacked content long enough</p>" }) } : {}),
+          ...(method === "POST" ? { body: JSON.stringify({}) } : {})
+        });
+        assert.equal(res.status, 404, `Expected 404 for cross-user ${method} ${endpoint}, got ${res.status}`);
+      }
+
+      // 8. Corrupt upload rejected cleanly + delete cleans up binary storage
+      const badPdfForm = new FormData();
+      badPdfForm.append("resume", new Blob(["NOT_A_REAL_PDF_CONTENT"], { type: "application/pdf" }), "corrupt.pdf");
+      const badPdfRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner.accessToken}` },
+        body: badPdfForm
+      });
+      assert.equal(badPdfRes.status, 400);
+
+      const delRes = await fetch(`${baseUrl}/api/resumes/${encodeURIComponent(resumeId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${owner.accessToken}` }
+      });
+      assert.equal(delRes.status, 200);
+      assert.ok(aiCalls >= 2);
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
 });

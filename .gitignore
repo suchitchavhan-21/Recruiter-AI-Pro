@@ -26,6 +26,8 @@ env/
 /data/*.db-shm
 /data/*.sqlite*
 /data/*.tmp.*
+/data/resume_storage/
+/resume_storage/
 !/data/
 local_database.json
 

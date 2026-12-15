@@ -352,18 +352,46 @@ CREATE TABLE IF NOT EXISTS resumes (
   resume_name TEXT NOT NULL,
   file_size INTEGER NOT NULL DEFAULT 0,
   file_mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+  original_format TEXT,
+  original_extension TEXT,
+  original_storage_key TEXT,
+  edited_storage_key TEXT,
   ats_score INTEGER NOT NULL DEFAULT 0,
   match_score INTEGER,
+  baseline_ats_score INTEGER,
+  baseline_match_score INTEGER,
   target_role TEXT,
   parsed_content TEXT,
+  editor_html TEXT,
+  editor_text TEXT,
+  suggestion_states_json TEXT,
   analysis_json TEXT,
   suggestions_json TEXT,
   file_url TEXT,
+  last_saved_at TEXT,
+  last_export_format TEXT,
+  last_exported_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_resumes_user_created ON resumes(user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS resume_revisions (
+  id TEXT PRIMARY KEY,
+  resume_id TEXT NOT NULL REFERENCES resumes(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  revision_number INTEGER NOT NULL,
+  label TEXT NOT NULL DEFAULT 'Manual Save',
+  editor_html TEXT NOT NULL,
+  editor_text TEXT NOT NULL,
+  suggestion_states_json TEXT NOT NULL DEFAULT '{}',
+  ats_score INTEGER,
+  match_score INTEGER,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_resume_revisions_resume_created ON resume_revisions(resume_id, user_id, revision_number DESC);
 
 CREATE TABLE IF NOT EXISTS applications (
   id TEXT PRIMARY KEY,
@@ -793,6 +821,19 @@ export function getDatabase(): DatabaseSync {
   ensureColumnExists(db, "sessions", "revoke_reason", "TEXT");
   ensureColumnExists(db, "sessions", "mfa_verified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumnExists(db, "sessions", "auth_time", "INTEGER NOT NULL DEFAULT 0");
+
+  ensureColumnExists(db, "resumes", "original_format", "TEXT");
+  ensureColumnExists(db, "resumes", "original_extension", "TEXT");
+  ensureColumnExists(db, "resumes", "original_storage_key", "TEXT");
+  ensureColumnExists(db, "resumes", "edited_storage_key", "TEXT");
+  ensureColumnExists(db, "resumes", "baseline_ats_score", "INTEGER");
+  ensureColumnExists(db, "resumes", "baseline_match_score", "INTEGER");
+  ensureColumnExists(db, "resumes", "editor_html", "TEXT");
+  ensureColumnExists(db, "resumes", "editor_text", "TEXT");
+  ensureColumnExists(db, "resumes", "suggestion_states_json", "TEXT");
+  ensureColumnExists(db, "resumes", "last_saved_at", "TEXT");
+  ensureColumnExists(db, "resumes", "last_export_format", "TEXT");
+  ensureColumnExists(db, "resumes", "last_exported_at", "TEXT");
 
   if (resolvedPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);

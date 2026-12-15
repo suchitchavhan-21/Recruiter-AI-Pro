@@ -211,6 +211,7 @@ export class GeminiLiveVoiceController {
       speakerRole?: string;
       speakerFocus?: string;
       voiceName?: "Aoede" | "Charon" | "Puck";
+      resumeGaps?: string[];
     },
     callbacks: LiveVoiceCallbacks
   ): Promise<void> {

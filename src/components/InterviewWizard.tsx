@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import { COMPANY_PRESETS, CompanyPreset, CompanyRolePreset } from "../data/companyRoles";
+import { normalizeSeniorityLevel } from "../data/targetRoles";
 import { InterviewSession } from "../types";
 import { computeCalibratedDifficulty } from "../lib/calibration";
 import { NEURAL_EASE } from "./neural/NeuralPrimitives";
@@ -38,10 +39,12 @@ interface InterviewWizardProps {
     jdText: string;
     style: "technical" | "behavioral" | "hybrid";
     difficulty: "Entry" | "Mid" | "Senior" | "Expert";
+    seniorityLevel?: string;
     persona: "mentor" | "architect" | "product_leader";
     interviewerCount: number;
     useRagContext?: boolean;
     resumeContext?: string;
+    resumeGaps?: string[];
   }) => void;
   isAnalyzing: boolean;
   sessionsHistory?: InterviewSession[];
@@ -86,7 +89,12 @@ export default function InterviewWizard({
   const [companyFilter, setCompanyFilter] = useState<"all" | "ai" | "cloud" | "fintech" | "startup" | "enterprise" | "gaming" | "healthcare">("all");
   const [useRagContext, setUseRagContext] = useState<boolean>(true);
   const [useSavedResume, setUseSavedResume] = useState<boolean>(true);
-  const [latestResume, setLatestResume] = useState<{ resumeName: string; targetRole?: string; parsedContent?: string } | null>(null);
+  const [latestResume, setLatestResume] = useState<{
+    resumeName: string;
+    targetRole?: string;
+    parsedContent?: string;
+    missingSkills?: string[];
+  } | null>(null);
 
   useEffect(() => {
     let mounted = true;
@@ -96,10 +104,18 @@ export default function InterviewWizard({
         const data = await res.json().catch(() => ({}));
         const first = Array.isArray(data?.resumes) ? data.resumes[0] : null;
         if (mounted && first?.resumeName) {
+          const rawMissing =
+            first.analysis?.sections?.skills?.missing ||
+            first.analysis?.deterministicMetrics?.missingRoleKeywords ||
+            [];
+          const missingSkills = Array.isArray(rawMissing)
+            ? rawMissing.map((s: any) => String(s || "").trim()).filter(Boolean).slice(0, 8)
+            : [];
           setLatestResume({
             resumeName: first.resumeName,
             targetRole: first.targetRole,
-            parsedContent: first.parsedContent
+            parsedContent: first.parsedContent,
+            missingSkills
           });
         }
       })
@@ -287,18 +303,25 @@ Requirements:
       mappedPersona = "product_leader";
     }
 
+    const seniorityLevel = normalizeSeniorityLevel(selectedDifficulty);
+
     onStartSimulation({
       company: getActiveCompanyDisplay(),
       role: getActiveRoleDisplay(),
       jdText: jdText,
       style: mappedStyle,
       difficulty: mappedDifficulty,
+      seniorityLevel,
       persona: mappedPersona,
       interviewerCount: interviewerCount,
       useRagContext,
       resumeContext:
         useSavedResume && latestResume?.parsedContent
           ? `Saved Resume (${latestResume.resumeName}${latestResume.targetRole ? ` for ${latestResume.targetRole}` : ""}):\n${latestResume.parsedContent.slice(0, 3200)}`
+          : undefined,
+      resumeGaps:
+        useSavedResume && latestResume?.missingSkills?.length
+          ? latestResume.missingSkills
           : undefined
     });
   };
@@ -1012,19 +1035,29 @@ Requirements:
                 </div>
 
                 {latestResume && (
-                  <div className="flex justify-between items-center py-1">
-                    <span className="text-[var(--text-muted)]">Resume tailoring</span>
-                    <label className="flex items-center gap-2 text-xs font-mono cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={useSavedResume}
-                        onChange={(e) => setUseSavedResume(e.target.checked)}
-                        className="rounded border-[var(--border-strong)] cursor-pointer"
-                      />
-                      <span className="text-[var(--text-primary)] truncate max-w-[200px]">
-                        {latestResume.resumeName}
-                      </span>
-                    </label>
+                  <div className="space-y-2 py-1">
+                    <div className="flex justify-between items-center">
+                      <span className="text-[var(--text-muted)]">Resume tailoring</span>
+                      <label className="flex items-center gap-2 text-xs font-mono cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={useSavedResume}
+                          onChange={(e) => setUseSavedResume(e.target.checked)}
+                          className="rounded border-[var(--border-strong)] cursor-pointer"
+                        />
+                        <span className="text-[var(--text-primary)] truncate max-w-[200px]">
+                          {latestResume.resumeName}
+                        </span>
+                      </label>
+                    </div>
+                    {useSavedResume && latestResume.missingSkills && latestResume.missingSkills.length > 0 && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] px-3 py-2 text-[11px]">
+                        <span className="text-[var(--accent-ink)]">Probing ATS gaps</span>
+                        <span className="text-[var(--text-secondary)] truncate max-w-[320px]">
+                          {latestResume.missingSkills.slice(0, 5).join(", ")}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 )}
 
