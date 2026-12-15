@@ -108,11 +108,6 @@ export function AuthBrandPanel() {
           })}
         </div>
       </div>
-
-      <div className="pt-5 border-t border-[rgba(186,206,240,0.09)] mt-8 relative z-10 flex items-center justify-between text-[11px] font-mono text-[var(--text-muted)]">
-        <span>Encrypted SQLite · RBAC Session Layer</span>
-        <span className="text-[var(--accent-gold)]">Neural Pathway</span>
-      </div>
     </div>
   );
 }
