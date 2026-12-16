@@ -4,7 +4,8 @@ import {
   listResumesByUserId, 
   listApplicationsByUserId, 
   listSTARStoriesByUserId, 
-  listActivitiesByUserId 
+  listActivitiesByUserId,
+  getLearningSummaryByUserId
 } from "../db/repository";
 import { AuthenticatedRequest } from "../middleware/auth";
 
@@ -20,12 +21,13 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
 
   const userId = req.user.userId;
 
-  const [interviews, resumes, applications, stories, activities] = await Promise.all([
-    listInterviewsByUserId(userId),
-    listResumesByUserId(userId),
-    listApplicationsByUserId(userId),
-    listSTARStoriesByUserId(userId),
-    listActivitiesByUserId(userId)
+  const [interviews, resumes, applications, stories, activities, learningSummary] = await Promise.all([
+    listInterviewsByUserId(userId, { limit: 500 }),
+    listResumesByUserId(userId, { limit: 200 }),
+    listApplicationsByUserId(userId, { limit: 500 }),
+    listSTARStoriesByUserId(userId, { limit: 500 }),
+    listActivitiesByUserId(userId, { limit: 500 }),
+    getLearningSummaryByUserId(userId)
   ]);
 
   // Real Database-driven Aggregations (zero synthetic offsets or guessing)
@@ -73,7 +75,7 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
       const qScore = Number(breakdown[idx]?.score);
       if (!Number.isFinite(qScore)) continue;
       const qType = i.answers?.[idx]?.type || i.questions?.[idx]?.type;
-      if (qType === "behavioral") behavioralScores.push(qScore);
+      if (qType === "behavioral" || qType === "leadership" || qType === "situational") behavioralScores.push(qScore);
       else technicalScores.push(qScore);
     }
   }
@@ -175,6 +177,7 @@ export async function getDashboardAnalyticsHandler(req: AuthenticatedRequest, re
     },
     scoreHistory,
     competencies,
+    learningSummary,
     strengths: Array.from(allStrengths).slice(0, 5),
     improvements: Array.from(allImprovements).slice(0, 5),
     recentInterviews: interviews.slice(0, 5)

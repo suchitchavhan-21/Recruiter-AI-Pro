@@ -212,8 +212,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   revoke_reason TEXT,
   mfa_verified INTEGER NOT NULL DEFAULT 0,
   auth_time INTEGER NOT NULL DEFAULT 0,
+  remember_me INTEGER NOT NULL DEFAULT 1,
   is_active INTEGER NOT NULL DEFAULT 1,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL,
+  last_activity_at TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
@@ -513,6 +515,54 @@ CREATE TABLE IF NOT EXISTS rag_chunks (
 );
 
 CREATE INDEX IF NOT EXISTS idx_rag_chunks_owner_doc ON rag_chunks(owner_id, document_id);
+
+CREATE TABLE IF NOT EXISTS learning_paths (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  topic TEXT NOT NULL,
+  starting_level TEXT NOT NULL CHECK(starting_level IN ('absolute_beginner', 'some_basics', 'intermediate')),
+  goal TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  modules_outline_json TEXT NOT NULL DEFAULT '[]',
+  progress_percent INTEGER NOT NULL DEFAULT 0,
+  current_module_index INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_learning_paths_user ON learning_paths(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS learning_lessons (
+  id TEXT PRIMARY KEY,
+  path_id TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  module_index INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('locked', 'not_started', 'in_progress', 'mastered')) DEFAULT 'not_started',
+  lesson_json TEXT NOT NULL DEFAULT '{}',
+  best_score INTEGER NOT NULL DEFAULT 0,
+  attempts_count INTEGER NOT NULL DEFAULT 0,
+  completed_at TEXT,
+  updated_at TEXT NOT NULL,
+  UNIQUE(path_id, module_index)
+);
+
+CREATE INDEX IF NOT EXISTS idx_learning_lessons_path ON learning_lessons(path_id, module_index);
+
+CREATE TABLE IF NOT EXISTS learning_attempts (
+  id TEXT PRIMARY KEY,
+  lesson_id TEXT NOT NULL REFERENCES learning_lessons(id) ON DELETE CASCADE,
+  path_id TEXT NOT NULL REFERENCES learning_paths(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  prompt_index INTEGER NOT NULL DEFAULT 0,
+  prompt_text TEXT NOT NULL,
+  user_answer TEXT NOT NULL,
+  ai_feedback_json TEXT NOT NULL DEFAULT '{}',
+  score INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_learning_attempts_lesson ON learning_attempts(lesson_id, created_at DESC);
 `;
 
 function ensureColumnExists(
@@ -821,6 +871,8 @@ export function getDatabase(): DatabaseSync {
   ensureColumnExists(db, "sessions", "revoke_reason", "TEXT");
   ensureColumnExists(db, "sessions", "mfa_verified", "INTEGER NOT NULL DEFAULT 0");
   ensureColumnExists(db, "sessions", "auth_time", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "sessions", "remember_me", "INTEGER NOT NULL DEFAULT 1");
+  ensureColumnExists(db, "sessions", "last_activity_at", "TEXT");
 
   ensureColumnExists(db, "resumes", "original_format", "TEXT");
   ensureColumnExists(db, "resumes", "original_extension", "TEXT");

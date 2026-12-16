@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { MicOff, Activity, Loader2 } from "lucide-react";
+import { MicOff, Loader2 } from "lucide-react";
 import { FacialExpression } from "./types";
 
 interface HumanAvatarProps {
@@ -10,7 +10,7 @@ interface HumanAvatarProps {
   isActive: boolean;
   isSpeaking: boolean;
   isThinking: boolean;
-  accentColor: string;
+  accentColor?: string;
   activeSpeakerIdx?: number;
   candidateIsSpeaking?: boolean;
   interviewerCount?: number;
@@ -25,45 +25,18 @@ export function HumanAvatar({
   isActive, 
   isSpeaking, 
   isThinking, 
-  accentColor,
   activeSpeakerIdx = 0,
   candidateIsSpeaking = false,
   interviewerCount = 1,
   outputAudioLevel = 0
 }: HumanAvatarProps) {
   const [breath, setBreath] = useState(0);
-  const [isBlinking, setIsBlinking] = useState(false);
-  const [gaze, setGaze] = useState({ x: 0, y: 0 });
   const [mouthMumble, setMouthMumble] = useState(0);
   const [expression, setExpression] = useState<FacialExpression>('neutral');
   
   // Gestures
   const [nodOffset, setNodOffset] = useState({ x: 0, y: 0, r: 0 });
   const frameRef = useRef<number | null>(null);
-
-  // Feature maps for accurate facial vector mapping
-  const featureMaps: Record<number, { leftEye: { x: number, y: number }, rightEye: { x: number, y: number }, mouth: { x: number, y: number }, scale: number }> = {
-    0: { // Sarah Jenkins
-      leftEye: { x: 42.5, y: 41.2 },
-      rightEye: { x: 57.0, y: 41.2 },
-      mouth: { x: 49.5, y: 61.5 },
-      scale: 1.05
-    },
-    1: { // David Chen
-      leftEye: { x: 44.2, y: 41.6 },
-      rightEye: { x: 57.2, y: 41.6 },
-      mouth: { x: 50.8, y: 62.2 },
-      scale: 1.03
-    },
-    2: { // Marcus Brody
-      leftEye: { x: 42.8, y: 41.0 },
-      rightEye: { x: 55.8, y: 41.0 },
-      mouth: { x: 49.0, y: 60.8 },
-      scale: 1.04
-    }
-  };
-
-  const coords = featureMaps[id] || featureMaps[0];
 
   // 60FPS animation loop for breathing and lip sync
   useEffect(() => {
@@ -122,46 +95,6 @@ export function HumanAvatar({
     return () => clearInterval(expressionInterval);
   }, [isThinking, isSpeaking, candidateIsSpeaking]);
 
-  // Periodic blinking
-  useEffect(() => {
-    const blinkTimer = setInterval(() => {
-      if (Math.random() < 0.28) {
-        setIsBlinking(true);
-        setTimeout(() => setIsBlinking(false), 120);
-      }
-    }, 1800);
-    return () => clearInterval(blinkTimer);
-  }, []);
-
-  // Eye gaze tracking
-  useEffect(() => {
-    const gazeTimer = setInterval(() => {
-      if (isActive) {
-        if (Math.random() < 0.25) {
-          setGaze({
-            x: (Math.random() - 0.5) * 1.2,
-            y: (Math.random() - 0.5) * 0.8
-          });
-        } else {
-          setGaze({ x: 0, y: 0 });
-        }
-      } else if (interviewerCount > 1 && activeSpeakerIdx !== id) {
-        const turnRight = id === 0 || (id === 1 && activeSpeakerIdx === 2);
-        setGaze({
-          x: turnRight ? 2.8 : -2.8,
-          y: -0.5
-        });
-      } else {
-        setGaze({
-          x: (Math.random() - 0.5) * 2.5,
-          y: (Math.random() - 0.5) * 1.5
-        });
-      }
-    }, 2500);
-
-    return () => clearInterval(gazeTimer);
-  }, [isActive, activeSpeakerIdx, id, interviewerCount]);
-
   const getMeetingRoomTurnAngle = () => {
     if (isActive) return 0;
     if (interviewerCount <= 1) return 0;
@@ -195,38 +128,6 @@ export function HumanAvatar({
       ? "/assets/david.png"
       : "/assets/marcus.png";
 
-  const avatarVisuals: Record<number, { skin: string, lips: string, irisColor: string, eyeWidth: number, eyeHeight: number, mouthWidth: number, mouthHeight: number }> = {
-    0: {
-      skin: "#ffd8c2",
-      lips: "#e07a7a",
-      irisColor: "#503020",
-      eyeWidth: 9.8,
-      eyeHeight: 5.6,
-      mouthWidth: 19.5,
-      mouthHeight: 9.6
-    },
-    1: {
-      skin: "#cc9c80",
-      lips: "#bc6f62",
-      irisColor: "#3e2417",
-      eyeWidth: 8.8,
-      eyeHeight: 4.8,
-      mouthWidth: 17.5,
-      mouthHeight: 8.6
-    },
-    2: {
-      skin: "#d9a184",
-      lips: "#be7067",
-      irisColor: "#2e3747",
-      eyeWidth: 9.2,
-      eyeHeight: 5.2,
-      mouthWidth: 18.5,
-      mouthHeight: 9.2
-    }
-  };
-
-  const visuals = avatarVisuals[id] || avatarVisuals[0];
-
   const getExpressionText = () => {
     if (!isActive) {
       if (candidateIsSpeaking) {
@@ -249,8 +150,6 @@ export function HumanAvatar({
     }
     return "Focused";
   };
-
-  const eyeSquint = (expression === 'thinking' || expression === 'curious') ? 0.82 : 1.0;
 
   return (
     <div 
@@ -287,203 +186,28 @@ export function HumanAvatar({
           {/* Portrait composite frame */}
           <div className="w-36 h-40 sm:w-44 sm:h-48 lg:w-48 lg:h-52 rounded-xl overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-app)] relative select-none">
             
-            {/* Rigged Facial Layer */}
+            {/* Motion-reactive Portrait Frame */}
             <div 
               className="w-full h-full relative transition-transform duration-150 ease-out"
               style={{
-                transform: `scale(${coords.scale * breathingScale}) translate3d(${headX}px, ${headY}px, 0) rotate(${headTilt}deg) rotateY(${roomTurnY}deg)`,
+                transform: `scale(${1.02 * breathingScale}) translate3d(${headX}px, ${headY}px, 0) rotate(${headTilt}deg) rotateY(${roomTurnY}deg)`,
               }}
             >
-              {/* 1. Base Portrait Image */}
+              {/* Base Portrait Image */}
               <img 
                 src={avatarUrl}
                 alt={name}
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover pointer-events-none"
+                className="w-full h-full object-cover object-top pointer-events-none"
                 style={{ 
                   filter: isThinking 
                       ? "brightness(0.94) contrast(1.05) saturate(0.95)" 
                       : "brightness(1) contrast(1.02)"
                 }}
               />
-
-              {/* 2. Micro-Smiling Cheek Lift Glow */}
-              {expression === 'smiling' && (
-                <>
-                  <div 
-                    className="absolute pointer-events-none rounded-full bg-rose-500/15 blur-md transition-opacity duration-500 mix-blend-soft-light"
-                    style={{ 
-                      left: `${coords.leftEye.x - 4}%`, 
-                      top: `${coords.leftEye.y + 10}%`,
-                      width: "16%",
-                      height: "12%"
-                    }}
-                  />
-                  <div 
-                    className="absolute pointer-events-none rounded-full bg-rose-500/15 blur-md transition-opacity duration-500 mix-blend-soft-light"
-                    style={{ 
-                      left: `${coords.rightEye.x - 12}%`, 
-                      top: `${coords.rightEye.y + 10}%`,
-                      width: "16%",
-                      height: "12%"
-                    }}
-                  />
-                </>
-              )}
-
-              {/* 3. Eye Gaze Reflectors */}
-              {!isBlinking && (
-                <>
-                  {/* Left Eye Gaze */}
-                  <div 
-                    className="absolute pointer-events-none flex items-center justify-center rounded-full transition-transform duration-300 ease-out"
-                    style={{
-                      left: `${coords.leftEye.x - visuals.eyeWidth / 2}%`,
-                      top: `${coords.leftEye.y - visuals.eyeHeight / 2}%`,
-                      width: `${visuals.eyeWidth}%`,
-                      height: `${visuals.eyeHeight}%`,
-                    }}
-                  >
-                    <div 
-                      className="w-[45%] h-[45%] rounded-full relative transition-transform duration-200"
-                      style={{
-                        transform: `translate3d(${gaze.x * 0.16}px, ${gaze.y * 0.12}px, 0) scaleY(${eyeSquint})`,
-                        background: `radial-gradient(circle at 35% 35%, #ffffff 0%, ${visuals.irisColor} 30%, #000000 85%)`,
-                        boxShadow: "0 0 1px rgba(0,0,0,0.4)"
-                      }}
-                    >
-                      <div className="absolute w-[25%] h-[25%] rounded-full bg-white/80 top-[15%] left-[15%] blur-[0.2px]" />
-                    </div>
-                  </div>
-
-                  {/* Right Eye Gaze */}
-                  <div 
-                    className="absolute pointer-events-none flex items-center justify-center rounded-full transition-transform duration-300 ease-out"
-                    style={{
-                      left: `${coords.rightEye.x - visuals.eyeWidth / 2}%`,
-                      top: `${coords.rightEye.y - visuals.eyeHeight / 2}%`,
-                      width: `${visuals.eyeWidth}%`,
-                      height: `${visuals.eyeHeight}%`,
-                    }}
-                  >
-                    <div 
-                      className="w-[45%] h-[45%] rounded-full relative transition-transform duration-200"
-                      style={{
-                        transform: `translate3d(${gaze.x * 0.16}px, ${gaze.y * 0.12}px, 0) scaleY(${eyeSquint})`,
-                        background: `radial-gradient(circle at 35% 35%, #ffffff 0%, ${visuals.irisColor} 30%, #000000 85%)`,
-                        boxShadow: "0 0 1px rgba(0,0,0,0.4)"
-                      }}
-                    >
-                      <div className="absolute w-[25%] h-[25%] rounded-full bg-white/80 top-[15%] left-[15%] blur-[0.2px]" />
-                    </div>
-                  </div>
-                </>
-              )}
-
-              {/* 4. Blinking Eyelid Shutters */}
-              <div 
-                className="absolute pointer-events-none transition-transform duration-100 origin-top rounded-full blur-[0.5px]"
-                style={{
-                  left: `${coords.leftEye.x - visuals.eyeWidth / 2}%`,
-                  top: `${coords.leftEye.y - visuals.eyeHeight / 2 - 1}%`,
-                  width: `${visuals.eyeWidth}%`,
-                  height: `${visuals.eyeHeight + 2}%`,
-                  transform: `scaleY(${isBlinking ? 1 : 0})`,
-                  background: `linear-gradient(180deg, ${visuals.skin}e0 0%, ${visuals.skin} 100%)`,
-                  opacity: 0.96
-                }}
-              />
-              <div 
-                className="absolute pointer-events-none transition-transform duration-100 origin-top rounded-full blur-[0.5px]"
-                style={{
-                  left: `${coords.rightEye.x - visuals.eyeWidth / 2}%`,
-                  top: `${coords.rightEye.y - visuals.eyeHeight / 2 - 1}%`,
-                  width: `${visuals.eyeWidth}%`,
-                  height: `${visuals.eyeHeight + 2}%`,
-                  transform: `scaleY(${isBlinking ? 1 : 0})`,
-                  background: `linear-gradient(180deg, ${visuals.skin}e0 0%, ${visuals.skin} 100%)`,
-                  opacity: 0.96
-                }}
-              />
-
-              {/* 5. Realistic Phoneme Lip-Syncing Vector Mouth Layer */}
-              {isSpeaking && mouthMumble > 0 && (
-                <div 
-                  className="absolute pointer-events-none flex items-center justify-center transition-opacity duration-150"
-                  style={{
-                    left: `${coords.mouth.x - visuals.mouthWidth / 2}%`,
-                    top: `${coords.mouth.y - visuals.mouthHeight / 2}%`,
-                    width: `${visuals.mouthWidth}%`,
-                    height: `${visuals.mouthHeight}%`,
-                  }}
-                >
-                  <svg 
-                    viewBox="0 0 100 50" 
-                    className="w-full h-full overflow-visible drop-shadow-md"
-                  >
-                    <path 
-                      d={`M 10,25 Q 50,${25 - mouthMumble * 0.4} 90,25 Q 50,${25 + mouthMumble * 1.8} 10,25 Z`} 
-                      fill="#1a0a08" 
-                    />
-                    
-                    <path 
-                      d={`M 10,25 Q 50,${25 + mouthMumble * 1.9} 90,25 Q 50,${25 + mouthMumble * 2.2} 10,25 Z`} 
-                      fill={visuals.lips} 
-                      className="opacity-95"
-                    />
-
-                    {mouthMumble > 2.5 && (
-                      <path 
-                        d="M 22,23 Q 50,22 78,23 Q 50,26 22,23 Z" 
-                        fill="#f3f4f6" 
-                        className="opacity-95"
-                        filter="url(#mesh-soften-boardroom)"
-                      />
-                    )}
-
-                    {mouthMumble > 5 && (
-                      <ellipse 
-                        cx="50" 
-                        cy={`${32 + mouthMumble * 0.3}`} 
-                        rx="18" 
-                        ry={`${4 + mouthMumble * 0.6}`} 
-                        fill="#cf525b" 
-                        className="opacity-90"
-                        filter="url(#mesh-soften-boardroom)"
-                      />
-                    )}
-
-                    <path 
-                      d={`M 10,25 Q 50,${25 - mouthMumble * 0.6} 90,25 Q 50,${25 - mouthMumble * 0.2} 10,25 Z`} 
-                      fill={visuals.lips} 
-                      className="opacity-95"
-                    />
-                    
-                    <defs>
-                      <filter id="mesh-soften-boardroom">
-                        <feGaussianBlur stdDeviation="0.8" />
-                      </filter>
-                    </defs>
-                  </svg>
-                </div>
-              )}
-
-              {/* 6. Cognitive Furrow */}
-              {(expression === 'thinking' || expression === 'curious') && (
-                <div 
-                  className="absolute pointer-events-none rounded-full bg-[#110905]/15 blur-[2px] transition-all duration-300 mix-blend-multiply"
-                  style={{
-                    left: `${coords.leftEye.x - 2}%`,
-                    top: `${coords.leftEye.y - 7}%`,
-                    width: `${coords.rightEye.x - coords.leftEye.x + 4}%`,
-                    height: "3%",
-                    transform: "rotate(-1deg)"
-                  }}
-                />
-              )}
             </div>
 
-            {/* Cinematic Lens Flare Reflection */}
+            {/* Subtle Studio Lens Sheen */}
             <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/5 to-white/10 pointer-events-none mix-blend-overlay" />
           </div>
 

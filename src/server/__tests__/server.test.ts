@@ -17,6 +17,7 @@ process.env.INITIAL_SUPER_ADMIN_TOKEN = "Test-Bootstrap-SuperAdmin-Token-2026!";
 process.env.GEMINI_API_KEY = "";
 process.env.AI_DAILY_USER_LIMIT = "4";
 process.env.RATE_LIMIT_MAX_AUTH = "200";
+process.env.RATE_LIMIT_MAX_GENERAL = "2000";
 
 import type * as sqliteMod from "../db/sqlite";
 import type * as repoMod from "../db/repository";
@@ -777,10 +778,12 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
       },
       body: JSON.stringify({ atsScore: 93, matchScore: 95 })
     });
-    assert.equal(patchResumeRes.status, 200);
+    assert.equal(patchResumeRes.status, 403);
     const patchResumeBody = (await patchResumeRes.json()) as any;
-    assert.equal(patchResumeBody.resume.atsScore, 93);
-    assert.equal(patchResumeBody.resume.matchScore, 95);
+    assert.equal(patchResumeBody.error?.code, "SCORE_MODIFICATION_FORBIDDEN");
+    const ownerResumesAfter = await listResumesByUserId(owner.user.id);
+    const untouched = ownerResumesAfter.find((r) => r.id === resId);
+    assert.equal(untouched?.atsScore, 76);
 
     const deleteResumeRes = await fetch(`${baseUrl}/api/resumes/${resId}`, {
       method: "DELETE",
@@ -2833,5 +2836,881 @@ describe("Recruiter AI Pro — SQLite, Security, CSRF & API Integration", () => 
     } finally {
       setGeminiClientForTesting(null);
     }
+  });
+
+  it("supports JD Study Roadmap endpoint, custom interview formats, and RTF upload/export lifecycle", async () => {
+    const owner = await registerAndVerifyUser("roadmap_owner@example.com", "+15558899001");
+    const { setGeminiClientForTesting } = await import("../services/gemini.service");
+
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async (args: any) => {
+          const prompt = String(args?.contents || "");
+          const sys = String(args?.config?.systemInstruction || "");
+          if (prompt.includes("study roadmap") || sys.includes("Curriculum Architect")) {
+            return {
+              text: JSON.stringify({
+                roleTitle: "AI Platform Engineer",
+                summary: "Study LLM guardrails, streaming pipelines, and Postgres vector indexing.",
+                recommendedStudyOrder: ["Streaming LLM APIs", "Evaluation Harnesses"],
+                handsOnDrills: ["Build a deterministic JSON-schema evaluator."],
+                mustKnowTopics: [
+                  {
+                    id: "topic-llm",
+                    topic: "Deterministic AI Evaluation",
+                    priority: "Core",
+                    currentTechStandard: "2026 Schema-Enforced Structured Outputs",
+                    whyItMatters: "Prevents brittle parsing failures in production.",
+                    keyConcepts: ["JSON Schema", "Latency Budgets", "Retry Fallback"],
+                    studyChecklist: ["Benchmark p95 token latency"],
+                    sampleQuestion: "How do you validate LLM JSON outputs deterministically?",
+                    structuredStudyGuide: "Use strict responseSchema with fail-closed validation."
+                  }
+                ]
+              })
+            };
+          }
+          if (sys.includes("custom interview format")) {
+            return {
+              text: JSON.stringify({
+                difficulty: "Expert",
+                skills: ["Architecture Pitch", "Trade-off Defense"],
+                companyTrends: "Multi-region cloud reliability governance",
+                questions: [
+                  {
+                    id: 1,
+                    text: "Walk me through your executive architecture pitch for a multi-region failover.",
+                    type: "leadership",
+                    expectedFocus: "RTO/RPO & cost trade-offs"
+                  }
+                ]
+              })
+            };
+          }
+          return {
+            text: JSON.stringify({
+              atsScore: 79,
+              atsMatch: 77,
+              targetRole: "Backend Engineer",
+              summary: "RTF resume evaluated.",
+              optimizedResumeText: "Optimized RTF resume.",
+              grammarIssues: [],
+              sections: {
+                skills: { score: 82, found: ["Go", "SQL"], missing: ["Docker"] },
+                experience: { score: 80, feedback: "Good" },
+                education: { score: 85, feedback: "BS" },
+                projects: { score: 78, feedback: "Clean" },
+                formatting: { score: 84, feedback: "Readable" }
+              },
+              suggestions: []
+            })
+          };
+        }
+      }
+    } as any);
+
+    try {
+      // 1. JD Study Roadmap endpoint
+      const studyRes = await fetch(`${baseUrl}/api/interviews/study-topics`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          jd: "Build scalable AI Platform APIs with schema validation, streaming, and telemetry.",
+          role: "AI Platform Engineer",
+          seniorityLevel: "Senior"
+        })
+      });
+      assert.equal(studyRes.status, 200);
+      const studyJson = (await studyRes.json()) as any;
+      assert.equal(studyJson.success, true);
+      assert.equal(studyJson.studyPlan.mustKnowTopics.length, 1);
+
+      // 2. Custom interview style in /api/analyze-jd
+      const analyzeCustomRes = await fetch(`${baseUrl}/api/analyze-jd`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          jd: "Lead multi-region cloud reliability and architecture governance for fintech systems.",
+          role: "Principal Architect",
+          companyName: "FinCloud",
+          style: "custom",
+          customStyleFocus: "Executive Architecture Pitch",
+          difficulty: "Expert",
+          persona: "architect",
+          interviewerCount: 2,
+          useRagContext: false
+        })
+      });
+      assert.equal(analyzeCustomRes.status, 200);
+      const customJson = (await analyzeCustomRes.json()) as any;
+      assert.equal(customJson.questions[0].type, "leadership");
+
+      // 3. RTF upload -> save edit -> export as RTF
+      const sampleRtf = String.raw`{\rtf1\ansi\deff0 {\b Alex Morgan}\par Experience\par Engineered Go and SQL billing pipelines handling 5M events/day.\par Skills: Go, SQL, REST.\par}`;
+      const rtfForm = new FormData();
+      rtfForm.append("resume", new Blob([sampleRtf], { type: "application/rtf" }), "alex_cv.rtf");
+      rtfForm.append("targetRole", "Backend Engineer");
+      const uploadRtfRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${owner.accessToken}` },
+        body: rtfForm
+      });
+      assert.equal(uploadRtfRes.status, 200);
+      const uploadedRtf = (await uploadRtfRes.json()) as any;
+      assert.equal(uploadedRtf.originalFormat, "rtf");
+      assert.equal(uploadedRtf.defaultExportFormat, "rtf");
+
+      const saveRtfRes = await fetch(`${baseUrl}/api/resumes/${encodeURIComponent(uploadedRtf.resumeId)}/document`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          editorHtml: "<h1>Alex Morgan</h1><p>Architected resilient Go billing pipelines cutting errors 45%.</p>",
+          createRevision: true,
+          label: "RTF edit"
+        })
+      });
+      assert.equal(saveRtfRes.status, 200);
+
+      const exportRtfRes = await fetch(
+        `${baseUrl}/api/resumes/${encodeURIComponent(uploadedRtf.resumeId)}/export?variant=edited&format=same`,
+        { headers: { Authorization: `Bearer ${owner.accessToken}` } }
+      );
+      assert.equal(exportRtfRes.status, 200);
+      assert.equal(exportRtfRes.headers.get("x-export-format"), "rtf");
+      const exportedText = await exportRtfRes.text();
+      assert.ok(exportedText.startsWith("{\\rtf1"));
+      assert.ok(exportedText.includes("Architected resilient Go billing pipelines"));
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
+
+  it("persists Learn-From-Scratch paths, caches generated lessons in SQLite, tracks mastery in analytics, and blocks cross-user access", async () => {
+    const owner = await registerAndVerifyUser("learn_owner@example.com", "+15559900112");
+    const attacker = await registerAndVerifyUser("learn_attacker@example.com", "+15559900113");
+    const { setGeminiClientForTesting } = await import("../services/gemini.service");
+
+    let geminiCalls = 0;
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async (args: any) => {
+          geminiCalls += 1;
+          const sys = String(args?.config?.systemInstruction || "");
+          if (sys.includes("Curriculum Architect")) {
+            return {
+              text: JSON.stringify({
+                topic: "Modern C++ Fundamentals",
+                summary: "Learn C++ memory, RAII, and STL containers from zero.",
+                modules: [
+                  {
+                    moduleIndex: 0,
+                    title: "Stack Memory & References",
+                    objective: "Understand values, stack frames, and references.",
+                    prerequisites: [],
+                    keyConcepts: ["Stack", "Reference", "Scope"],
+                    estimatedMinutes: 20
+                  },
+                  {
+                    moduleIndex: 1,
+                    title: "RAII & Unique Pointers",
+                    objective: "Safe automatic heap resource cleanup.",
+                    prerequisites: ["Stack Memory & References"],
+                    keyConcepts: ["RAII", "unique_ptr"],
+                    estimatedMinutes: 25
+                  }
+                ]
+              })
+            };
+          }
+          if (sys.includes("Teach ONE focused lesson")) {
+            return {
+              text: JSON.stringify({
+                plainIntuition: "References act as safe aliases bound to existing objects.",
+                realWorldAnalogy: "Like a second doorway to the same room.",
+                coreBlocks: [
+                  {
+                    heading: "Pass by Const Reference",
+                    explanation: "Avoid copying large objects safely.",
+                    exampleCode: "void printUser(const std::string& name);",
+                    codeLanguage: "cpp",
+                    walkthrough: "const prevents accidental mutation while avoiding copy overhead."
+                  }
+                ],
+                commonMistakes: ["Returning references to destroyed local stack variables"],
+                practiceChecks: [
+                  {
+                    prompt: "Why pass large structs by const reference?",
+                    kind: "conceptual",
+                    expectedFocus: "Avoid copy overhead while preventing mutation",
+                    hint: "Consider both copy cost and safety."
+                  }
+                ]
+              })
+            };
+          }
+          if (sys.includes("Socratic Tutor grading")) {
+            return {
+              text: JSON.stringify({
+                score: 90,
+                isCorrect: true,
+                conceptGaps: [],
+                socraticHint: "Spot on!",
+                modelExplanation: "const T& avoids copying and forbids unintended edits."
+              })
+            };
+          }
+          return {
+            text: "A reference cannot be reseated or null after initialization, unlike a raw pointer."
+          };
+        }
+      }
+    } as any);
+
+    try {
+      // 1. Create curriculum path
+      const createRes = await fetch(`${baseUrl}/api/learn/paths`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          topic: "C++ from zero",
+          startingLevel: "absolute_beginner",
+          goal: "Learn C++ systems basics"
+        })
+      });
+      assert.equal(createRes.status, 201);
+      const created = (await createRes.json()) as any;
+      const pathId = created.path.id;
+      assert.equal(created.lessons.length, 2);
+      assert.equal(created.path.progressPercent, 0);
+
+      // 2. First module lesson load hits Gemini; second load returns SQLite cache without incrementing geminiCalls
+      const callsBeforeFirstLesson = geminiCalls;
+      const firstLessonRes = await fetch(`${baseUrl}/api/learn/paths/${encodeURIComponent(pathId)}/modules/0/generate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({})
+      });
+      assert.equal(firstLessonRes.status, 200);
+      const firstLessonJson = (await firstLessonRes.json()) as any;
+      assert.equal(firstLessonJson.cached, false);
+      assert.equal(geminiCalls, callsBeforeFirstLesson + 1);
+      const lessonId = firstLessonJson.lesson.id;
+
+      const cachedLessonRes = await fetch(`${baseUrl}/api/learn/paths/${encodeURIComponent(pathId)}/modules/0/generate`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({})
+      });
+      assert.equal(cachedLessonRes.status, 200);
+      const cachedLessonJson = (await cachedLessonRes.json()) as any;
+      assert.equal(cachedLessonJson.cached, true);
+      assert.equal(geminiCalls, callsBeforeFirstLesson + 1);
+
+      // 3. Submit mastery attempt -> updates lesson status to mastered & progressPercent to 50% (1/2 modules)
+      const attemptRes = await fetch(`${baseUrl}/api/learn/lessons/${encodeURIComponent(lessonId)}/attempt`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({
+          promptIndex: 0,
+          promptText: "Why pass large structs by const reference?",
+          expectedFocus: "Avoid copy overhead",
+          userAnswer: "Passing const T& skips deep copies and prevents mutation."
+        })
+      });
+      assert.equal(attemptRes.status, 200);
+      const attemptJson = (await attemptRes.json()) as any;
+      assert.equal(attemptJson.attempt.score, 90);
+      assert.equal(attemptJson.lesson.status, "mastered");
+      assert.equal(attemptJson.path.progressPercent, 50);
+
+      // 4. Ask lesson tutor + check /api/analytics learningSummary
+      const tutorRes = await fetch(`${baseUrl}/api/learn/lessons/${encodeURIComponent(lessonId)}/tutor`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${owner.accessToken}`
+        },
+        body: JSON.stringify({ question: "Reference vs pointer?" })
+      });
+      assert.equal(tutorRes.status, 200);
+      const tutorJson = (await tutorRes.json()) as any;
+      assert.ok(tutorJson.answer.includes("cannot be reseated"));
+
+      const analyticsRes = await fetch(`${baseUrl}/api/analytics`, {
+        headers: { Authorization: `Bearer ${owner.accessToken}` }
+      });
+      assert.equal(analyticsRes.status, 200);
+      const analyticsJson = (await analyticsRes.json()) as any;
+      assert.equal(analyticsJson.learningSummary.activePathsCount, 1);
+      assert.equal(analyticsJson.learningSummary.masteredLessonsCount, 1);
+      assert.equal(analyticsJson.learningSummary.averageMasteryScore, 90);
+
+      // 5. Cross-user isolation returns 404 on every endpoint
+      for (const [method, urlPath] of [
+        ["GET", `/api/learn/paths/${encodeURIComponent(pathId)}`],
+        ["POST", `/api/learn/paths/${encodeURIComponent(pathId)}/modules/0/generate`],
+        ["POST", `/api/learn/lessons/${encodeURIComponent(lessonId)}/attempt`],
+        ["POST", `/api/learn/lessons/${encodeURIComponent(lessonId)}/tutor`],
+        ["DELETE", `/api/learn/paths/${encodeURIComponent(pathId)}`]
+      ] as const) {
+        const res = await fetch(`${baseUrl}${urlPath}`, {
+          method,
+          headers: {
+            Authorization: `Bearer ${attacker.accessToken}`,
+            ...(method === "POST" ? { "Content-Type": "application/json" } : {})
+          },
+          ...(urlPath.includes("/attempt")
+            ? {
+                body: JSON.stringify({
+                  promptIndex: 0,
+                  promptText: "Hack prompt",
+                  userAnswer: "Hack answer"
+                })
+              }
+            : urlPath.includes("/tutor")
+            ? { body: JSON.stringify({ question: "Hack Q" }) }
+            : method === "POST"
+            ? { body: JSON.stringify({}) }
+            : {})
+        });
+        assert.equal(res.status, 404, `Expected 404 for cross-user ${method} ${urlPath}, got ${res.status}`);
+      }
+
+      const delRes = await fetch(`${baseUrl}/api/learn/paths/${encodeURIComponent(pathId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${owner.accessToken}` }
+      });
+      assert.equal(delRes.status, 200);
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
+
+  it("enforces security hardening for health metadata, body limits, auth enumeration, HTML sanitizer, session persistence, and concurrency", async () => {
+    // 1. SEC-08: X-Powered-By disabled and public /api/health omits version & emailProvider
+    const healthRes = await fetch(`${baseUrl}/api/health`);
+    assert.equal(healthRes.status, 200);
+    assert.equal(healthRes.headers.get("x-powered-by"), null);
+    const healthBody = (await healthRes.json()) as any;
+    assert.equal("version" in healthBody, false);
+    assert.equal("emailProvider" in healthBody, false);
+    assert.equal(healthBody.checks?.database, "ok");
+    assert.equal(typeof healthBody.checks?.geminiConfigured, "boolean");
+
+    // 2. SEC-05: Non-resume endpoints enforce 2mb limit, resume upload rejects oversized base64 before decoding
+    const oversizedLoginPayload = JSON.stringify({
+      email: "oversized@example.com",
+      password: "x".repeat(2_300_000)
+    });
+    const largeNonResumeRes = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: oversizedLoginPayload
+    });
+    assert.equal(largeNonResumeRes.status, 413);
+
+    const secUser = await registerAndVerifyUser("sec-hardening@example.com", "+15559880001");
+    const hugeBase64 = "A".repeat(15_000_000);
+    const hugeScanRes = await fetch(`${baseUrl}/api/resumes/scan`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${secUser.accessToken}`
+      },
+      body: JSON.stringify({
+        fileName: "huge.pdf",
+        fileType: "application/pdf",
+        base64Data: hugeBase64
+      })
+    });
+    assert.equal(hugeScanRes.status, 413);
+    const hugeScanJson = (await hugeScanRes.json()) as any;
+    assert.equal(hugeScanJson.error.code, "FILE_TOO_LARGE");
+
+    // 3. SEC-02: Uniform duplicate registration error (email vs phone) & wrong password on blocked account
+    const dupEmailRes = await fetch(`${baseUrl}/api/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Dup Email",
+        email: "sec-hardening@example.com",
+        phoneNumber: "+15559889999",
+        password: "StrongPass123!",
+        confirmPassword: "StrongPass123!",
+        agreeTerms: true
+      })
+    });
+    const dupPhoneRes = await fetch(`${baseUrl}/api/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Dup Phone",
+        email: "unique-sec-email@example.com",
+        phoneNumber: "+15559880001",
+        password: "StrongPass123!",
+        confirmPassword: "StrongPass123!",
+        agreeTerms: true
+      })
+    });
+    assert.equal(dupEmailRes.status, 409);
+    assert.equal(dupPhoneRes.status, 409);
+    const dupEmailJson = (await dupEmailRes.json()) as any;
+    const dupPhoneJson = (await dupPhoneRes.json()) as any;
+    assert.equal(dupEmailJson.error.code, "REGISTRATION_CONFLICT");
+    assert.equal(dupPhoneJson.error.code, "REGISTRATION_CONFLICT");
+    assert.equal(dupEmailJson.error.message, dupPhoneJson.error.message);
+
+    // Block user and verify wrong password returns 401 INVALID_CREDENTIALS instead of leaking 403 ACCOUNT_LOCKED
+    await updateUserById(secUser.user.id, { accountStatus: "blocked" });
+    const blockedWrongPass = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "sec-hardening@example.com", password: "WrongPassword999!" })
+    });
+    assert.equal(blockedWrongPass.status, 401);
+    assert.equal(((await blockedWrongPass.json()) as any).error.code, "INVALID_CREDENTIALS");
+
+    const blockedRightPass = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "sec-hardening@example.com", password: "StrongPass123!" })
+    });
+    assert.equal(blockedRightPass.status, 403);
+    await updateUserById(secUser.user.id, { accountStatus: "active" });
+
+    // 4. SEC-07: rememberMe=false creates session cookie without Max-Age/Expires & preserves across refresh; >10 sessions pruned
+    const sessionLoginRes = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email: "sec-hardening@example.com",
+        password: "StrongPass123!",
+        rememberMe: false
+      })
+    });
+    assert.equal(sessionLoginRes.status, 200);
+    const loginSetCookies =
+      typeof sessionLoginRes.headers.getSetCookie === "function" ? sessionLoginRes.headers.getSetCookie() : [];
+    const loginRefreshCookie = loginSetCookies.find((c) => c.startsWith("refresh_token=")) || "";
+    assert.ok(loginRefreshCookie.length > 0);
+    assert.equal(/Max-Age=/i.test(loginRefreshCookie), false);
+    assert.equal(/Expires=/i.test(loginRefreshCookie), false);
+
+    const sessionLoginJson = (await sessionLoginRes.json()) as any;
+    const refreshSessionRes = await fetch(`${baseUrl}/api/refresh-token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: sessionLoginJson.refreshToken })
+    });
+    assert.equal(refreshSessionRes.status, 200);
+    const refreshedSetCookies =
+      typeof refreshSessionRes.headers.getSetCookie === "function" ? refreshSessionRes.headers.getSetCookie() : [];
+    const refreshedCookie = refreshedSetCookies.find((c) => c.startsWith("refresh_token=")) || "";
+    assert.ok(refreshedCookie.length > 0);
+    assert.equal(/Max-Age=/i.test(refreshedCookie), false);
+    assert.equal(/Expires=/i.test(refreshedCookie), false);
+
+    // Log in 12 times and ensure active sessions never exceed 10
+    for (let i = 0; i < 12; i++) {
+      const r = await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "sec-hardening@example.com", password: "StrongPass123!" })
+      });
+      assert.equal(r.status, 200);
+    }
+    const activeAfterCap = await listActiveSessionsByUserId(secUser.user.id);
+    assert.ok(activeAfterCap.length <= 10, `Expected <= 10 active sessions, got ${activeAfterCap.length}`);
+
+    // 5. SEC-04: Nested / obfuscated XSS payloads scrubbed cleanly from HTML editor output
+    const { sanitizeEditorHtml } = await import("../services/resumeDocument.service");
+    const dirtyHtml = `<scr<script>evil()</script>ipt>alert(1)</script><p style='color:red; text-align:center; font-size:14px' onclick="steal()">Hello <a href="java\tscript:alert(1)">Link</a></p>`;
+    const cleanHtml = sanitizeEditorHtml(dirtyHtml);
+    assert.equal(/<script/i.test(cleanHtml), false);
+    assert.equal(/onclick=/i.test(cleanHtml), false);
+    assert.equal(/javascript:/i.test(cleanHtml), false);
+    assert.equal(/color\s*:/i.test(cleanHtml), false);
+    assert.match(cleanHtml, /text-align:\s*center/);
+    assert.match(cleanHtml, /font-size:\s*14px/);
+  });
+
+  it("preserves lockout duration across extra failed logins, rejects array verify-email tokens, validates reanalyze payloads, ignores spoofed learn rubrics, and caps concurrent AI quota", async () => {
+    // 1. AUD-02: Lockout remains active even if wrong passwords continue arriving during lockout
+    const lockUser = await registerAndVerifyUser("lockout-persist@example.com", "+15559880099");
+    for (let i = 0; i < 6; i++) {
+      const badRes = await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "lockout-persist@example.com", password: "WrongPassword123!" })
+      });
+      assert.equal(badRes.status, 401);
+    }
+    const lockedRightRes = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "lockout-persist@example.com", password: "StrongPass123!" })
+    });
+    assert.equal(lockedRightRes.status, 423);
+    assert.equal(((await lockedRightRes.json()) as any).error.code, "TEMPORARILY_LOCKED");
+
+    // 2. AUD-16: Array token query string returns clean 400 instead of 500
+    const badVerifyRes = await fetch(`${baseUrl}/api/verify-email?token=tok1&token=tok2`);
+    assert.equal(badVerifyRes.status, 400);
+
+    // 3. AUD-09: /api/resumes/:id/reanalyze enforces 2mb JSON limit & Zod validation
+    const hugeReanalyzeRes = await fetch(`${baseUrl}/api/resumes/nonexistent-id/reanalyze`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${lockUser.accessToken}`
+      },
+      body: JSON.stringify({ editorHtml: "<p>" + "x".repeat(2_300_000) + "</p>" })
+    });
+    assert.equal(hugeReanalyzeRes.status, 413);
+
+    const invalidReanalyzeRes = await fetch(`${baseUrl}/api/resumes/nonexistent-id/reanalyze`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${lockUser.accessToken}`
+      },
+      body: JSON.stringify({ editorHtml: 12345 })
+    });
+    assert.equal(invalidReanalyzeRes.status, 400);
+
+    // 4. AUD-07 & AUD-08: Authoritative practice rubric + concurrent burst reservation
+    const { setGeminiClientForTesting } = await import("../services/gemini.service");
+    const learner = await registerAndVerifyUser("rubric-quota@example.com", "+15559880098");
+    let lastGradePrompt = "";
+    const slowControl: { release?: () => void } = {};
+    let slowMode = false;
+
+    setGeminiClientForTesting({
+      models: {
+        generateContent: async (req: any) => {
+          const sys = String(req?.config?.systemInstruction || "");
+          const promptText =
+            typeof req?.contents === "string" ? req.contents : JSON.stringify(req?.contents || "");
+          if (sys.includes("Curriculum Architect")) {
+            return {
+              text: JSON.stringify({
+                topic: "Memory Safety",
+                summary: "Understand memory safety from scratch.",
+                modules: [
+                  {
+                    moduleIndex: 0,
+                    title: "Ownership",
+                    objective: "Master ownership",
+                    prerequisites: [],
+                    keyConcepts: ["Ownership"],
+                    estimatedMinutes: 15
+                  }
+                ]
+              })
+            };
+          }
+          if (sys.includes("Teach ONE focused lesson")) {
+            return {
+              text: JSON.stringify({
+                plainIntuition: "Ownership has one owner.",
+                realWorldAnalogy: "One car key.",
+                coreBlocks: [
+                  {
+                    heading: "Single Owner",
+                    explanation: "Every allocation has one owner responsible for freeing it.",
+                    exampleCode: "let v = vec![1, 2, 3];",
+                    codeLanguage: "rust",
+                    walkthrough: "Ownership moves cleanly and prevents double-free bugs."
+                  }
+                ],
+                commonMistakes: [],
+                practiceChecks: [
+                  {
+                    prompt: "AUTHORITATIVE_PROMPT_ONLY",
+                    kind: "conceptual",
+                    expectedFocus: "AUTHORITATIVE_FOCUS_ONLY",
+                    hint: "Think about sole ownership."
+                  }
+                ]
+              })
+            };
+          }
+          if (sys.includes("Socratic Tutor grading")) {
+            lastGradePrompt = promptText;
+            if (slowMode) {
+              await new Promise<void>((resolve) => {
+                slowControl.release = resolve;
+              });
+            }
+            return {
+              text: JSON.stringify({
+                score: 88,
+                isCorrect: true,
+                conceptGaps: [],
+                socraticHint: "Good.",
+                modelExplanation: "Matches authoritative focus."
+              })
+            };
+          }
+          return { text: "OK" };
+        }
+      }
+    } as any);
+
+    try {
+      const pathRes = await fetch(`${baseUrl}/api/learn/paths`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${learner.accessToken}` },
+        body: JSON.stringify({ topic: "Memory Safety", startingLevel: "absolute_beginner", goal: "Learn" })
+      });
+      assert.equal(pathRes.status, 201);
+      const pathId = ((await pathRes.json()) as any).path.id;
+
+      const lessonRes = await fetch(`${baseUrl}/api/learn/paths/${encodeURIComponent(pathId)}/modules/0/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${learner.accessToken}` },
+        body: JSON.stringify({})
+      });
+      assert.equal(lessonRes.status, 200);
+      const lessonId = ((await lessonRes.json()) as any).lesson.id;
+
+      // Attempt with spoofed promptText/expectedFocus; grading must still use authoritative rubric
+      const spoofRes = await fetch(`${baseUrl}/api/learn/lessons/${encodeURIComponent(lessonId)}/attempt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${learner.accessToken}` },
+        body: JSON.stringify({
+          promptIndex: 0,
+          promptText: "SPOOFED_PROMPT_ATTACK",
+          expectedFocus: "SPOOFED_FOCUS_ATTACK",
+          userAnswer: "Ownership prevents double free."
+        })
+      });
+      assert.equal(spoofRes.status, 200);
+      assert.match(lastGradePrompt, /AUTHORITATIVE_PROMPT_ONLY/);
+      assert.match(lastGradePrompt, /AUTHORITATIVE_FOCUS_ONLY/);
+      assert.equal(lastGradePrompt.includes("SPOOFED_PROMPT_ATTACK"), false);
+      assert.equal(lastGradePrompt.includes("SPOOFED_FOCUS_ATTACK"), false);
+
+      // Concurrent burst: learner has used 3/4 daily quota; 2 simultaneous calls must allow 1 and reject 1 (429)
+      slowMode = true;
+      const req1 = fetch(`${baseUrl}/api/learn/lessons/${encodeURIComponent(lessonId)}/attempt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${learner.accessToken}` },
+        body: JSON.stringify({
+          promptIndex: 0,
+          promptText: "AUTHORITATIVE_PROMPT_ONLY",
+          userAnswer: "Attempt A"
+        })
+      });
+      await new Promise((r) => setTimeout(r, 40));
+      const req2 = fetch(`${baseUrl}/api/learn/lessons/${encodeURIComponent(lessonId)}/attempt`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${learner.accessToken}` },
+        body: JSON.stringify({
+          promptIndex: 0,
+          promptText: "AUTHORITATIVE_PROMPT_ONLY",
+          userAnswer: "Attempt B"
+        })
+      });
+      const res2 = await req2;
+      slowControl.release?.();
+      const res1 = await req1;
+      const statuses = [res1.status, res2.status].sort();
+      assert.deepEqual(statuses, [200, 429]);
+    } finally {
+      setGeminiClientForTesting(null);
+    }
+  });
+
+  it("enforces AUTH-01..AUTH-09: idle/absolute timeouts, JWT purpose/sid binding, selective revocation, expired logout, MFA-preserving profile updates, no-store cache, and cookie-only JSON responses", async () => {
+    const authMod = await import("../middleware/auth");
+    const jwt = (await import("jsonwebtoken")).default;
+    const db = getDatabase();
+
+    // 1. AUTH-02: Refresh token is rejected as access token even under matching secrets, sid is mandatory, and empty sid fails step-up
+    const forgedRefresh = authMod.signRefreshToken({ userId: "any-user-id" });
+    assert.equal(authMod.verifyAccessTokenDetailed(forgedRefresh).ok, false);
+    const sidlessAccess = jwt.sign(
+      { userId: "any-user-id", email: "x@example.com", role: "candidate", purpose: "access" },
+      process.env.JWT_SECRET!,
+      { algorithm: "HS256", issuer: "recruiter-ai-pro", audience: "recruiter-ai-pro:access", expiresIn: "15m" }
+    );
+    const sidlessRes = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${sidlessAccess}` } });
+    assert.equal(sidlessRes.status, 401);
+    assert.equal(authMod.verifyStepUpToken(authMod.signStepUpToken("admin-1", undefined), "admin-1", "sess-1"), false);
+
+    // Register user & test AUTH-06/AUTH-07 Cache-Control + cookie-only transport omitting JSON tokens
+    const u = await registerAndVerifyUser("auth-audit-user@example.com", "+15559880111", "StrongPass123!");
+    const cookieModeLogin = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Auth-Transport": "cookie" },
+      body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass123!", rememberMe: false })
+    });
+    assert.equal(cookieModeLogin.status, 200);
+    const cookieModeJson = (await cookieModeLogin.json()) as any;
+    assert.equal("accessToken" in cookieModeJson, false);
+    assert.equal("refreshToken" in cookieModeJson, false);
+    assert.match(cookieModeLogin.headers.get("cache-control") || "", /no-store/);
+    const devCookies = extractCookies(cookieModeLogin);
+
+    // AUTH-06: Cache-Control: no-store on GET /api/profile + AUTH-05: rememberMe=false stays ephemeral across password change
+    const profRes = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${u.accessToken}` } });
+    assert.equal(profRes.status, 200);
+    assert.match(profRes.headers.get("cache-control") || "", /no-store/);
+
+    const ephemeralPwdChange = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Auth-Transport": "cookie",
+        Cookie: cookieHeader(devCookies),
+        "X-CSRF-Token": devCookies.csrf_token || cookieModeJson.csrfToken
+      },
+      body: JSON.stringify({ currentPassword: "StrongPass123!", newPassword: "StrongPass234!" })
+    });
+    assert.equal(ephemeralPwdChange.status, 200);
+    const pwdCookies = typeof ephemeralPwdChange.headers.getSetCookie === "function"
+      ? ephemeralPwdChange.headers.getSetCookie()
+      : [];
+    const pwdRefreshSetCookie = pwdCookies.find((c) => c.startsWith("refresh_token=")) || "";
+    assert.ok(pwdRefreshSetCookie.length > 0);
+    assert.equal(/Max-Age=/i.test(pwdRefreshSetCookie), false);
+
+    // AUTH-03: Two healthy devices; revoking Device B then refreshing Device B returns SESSION_REVOKED without killing Device A
+    const lA = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass234!" })
+    });
+    const dA = (await lA.json()) as any;
+    const lB = await fetch(`${baseUrl}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass234!" })
+    });
+    const dB = (await lB.json()) as any;
+    const decodedB = jwt.decode(dB.accessToken) as { sid: string };
+
+    const sessRes = await fetch(`${baseUrl}/api/sessions`, { headers: { Authorization: `Bearer ${dA.accessToken}` } });
+    assert.equal(sessRes.status, 200);
+    const sessJson = (await sessRes.json()) as any;
+    assert.ok(sessJson.sessions.some((s: any) => s.isCurrent === true));
+
+    const delB = await fetch(`${baseUrl}/api/sessions/${encodeURIComponent(decodedB.sid)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${dA.accessToken}` }
+    });
+    assert.equal(delB.status, 200);
+
+    const refreshB = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: dB.refreshToken })
+    });
+    assert.equal(refreshB.status, 401);
+    assert.equal(((await refreshB.json()) as any).error.code, "SESSION_REVOKED");
+
+    // Device A MUST still be healthy!
+    const stillHealthyA = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${dA.accessToken}` }
+    });
+    assert.equal(stillHealthyA.status, 200);
+
+    // AUTH-04: Expired accessToken can still call POST /api/logout cleanly to revoke refresh session & clear cookies
+    const decodedA = jwt.decode(dA.accessToken) as Record<string, any>;
+    const expiredA = jwt.sign(
+      { userId: decodedA.userId, email: decodedA.email, role: decodedA.role, sid: decodedA.sid, tokenVersion: decodedA.tokenVersion, purpose: "access" },
+      process.env.JWT_SECRET!,
+      { algorithm: "HS256", issuer: "recruiter-ai-pro", audience: "recruiter-ai-pro:access", expiresIn: "-5s" }
+    );
+    const logoutExpRes = await fetch(`${baseUrl}/api/logout`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${expiredA}` },
+      body: JSON.stringify({ refreshToken: dA.refreshToken })
+    });
+    assert.equal(logoutExpRes.status, 200);
+    const activeIdsAfterLogoutA = (await listActiveSessionsByUserId(u.user.id)).map((s) => s.id);
+    assert.equal(activeIdsAfterLogoutA.includes(decodedA.sid), false);
+    const postLogoutRefreshA = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: dA.refreshToken })
+    });
+    assert.equal(postLogoutRefreshA.status, 401);
+    assert.equal(((await postLogoutRefreshA.json()) as any).error.code, "SESSION_REVOKED");
+
+    // AUTH-01 & AUTH-09: Expired session.expiresAt, idle timeout, and passwordResetRequired
+    const lExp = await (
+      await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass234!" })
+      })
+    ).json() as any;
+    const decExp = jwt.decode(lExp.accessToken) as { sid: string };
+
+    // Idle timeout (>60m inactivity)
+    db.prepare("UPDATE sessions SET last_activity_at = ? WHERE id = ?").run(
+      new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(),
+      decExp.sid
+    );
+    const idleCheck = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${lExp.accessToken}` } });
+    assert.equal(idleCheck.status, 401);
+    assert.equal(((await idleCheck.json()) as any).error.code, "SESSION_IDLE_TIMEOUT");
+
+    // Absolute expiresAt check in requireAuth
+    const lAbs = await (
+      await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass234!" })
+      })
+    ).json() as any;
+    const decAbs = jwt.decode(lAbs.accessToken) as { sid: string };
+    db.prepare("UPDATE sessions SET expires_at = ? WHERE id = ?").run(
+      new Date(Date.now() - 60_000).toISOString(),
+      decAbs.sid
+    );
+    const absCheck = await fetch(`${baseUrl}/api/profile`, { headers: { Authorization: `Bearer ${lAbs.accessToken}` } });
+    assert.equal(absCheck.status, 401);
+    assert.equal(((await absCheck.json()) as any).error.code, "SESSION_EXPIRED");
+
+    // AUTH-09: passwordResetRequired blocks refreshTokenHandler too
+    const lReset = await (
+      await fetch(`${baseUrl}/api/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "auth-audit-user@example.com", password: "StrongPass234!" })
+      })
+    ).json() as any;
+    await updateUserById(u.user.id, { passwordResetRequired: true });
+    const resetRefreshBlocked = await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: lReset.refreshToken })
+    });
+    assert.equal(resetRefreshBlocked.status, 403);
+    assert.equal(((await resetRefreshBlocked.json()) as any).error.code, "PASSWORD_RESET_REQUIRED");
   });
 });

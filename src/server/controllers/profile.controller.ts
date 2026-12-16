@@ -7,6 +7,7 @@ import {
   deleteUserById, 
   incrementUserTokenVersion,
   insertSession,
+  findSessionById,
   hashToken,
   generateUUID,
   revokeAllUserSessions,
@@ -14,7 +15,10 @@ import {
   countActivitiesByUserId,
   listActiveSessionsByUserId, 
   revokeSessionByIdForUser, 
-  insertActivity 
+  insertActivity,
+  countActiveSuperAdmins,
+  getUserMfa,
+  upsertUserMfa
 } from "../db/repository";
 import { 
   AuthenticatedRequest, 
@@ -27,13 +31,17 @@ import { parsePaginationQuery, safeProfilePhotoSchema, strongPasswordSchema } fr
 import { parseClientAgent } from "./auth.controller";
 import { getPermissionsForRole } from "../db/repository";
 import { ROLE_METADATA, isAdminRole } from "../security/rbac";
+import { decryptMfaSecret, hashRecoveryCode, verifyTotpCode } from "../security/mfa";
+import { sendPasswordChangedNotificationEmail } from "../services/email.service";
+import { ENV } from "../config/env";
 
 export const updateProfileSchema = z.object({
   fullName: z.string().min(1, "Full name must not be empty").optional().nullable(),
   phoneNumber: z.string().optional().nullable(),
   profilePhoto: safeProfilePhotoSchema.optional().nullable(),
   currentPassword: z.string().optional().nullable(),
-  newPassword: strongPasswordSchema.optional().nullable()
+  newPassword: strongPasswordSchema.optional().nullable(),
+  mfaCode: z.string().optional().nullable()
 });
 
 export async function getProfileHandler(req: AuthenticatedRequest, res: Response) {
@@ -83,7 +91,7 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
     return res.status(404).json({ success: false, error: { code: "USER_NOT_FOUND", message: "User not found." } });
   }
 
-  const { fullName, phoneNumber, profilePhoto, currentPassword, newPassword } = req.body;
+  const { fullName, phoneNumber, profilePhoto, currentPassword, newPassword, mfaCode } = req.body;
   const updates: Partial<typeof user> = {};
 
   if (typeof fullName === "string" && fullName.trim().length > 0) {
@@ -113,24 +121,77 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
       });
     }
 
+    if (user.mfaEnabled) {
+      const mfa = await getUserMfa(user.id);
+      if (mfa?.enabled) {
+        const cleanMfa = typeof mfaCode === "string" ? mfaCode.trim() : "";
+        let mfaOk = false;
+        if (cleanMfa) {
+          try {
+            const secret = decryptMfaSecret(mfa.secretEncrypted);
+            if (verifyTotpCode(secret, cleanMfa)) {
+              mfaOk = true;
+            }
+          } catch {
+            // Fall through to recovery code check
+          }
+          if (!mfaOk && cleanMfa.includes("-")) {
+            const candidateHash = hashRecoveryCode(cleanMfa);
+            const idx = mfa.recoveryCodesHash.indexOf(candidateHash);
+            if (idx >= 0) {
+              const remaining = mfa.recoveryCodesHash.filter((_, i) => i !== idx);
+              await upsertUserMfa({
+                ...mfa,
+                recoveryCodesHash: remaining,
+                updatedAt: new Date().toISOString()
+              });
+              mfaOk = true;
+            }
+          }
+        }
+        if (!mfaOk) {
+          return res.status(403).json({
+            success: false,
+            error: {
+              code: "MFA_CODE_REQUIRED",
+              message: "Valid 6-digit authenticator code (or recovery code) is required to change password."
+            }
+          });
+        }
+      }
+    }
+
     updates.passwordHash = await bcrypt.hash(newPassword.trim(), 10);
     passwordUpdated = true;
   }
 
+  const currentSession = req.user.sessionId ? await findSessionById(req.user.sessionId) : null;
   const updatedUser = await updateUserById(user.id, updates);
 
   if (passwordUpdated) {
+    const preservedRememberMe = currentSession ? currentSession.rememberMe !== false : true;
+    const preservedMfaVerified = currentSession ? Boolean(currentSession.mfaVerified) : Boolean(req.user.mfaVerified);
+    const freshAuthTime = Math.floor(Date.now() / 1000);
+    const defaultLifetimeMs = preservedRememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+    const nowIso = new Date().toISOString();
+    const preservedExpiresAt =
+      currentSession?.expiresAt && currentSession.expiresAt > nowIso
+        ? currentSession.expiresAt
+        : new Date(Date.now() + defaultLifetimeMs).toISOString();
+
     const nextTokenVersion = await incrementUserTokenVersion(user.id);
-    await revokeAllUserSessions(user.id);
+    await revokeAllUserSessions(user.id, "PASSWORD_CHANGED");
     const freshSessionId = generateUUID();
     const freshAccess = signAccessToken({
       userId: user.id,
       email: user.email,
       role: user.role,
       sid: freshSessionId,
-      tokenVersion: nextTokenVersion
+      tokenVersion: nextTokenVersion,
+      mfaVerified: preservedMfaVerified,
+      authTime: freshAuthTime
     });
-    const freshRefresh = signRefreshToken({ userId: user.id });
+    const freshRefresh = signRefreshToken({ userId: user.id, rememberMe: preservedRememberMe });
     const clientInfo = parseClientAgent(req);
     await insertSession({
       id: freshSessionId,
@@ -140,12 +201,19 @@ export async function updateProfileHandler(req: AuthenticatedRequest, res: Respo
       operatingSystem: clientInfo.operatingSystem,
       ipAddress: clientInfo.ipAddress,
       country: "US",
-      loginTime: new Date().toISOString(),
+      loginTime: nowIso,
       refreshTokenHash: hashToken(freshRefresh),
+      mfaVerified: preservedMfaVerified,
+      authTime: freshAuthTime,
+      rememberMe: preservedRememberMe,
       isActive: true,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+      expiresAt: preservedExpiresAt,
+      lastActivityAt: nowIso
     });
-    setAuthCookies(res, freshAccess, freshRefresh, req);
+    setAuthCookies(res, freshAccess, freshRefresh, req, preservedRememberMe);
+    void sendPasswordChangedNotificationEmail(user.email, ENV.APP_URL).catch((err) => {
+      console.warn("[MAIL WARNING] Failed sending password changed notification:", (err as Error)?.message || err);
+    });
   }
 
   await insertActivity({
@@ -188,6 +256,33 @@ export async function deleteAccountHandler(req: AuthenticatedRequest, res: Respo
   }
 
   const userId = req.user.userId;
+  if (req.user.role === "super_admin") {
+    const activeSupers = await countActiveSuperAdmins();
+    if (activeSupers <= 1) {
+      return res.status(409).json({
+        success: false,
+        error: {
+          code: "LAST_SUPER_ADMIN_PROTECTED",
+          message: "Cannot delete the last active Super Admin account."
+        }
+      });
+    }
+  }
+
+  if (isAdminRole(req.user.role)) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const authAgeSec = req.user.authTime ? nowSec - req.user.authTime : Infinity;
+    if (authAgeSec > 15 * 60) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "STEP_UP_REQUIRED",
+          message: "Recent authentication is required before deleting an administrative account."
+        }
+      });
+    }
+  }
+
   await deleteUserById(userId);
   clearAuthCookies(res, req);
 
@@ -232,7 +327,10 @@ export async function getSessionsHandler(req: AuthenticatedRequest, res: Respons
       operatingSystem: s.operatingSystem,
       ipAddress: s.ipAddress,
       loginTime: s.loginTime,
-      isActive: s.isActive
+      lastActivityAt: s.lastActivityAt,
+      expiresAt: s.expiresAt,
+      isActive: s.isActive,
+      isCurrent: Boolean(req.user?.sessionId && s.id === req.user.sessionId)
     }))
   });
 }
@@ -250,5 +348,13 @@ export async function revokeSessionHandler(req: AuthenticatedRequest, res: Respo
   if (!revoked) {
     return res.status(404).json({ success: false, error: { code: "SESSION_NOT_FOUND", message: "Session not found." } });
   }
-  return res.status(200).json({ success: true, message: "Session revoked." });
+  const revokedCurrentSession = Boolean(req.user.sessionId && sessionId === req.user.sessionId);
+  if (revokedCurrentSession) {
+    clearAuthCookies(res, req);
+  }
+  return res.status(200).json({
+    success: true,
+    message: "Session revoked.",
+    revokedCurrentSession
+  });
 }

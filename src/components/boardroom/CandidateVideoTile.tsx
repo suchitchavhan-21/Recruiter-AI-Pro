@@ -42,7 +42,13 @@ export function CandidateVideoTile({
     };
 
     if (cameraOn) {
-      navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+        console.warn("Camera API unsupported in current environment.");
+        onToggleCamera();
+        return;
+      }
+      navigator.mediaDevices
+        .getUserMedia({ video: true, audio: false })
         .then(s => {
           if (cancelled) {
             s.getTracks().forEach(track => track.stop());
@@ -127,10 +133,11 @@ export function CandidateVideoTile({
         <button
           id="btn-minimize-candidate-video"
           onClick={() => setIsMinimized(true)}
-          className="p-1 bg-[var(--bg-sidebar)]/90 hover:bg-[var(--bg-raised)] rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer border border-[var(--border-hairline)]"
+          className="w-7 h-7 flex items-center justify-center bg-[var(--bg-sidebar)]/90 hover:bg-[var(--bg-raised)] rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer border border-[var(--border-hairline)]"
           title="Minimize Video Tile"
+          aria-label="Minimize Video Tile"
         >
-          <Minimize2 className="w-3 h-3" strokeWidth={1.5} />
+          <Minimize2 className="w-3.5 h-3.5" strokeWidth={1.5} />
         </button>
       </div>
 

@@ -46,9 +46,9 @@ export function QuestionGlassCard({
     >
       <div className="neural-pathway-accent-line" aria-hidden="true" />
       {/* Header bar: Speaker Attribution + Question Counter + Replay Action */}
-      <div className="flex items-center justify-between gap-3 mb-3 border-b border-[var(--border-hairline)] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-3 border-b border-[var(--border-hairline)] pb-3">
         {/* Speaker Profile */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-full overflow-hidden border border-[var(--border-strong)] bg-[var(--bg-app)] shrink-0">
             <img 
               src={speakerImg} 
@@ -72,7 +72,7 @@ export function QuestionGlassCard({
         </div>
 
         {/* Question Counter & Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <div className="bg-[var(--bg-app)] px-2.5 py-1 rounded-md border border-[var(--border-hairline)] flex items-center">
             <span className="text-xs font-mono text-[var(--text-secondary)] tabular-nums">
               Q{String(questionNumber).padStart(2, "0")} / {String(totalQuestions).padStart(2, "0")}
@@ -106,8 +106,9 @@ export function QuestionGlassCard({
           <button
             id="btn-toggle-expand-question"
             onClick={() => setIsExpanded(!isExpanded)}
-            className="h-7 w-7 flex items-center justify-center bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg border border-[var(--border-hairline)] transition-colors cursor-pointer"
+            className="h-7 w-7 shrink-0 flex items-center justify-center bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg border border-[var(--border-hairline)] transition-colors cursor-pointer"
             title={isExpanded ? "Collapse Question Card" : "Expand Question Card"}
+            aria-label={isExpanded ? "Collapse Question Card" : "Expand Question Card"}
           >
             {isExpanded ? <ChevronUp className="w-3.5 h-3.5" strokeWidth={1.5} /> : <ChevronDown className="w-3.5 h-3.5" strokeWidth={1.5} />}
           </button>

@@ -40,8 +40,10 @@ export interface UserSession {
   revokeReason?: string;
   mfaVerified?: boolean;
   authTime?: number;
+  rememberMe?: boolean;
   isActive: boolean;
   expiresAt: string;
+  lastActivityAt?: string;
 }
 
 export interface UserActivity {
@@ -68,7 +70,7 @@ export interface InterviewSessionRecord {
   questions: Array<{
     id: number;
     text: string;
-    type: "technical" | "behavioral";
+    type: "technical" | "behavioral" | "coding" | "system-design" | "leadership" | "situational";
     expectedFocus?: string;
     topic?: string;
     timeLimitSeconds?: number;
@@ -76,7 +78,7 @@ export interface InterviewSessionRecord {
   answers: Array<{
     questionId: number;
     questionText: string;
-    type: "technical" | "behavioral";
+    type: "technical" | "behavioral" | "coding" | "system-design" | "leadership" | "situational";
     answerText: string;
     followUpQuestion?: string;
     followUpGap?: string;
@@ -107,7 +109,7 @@ export interface InterviewSessionRecord {
   updatedAt: string;
 }
 
-export type ResumeDocumentFormat = "pdf" | "docx" | "doc" | "txt" | "md";
+export type ResumeDocumentFormat = "pdf" | "docx" | "doc" | "rtf" | "txt" | "md";
 
 export interface ResumeSuggestionState {
   status: "pending" | "accepted" | "rejected";
@@ -264,6 +266,99 @@ export interface AIUsageRecord {
   model: string;
   estimatedTokens: number;
   createdAt: string;
+}
+
+export type LearningStartingLevel = "absolute_beginner" | "some_basics" | "intermediate";
+export type LearningLessonStatus = "locked" | "not_started" | "in_progress" | "mastered";
+
+export interface LearningModuleOutline {
+  moduleIndex: number;
+  title: string;
+  objective: string;
+  prerequisites: string[];
+  keyConcepts: string[];
+  estimatedMinutes: number;
+}
+
+export interface LearningLessonBlock {
+  heading: string;
+  explanation: string;
+  exampleCode?: string;
+  codeLanguage?: string;
+  walkthrough?: string;
+}
+
+export interface LearningPracticeCheck {
+  prompt: string;
+  kind: "conceptual" | "explain_back" | "snippet_debug";
+  expectedFocus: string;
+  hint: string;
+}
+
+export interface LearningLessonContent {
+  plainIntuition: string;
+  realWorldAnalogy: string;
+  coreBlocks: LearningLessonBlock[];
+  commonMistakes: string[];
+  practiceChecks: LearningPracticeCheck[];
+  modelUsed?: string;
+}
+
+export interface LearningPathRecord {
+  id: string;
+  userId: string;
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  goal: string;
+  summary: string;
+  modulesOutline: LearningModuleOutline[];
+  progressPercent: number;
+  currentModuleIndex: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LearningLessonRecord {
+  id: string;
+  pathId: string;
+  userId: string;
+  moduleIndex: number;
+  title: string;
+  status: LearningLessonStatus;
+  lessonContent: LearningLessonContent | null;
+  bestScore: number;
+  attemptsCount: number;
+  completedAt?: string;
+  updatedAt: string;
+}
+
+export interface LearningAttemptFeedback {
+  score: number;
+  isCorrect: boolean;
+  conceptGaps: string[];
+  socraticHint: string;
+  modelExplanation: string;
+  modelUsed?: string;
+}
+
+export interface LearningAttemptRecord {
+  id: string;
+  lessonId: string;
+  pathId: string;
+  userId: string;
+  promptIndex: number;
+  promptText: string;
+  userAnswer: string;
+  aiFeedback: LearningAttemptFeedback;
+  score: number;
+  createdAt: string;
+}
+
+export interface LearningSummary {
+  activePathsCount: number;
+  masteredLessonsCount: number;
+  totalLessonsCount: number;
+  averageMasteryScore: number | null;
 }
 
 export interface DatabaseState {

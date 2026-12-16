@@ -5,10 +5,18 @@ export type Phase =
   | "PHASE3_FEEDBACK" 
   | "PHASE4_COACHING";
 
+export type InterviewQuestionType =
+  | "technical"
+  | "behavioral"
+  | "coding"
+  | "system-design"
+  | "leadership"
+  | "situational";
+
 export interface Question {
   id: number;
   text: string;
-  type: "technical" | "behavioral";
+  type: InterviewQuestionType;
   expectedFocus: string;
 }
 
@@ -23,7 +31,7 @@ export interface JDAnalysis {
 export interface QAHistory {
   questionId: number;
   questionText: string;
-  type: "technical" | "behavioral";
+  type: InterviewQuestionType;
   answerText: string;
   followUpQuestion?: string;
   followUpGap?: string;

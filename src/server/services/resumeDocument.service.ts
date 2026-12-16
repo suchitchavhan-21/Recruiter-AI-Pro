@@ -114,30 +114,20 @@ function decodeXmlEntities(input: string): string {
 /**
  * Strips potentially dangerous HTML tags/attributes while retaining TipTap
  * document formatting tags, safe style rules, and safe links.
+ * Applies fixed-point dangerous-block stripping before strict allowlist tag reconstruction.
  */
 export function sanitizeEditorHtml(rawHtml: string): string {
   let cleaned = String(rawHtml || "");
-  cleaned = cleaned
-    .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|input|button|textarea|meta|link)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
-    .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|input|button|textarea|meta|link)[^>]*\/?\s*>/gi, "")
-    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-    .replace(/\shref\s*=\s*(?:"\s*(?:javascript|data|vbscript):[^"]*"|'\s*(?:javascript|data|vbscript):[^']*')/gi, "");
+  // Fixed-point loop defeats nested tag obfuscations like <scr<script></script>ipt>
+  for (let pass = 0; pass < 5; pass++) {
+    const prev = cleaned;
+    cleaned = cleaned
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|input|button|textarea|meta|link|base)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+      .replace(/<\s*(script|style|iframe|object|embed|svg|math|form|input|button|textarea|meta|link|base)[^>]*\/?\s*>/gi, "");
+    if (cleaned === prev) break;
+  }
 
-  // Normalize style attributes to only safe text-align & font-size properties
-  cleaned = cleaned.replace(/\sstyle\s*=\s*"([^"]*)"/gi, (_m, styleContent: string) => {
-    const safeProps: string[] = [];
-    const alignMatch = styleContent.match(/text-align\s*:\s*(left|center|right|justify)/i);
-    if (alignMatch) {
-      safeProps.push(`text-align: ${alignMatch[1].toLowerCase()}`);
-    }
-    const sizeMatch = styleContent.match(/font-size\s*:\s*(\d{1,2}(?:\.\d+)?(?:pt|px))/i);
-    if (sizeMatch) {
-      safeProps.push(`font-size: ${sizeMatch[1].toLowerCase()}`);
-    }
-    return safeProps.length > 0 ? ` style="${safeProps.join("; ")}"` : "";
-  });
-
-  // Strip disallowed tags while keeping inner text
   const allowedTags = new Set([
     "h1",
     "h2",
@@ -167,6 +157,22 @@ export function sanitizeEditorHtml(rawHtml: string): string {
     "div"
   ]);
 
+  const extractSafeStyle = (attrs: string): string => {
+    const m = attrs.match(/\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
+    const styleContent = m?.[1] ?? m?.[2] ?? "";
+    if (!styleContent) return "";
+    const safeProps: string[] = [];
+    const alignMatch = styleContent.match(/text-align\s*:\s*(left|center|right|justify)/i);
+    if (alignMatch) {
+      safeProps.push(`text-align: ${alignMatch[1].toLowerCase()}`);
+    }
+    const sizeMatch = styleContent.match(/font-size\s*:\s*(\d{1,2}(?:\.\d+)?(?:pt|px))/i);
+    if (sizeMatch) {
+      safeProps.push(`font-size: ${sizeMatch[1].toLowerCase()}`);
+    }
+    return safeProps.join("; ");
+  };
+
   cleaned = cleaned.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (full, tagName: string, attrs: string) => {
     const tag = tagName.toLowerCase();
     if (!allowedTags.has(tag)) return "";
@@ -175,14 +181,14 @@ export function sanitizeEditorHtml(rawHtml: string): string {
     const keptAttrs: string[] = [];
     if (tag === "a") {
       const hrefMatch = attrs.match(/\shref\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
-      const href = (hrefMatch?.[1] || hrefMatch?.[2] || "").trim();
+      const href = (hrefMatch?.[1] || hrefMatch?.[2] || "").replace(/[\x00-\x20]/g, "").trim();
       if (/^(https?:\/\/|mailto:)/i.test(href)) {
         keptAttrs.push(`href="${escapeHtml(href)}" rel="noopener noreferrer"`);
       }
     }
-    const styleMatch = attrs.match(/\sstyle\s*=\s*"([^"]*)"/i);
-    if (styleMatch?.[1]) {
-      keptAttrs.push(`style="${styleMatch[1]}"`);
+    const safeStyle = extractSafeStyle(attrs);
+    if (safeStyle) {
+      keptAttrs.push(`style="${safeStyle}"`);
     }
     const selfClose = tag === "br" || tag === "hr" ? " /" : "";
     return `<${tag}${keptAttrs.length ? " " + keptAttrs.join(" ") : ""}${selfClose}>`;
@@ -1230,7 +1236,7 @@ function buildDownloadFilename(originalName: string, extension: string, variant:
 
 export async function exportResumeDocument(params: {
   variant: "original" | "edited";
-  requestedFormat: "same" | "pdf" | "docx" | "txt" | "md";
+  requestedFormat: "same" | "pdf" | "docx" | "rtf" | "txt" | "md";
   originalFormat: ResumeDocumentFormat;
   originalExtension: string;
   originalMimeType: string;
@@ -1318,6 +1324,58 @@ export async function exportResumeDocument(params: {
       ...(convertedFromFormat ? { convertedFromFormat } : {}),
       layoutMode: "reformatted_pdf",
       warnings
+    };
+  }
+
+  if (targetFormat === "rtf") {
+    const blocks = parseHtmlToBlocks(params.editorHtml);
+    const escRtf = (s: string) =>
+      sanitizePdfText(s)
+        .replace(/\\/g, "\\\\")
+        .replace(/\{/g, "\\{")
+        .replace(/\}/g, "\\}")
+        .replace(/\n/g, "\\line ");
+    const formatRunsRtf = (runs: InlineRun[], forceBold = false) =>
+      runs
+        .map((r) => {
+          let txt = escRtf(r.text);
+          if (forceBold || r.bold) txt = `{\\b ${txt}}`;
+          if (r.italic) txt = `{\\i ${txt}}`;
+          if (r.underline) txt = `{\\ul ${txt}}`;
+          return txt;
+        })
+        .join("");
+    let orderedCounter = 0;
+    const bodyParts: string[] = [];
+    for (const block of blocks) {
+      const alignCmd = block.type !== "table" && block.align === "center" ? "\\qc" : block.type !== "table" && block.align === "right" ? "\\qr" : "\\ql";
+      if (block.type === "heading") {
+        orderedCounter = 0;
+        const fsSize = block.level === 1 ? 32 : block.level === 2 ? 26 : 23;
+        bodyParts.push(`\\pard${alignCmd}\\sb120\\sa80\\fs${fsSize} ${formatRunsRtf(block.runs, true)}\\par`);
+      } else if (block.type === "listItem") {
+        const prefix = block.ordered ? `${++orderedCounter}. ` : "\\bullet  ";
+        bodyParts.push(`\\pard${alignCmd}\\li360\\sa60\\fs21 ${prefix}${formatRunsRtf(block.runs)}\\par`);
+      } else if (block.type === "table") {
+        orderedCounter = 0;
+        for (const row of block.rows) {
+          bodyParts.push(`\\pard\\ql\\sa60\\fs20 ${row.map((c) => formatRunsRtf(c)).join("  |  ")}\\par`);
+        }
+      } else {
+        orderedCounter = 0;
+        bodyParts.push(`\\pard${alignCmd}\\sa80\\fs22 ${formatRunsRtf(block.runs)}\\par`);
+      }
+    }
+    const rtfContent = `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Calibri;}}\\f0\\fs22\n${bodyParts.join("\n")}\n}`;
+    return {
+      buffer: Buffer.from(rtfContent, "latin1"),
+      fileName: buildDownloadFilename(params.originalFileName, "rtf", "edited"),
+      extension: "rtf",
+      mimeType: "application/rtf",
+      format: "rtf",
+      ...(convertedFromFormat ? { convertedFromFormat } : {}),
+      layoutMode: "plain_text",
+      warnings: []
     };
   }
 

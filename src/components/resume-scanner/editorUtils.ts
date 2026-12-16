@@ -50,11 +50,11 @@ export function htmlToPlainTextClient(html: string): string {
     .replace(/<(td|th)[^>]*>/gi, " | ")
     .replace(/<[^>]+>/g, "")
     .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, "&")
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -179,11 +179,11 @@ export function applySuggestionToEditorHtml(
     };
   }
 
-  // 1. Direct exact text replacement
+  // 1. Direct exact text replacement (function replacer prevents $&, $1..$99 pattern corruption)
   if (html.includes(before)) {
     return {
       applied: true,
-      nextHtml: html.replace(before, escapeHtmlClient(after))
+      nextHtml: html.replace(before, () => escapeHtmlClient(after))
     };
   }
 
@@ -192,7 +192,7 @@ export function applySuggestionToEditorHtml(
   if (html.includes(escapedBefore)) {
     return {
       applied: true,
-      nextHtml: html.replace(escapedBefore, escapeHtmlClient(after))
+      nextHtml: html.replace(escapedBefore, () => escapeHtmlClient(after))
     };
   }
 
@@ -204,7 +204,7 @@ export function applySuggestionToEditorHtml(
     if (spanRe.test(html)) {
       return {
         applied: true,
-        nextHtml: html.replace(spanRe, escapeHtmlClient(after))
+        nextHtml: html.replace(spanRe, () => escapeHtmlClient(after))
       };
     }
   }

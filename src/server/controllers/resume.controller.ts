@@ -45,7 +45,7 @@ import { parsePaginationQuery } from "../middleware/validate";
 function isAcceptedResumeFile(mimeType: string, fileName: string): boolean {
   const lower = (fileName || "").toLowerCase();
   const mime = (mimeType || "").toLowerCase();
-  const hasAllowedExt = /\.(pdf|docx|doc|txt|md)$/i.test(lower);
+  const hasAllowedExt = /\.(pdf|docx|doc|rtf|txt|md)$/i.test(lower);
   const hasAllowedMime = ENV.ALLOWED_MIME_TYPES.includes(mime);
   if (hasAllowedExt && (!mime || mime === "application/octet-stream" || hasAllowedMime)) {
     return true;
@@ -60,7 +60,7 @@ const upload = multer({
     if (isAcceptedResumeFile(file.mimetype, file.originalname)) {
       cb(null, true);
     } else {
-      const uploadErr = new Error("Invalid file format. Only PDF, DOCX, DOC, TXT, and MD files are accepted.") as Error & {
+      const uploadErr = new Error("Invalid file format. Only PDF, DOCX, DOC, RTF, TXT, and MD files are accepted.") as Error & {
         statusCode?: number;
         code?: string;
       };
@@ -90,6 +90,14 @@ export const saveResumeDocumentSchema = z.object({
   suggestionStates: z.record(z.string().max(64), suggestionStateEntrySchema).optional(),
   saveLabel: z.string().trim().min(1).max(80).optional(),
   createRevision: z.boolean().optional()
+});
+
+export const reanalyzeResumeSchema = z.object({
+  editorHtml: z.string().max(200000).optional(),
+  suggestionStates: z.record(z.string().max(64), suggestionStateEntrySchema).optional(),
+  targetRole: z.string().trim().max(150).optional(),
+  seniorityLevel: z.string().trim().max(60).optional(),
+  jobDescription: z.string().max(15000).optional()
 });
 
 function buildRoadmapFromAnalysis(analysis: any) {
@@ -135,6 +143,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   let detectedExtension = "txt";
   let pageCount = 1;
   let structureMetadata: Record<string, any> | undefined;
+  let ocrUsed = false;
 
   const targetRole = req.body?.targetRole || "Senior Software Engineer";
   const seniorityLevel = normalizeSeniorityLevel(
@@ -162,6 +171,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       detectedExtension = extracted.extension;
       pageCount = extracted.pageCount;
       structureMetadata = extracted.structureMetadata;
+      ocrUsed = Boolean(extracted.ocrUsed);
     } catch (parseErr: any) {
       return res.status(400).json({
         success: false,
@@ -184,12 +194,19 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
     if (!isAcceptedResumeFile(mimeType, fileName)) {
       return res.status(400).json({
         success: false,
-        error: { code: "INVALID_FILE_FORMAT", message: "Invalid file format. Only PDF, DOCX, DOC, TXT, and MD files are accepted." }
+        error: { code: "INVALID_FILE_FORMAT", message: "Invalid file format. Only PDF, DOCX, DOC, RTF, TXT, and MD files are accepted." }
       });
     }
 
     const commaIndex = req.body.base64Data.indexOf(",");
     const base64Payload = commaIndex !== -1 ? req.body.base64Data.slice(commaIndex + 1) : req.body.base64Data;
+    const maxBase64Chars = Math.ceil((ENV.MAX_FILE_SIZE_BYTES * 4) / 3) + 1024;
+    if (base64Payload.length > maxBase64Chars) {
+      return res.status(413).json({
+        success: false,
+        error: { code: "FILE_TOO_LARGE", message: "Resume file exceeds maximum 10MB limit." }
+      });
+    }
     const buffer = Buffer.from(base64Payload, "base64");
     fileSize = buffer.length;
     originalBuffer = buffer;
@@ -215,6 +232,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       detectedExtension = extracted.extension;
       pageCount = extracted.pageCount;
       structureMetadata = extracted.structureMetadata;
+      ocrUsed = Boolean(extracted.ocrUsed);
     } catch (parseErr: any) {
       return res.status(400).json({
         success: false,
@@ -234,7 +252,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
   } else {
     return res.status(400).json({
       success: false,
-      error: { code: "NO_FILE_PROVIDED", message: "Please upload a resume file (PDF/DOCX/DOC/TXT) or paste resume text." }
+      error: { code: "NO_FILE_PROVIDED", message: "Please upload a resume file (PDF/DOCX/DOC/RTF/TXT/MD) or paste resume text." }
     });
   }
 
@@ -279,6 +297,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       ...(jobDescription ? { jobDescription } : {}),
       originalFormat: detectedFormat,
       pageCount,
+      ocrUsed,
       ...(structureMetadata ? { structureMetadata } : {}),
       deterministicMetrics: deterministic
     };
@@ -346,6 +365,7 @@ export async function uploadAndScanResumeHandler(req: AuthenticatedRequest, res:
       defaultExportFormat: exportMeta.defaultExportFormat,
       ...(exportMeta.convertedFromFormat ? { convertedFromFormat: exportMeta.convertedFromFormat } : {}),
       pageCount,
+      ocrUsed,
       ...(structureMetadata ? { structureMetadata } : {}),
       atsScore: analysis.atsScore,
       atsMatch: analysis.atsMatch,
@@ -795,11 +815,11 @@ export async function exportResumeDocumentHandler(req: AuthenticatedRequest, res
   const variantParam = String(req.query.variant || "edited").toLowerCase();
   const variant: "original" | "edited" = variantParam === "original" ? "original" : "edited";
   const formatParam = String(req.query.format || "same").toLowerCase();
-  const allowedFormats = new Set(["same", "pdf", "docx", "txt", "md"]);
+  const allowedFormats = new Set(["same", "pdf", "docx", "rtf", "txt", "md"]);
   if (!allowedFormats.has(formatParam)) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_EXPORT_FORMAT", message: "Requested export format must be one of: same, pdf, docx, txt, md." }
+      error: { code: "INVALID_EXPORT_FORMAT", message: "Requested export format must be one of: same, pdf, docx, rtf, txt, md." }
     });
   }
 
@@ -849,7 +869,7 @@ export async function exportResumeDocumentHandler(req: AuthenticatedRequest, res
   try {
     const exported = await exportResumeDocument({
       variant,
-      requestedFormat: formatParam as "same" | "pdf" | "docx" | "txt" | "md",
+      requestedFormat: formatParam as "same" | "pdf" | "docx" | "rtf" | "txt" | "md",
       originalFormat,
       originalExtension: existing.originalExtension || originalFormat,
       originalMimeType: existing.fileMimeType,
@@ -890,30 +910,28 @@ export async function exportResumeDocumentHandler(req: AuthenticatedRequest, res
   }
 }
 
-// 9. UPDATE RESUME SCORE (legacy API preserved for backward compatibility)
+// 9. BLOCK DIRECT SCORE TAMPERING (Legacy PATCH endpoint refuses manual score overrides)
 export async function updateResumeScoreHandler(req: AuthenticatedRequest, res: Response) {
   if (!req.user?.userId) {
     return res.status(401).json({ success: false, error: { code: "UNAUTHORIZED", message: "Unauthorized" } });
   }
 
-  const { id } = req.params;
-  const { atsScore, matchScore } = req.body;
-
-  const updated = await updateResumeForUser(id, req.user.userId, {
-    atsScore: Math.round(atsScore),
-    ...(typeof matchScore === "number" ? { matchScore: Math.round(matchScore) } : {})
-  });
-
-  if (!updated) {
+  const id = String(req.params.id || "");
+  const existing = await findResumeByIdForUser(id, req.user.userId);
+  if (!existing) {
     return res.status(404).json({
       success: false,
       error: { code: "RESUME_NOT_FOUND", message: "Resume record not found." }
     });
   }
 
-  return res.status(200).json({
-    success: true,
-    resume: updated
+  return res.status(403).json({
+    success: false,
+    error: {
+      code: "SCORE_MODIFICATION_FORBIDDEN",
+      message:
+        "Measured ATS scores cannot be modified directly. Save document edits and run /api/resumes/:id/reanalyze to compute a verified score."
+    }
   });
 }
 

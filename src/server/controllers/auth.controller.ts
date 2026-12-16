@@ -2,17 +2,19 @@ import { Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "crypto";
 import { z } from "zod";
+import jwt from "jsonwebtoken";
 import {
   findUserByEmail,
   findUserById,
   findUserByPhone,
   findValidUserByVerificationToken,
-  findUserByResetToken,
+  consumeUserResetToken,
   insertUser,
   updateUserById,
   incrementUserTokenVersion,
   insertSession,
   rotateUserSession,
+  findSessionById,
   findSessionByTokenHash,
   findSessionByTokenHashAny,
   revokeSessionById,
@@ -40,9 +42,11 @@ import { User, UserSession } from "../db/schema";
 import {
   signAccessToken,
   signRefreshToken,
+  verifyAccessTokenDetailed,
   verifyRefreshToken,
   signMfaChallengeToken,
   verifyMfaChallengeToken,
+  isSessionIdleExpired,
   setAuthCookies,
   clearAuthCookies,
   verifyBootstrapTokenSafe,
@@ -61,6 +65,8 @@ import { ENV } from "../config/env";
 import { ROLE_METADATA, isAdminRole } from "../security/rbac";
 import { decryptMfaSecret, hashRecoveryCode, verifyTotpCode } from "../security/mfa";
 import { ObservedRequest } from "../middleware/observability";
+
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync("Recruiter-AI-Timing-Dummy-2026!", 10);
 
 export const registerSchema = z.object({
   fullName: z.string().min(2, "Full name must be at least 2 characters."),
@@ -237,6 +243,26 @@ async function recordFailedAuthAttempt(
   req: Request
 ): Promise<boolean> {
   const settings = await getPlatformSettings();
+  const nowIso = new Date().toISOString();
+  const alreadyLocked = Boolean(user.lockedUntil && user.lockedUntil > nowIso);
+
+  if (alreadyLocked) {
+    await insertAuditLog({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action,
+      targetType: "user",
+      targetId: user.id,
+      result: "FAILURE",
+      reason: `${reasonPrefix} (active lockout preserved)`,
+      requestId: getRequestId(req),
+      ipAddress: resolveClientIp(req),
+      details: `Failed authentication attempt during active temporary lockout on ${user.email}.`
+    });
+    return true;
+  }
+
   const nextFailures = (user.failedLoginAttempts || 0) + 1;
   const maxAttempts = Math.max(3, Number(settings.max_failed_logins || 5));
   const lockoutMinutes = Math.max(1, Number(settings.lockout_minutes || 15));
@@ -264,6 +290,13 @@ async function recordFailedAuthAttempt(
   return shouldLock;
 }
 
+function shouldOmitJsonTokens(req: Request): boolean {
+  const transport = (req.get("x-auth-transport") || "").trim().toLowerCase();
+  if (transport === "cookie") return true;
+  if (transport === "bearer") return false;
+  return Boolean(req.get("origin"));
+}
+
 async function issueAuthenticatedSessionResponse(
   req: Request,
   res: Response,
@@ -283,10 +316,11 @@ async function issueAuthenticatedSessionResponse(
     authTime
   });
 
-  const refreshToken = signRefreshToken({ userId: user.id });
+  const refreshToken = signRefreshToken({ userId: user.id, rememberMe });
   const refreshTokenHash = hashToken(refreshToken);
   const clientInfo = parseClientAgent(req);
   const sessionLifetimeMs = rememberMe ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+  const nowIso = new Date().toISOString();
 
   const newSession: UserSession = {
     id: sessionId,
@@ -296,17 +330,19 @@ async function issueAuthenticatedSessionResponse(
     operatingSystem: clientInfo.operatingSystem,
     ipAddress: clientInfo.ipAddress,
     country: "US",
-    loginTime: new Date().toISOString(),
+    loginTime: nowIso,
     refreshTokenHash,
     mfaVerified,
     authTime,
+    rememberMe,
     isActive: true,
-    expiresAt: new Date(Date.now() + sessionLifetimeMs).toISOString()
+    expiresAt: new Date(Date.now() + sessionLifetimeMs).toISOString(),
+    lastActivityAt: nowIso
   };
 
   await insertSession(newSession);
   await updateUserById(user.id, {
-    lastLogin: new Date().toISOString(),
+    lastLogin: nowIso,
     failedLoginAttempts: 0,
     lockedUntil: undefined
   });
@@ -341,8 +377,7 @@ async function issueAuthenticatedSessionResponse(
   return res.status(200).json({
     success: true,
     message: "Login successful.",
-    accessToken,
-    refreshToken,
+    ...(shouldOmitJsonTokens(req) ? {} : { accessToken, refreshToken }),
     csrfToken,
     user: safeUser
   });
@@ -367,19 +402,17 @@ export async function registerHandler(req: Request, res: Response) {
     });
   }
 
-  const existingEmail = await findUserByEmail(email);
-  if (existingEmail) {
+  const [existingEmail, existingPhone] = await Promise.all([
+    findUserByEmail(email),
+    findUserByPhone(phoneNumber)
+  ]);
+  if (existingEmail || existingPhone) {
     return res.status(409).json({
       success: false,
-      error: { code: "EMAIL_EXISTS", message: "An account with this email address already exists." }
-    });
-  }
-
-  const existingPhone = await findUserByPhone(phoneNumber);
-  if (existingPhone) {
-    return res.status(409).json({
-      success: false,
-      error: { code: "PHONE_EXISTS", message: "An account with this phone number already exists." }
+      error: {
+        code: "REGISTRATION_CONFLICT",
+        message: "Unable to create account with the provided contact details. Please sign in or recover your password."
+      }
     });
   }
 
@@ -461,6 +494,8 @@ export async function loginHandler(req: Request, res: Response) {
 
   const user = await findUserByEmail(email);
   if (!user) {
+    // Equalize bcrypt verification work to prevent timing-based account enumeration
+    await bcrypt.compare(password, DUMMY_BCRYPT_HASH);
     await insertAuditLog({
       actorId: "anonymous",
       actorEmail: String(email || "").toLowerCase().trim(),
@@ -473,6 +508,21 @@ export async function loginHandler(req: Request, res: Response) {
       ipAddress,
       details: "Failed login attempt for unknown account."
     });
+    return res.status(401).json({
+      success: false,
+      error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." }
+    });
+  }
+
+  const passwordValid = await bcrypt.compare(password, user.passwordHash);
+  if (!passwordValid) {
+    await recordFailedAuthAttempt(
+      user,
+      isAdminRole(user.role) ? "ADMIN_LOGIN_FAILED" : "LOGIN_FAILED",
+      "Invalid password",
+      req
+    );
+
     return res.status(401).json({
       success: false,
       error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." }
@@ -493,21 +543,6 @@ export async function loginHandler(req: Request, res: Response) {
         code: "TEMPORARILY_LOCKED",
         message: "Account temporarily locked due to repeated failed login attempts. Please try again later."
       }
-    });
-  }
-
-  const passwordValid = await bcrypt.compare(password, user.passwordHash);
-  if (!passwordValid) {
-    await recordFailedAuthAttempt(
-      user,
-      isAdminRole(user.role) ? "ADMIN_LOGIN_FAILED" : "LOGIN_FAILED",
-      "Invalid password",
-      req
-    );
-
-    return res.status(401).json({
-      success: false,
-      error: { code: "INVALID_CREDENTIALS", message: "Invalid email or password." }
     });
   }
 
@@ -548,7 +583,7 @@ export async function loginHandler(req: Request, res: Response) {
   // Enforce TOTP MFA challenge when MFA is enabled on the account
   if (user.mfaEnabled) {
     if (!mfaCode && !recoveryCode) {
-      const mfaChallengeToken = signMfaChallengeToken(user.id);
+      const mfaChallengeToken = signMfaChallengeToken(user.id, keepPersistentSession);
       return res.status(200).json({
         success: true,
         requiresMfa: true,
@@ -605,6 +640,16 @@ export async function verifyMfaLoginHandler(req: Request, res: Response) {
     });
   }
 
+  if (user.passwordResetRequired) {
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "PASSWORD_RESET_REQUIRED",
+        message: "A security password reset is required before signing in. Use Forgot Password with your recovery link."
+      }
+    });
+  }
+
   const check = await verifyUserMfaChallenge(user.id, code, recoveryCode);
   if (!check.verified) {
     await recordFailedAuthAttempt(user, "MFA_FAILED", check.reason || "Invalid MFA code", req);
@@ -614,45 +659,96 @@ export async function verifyMfaLoginHandler(req: Request, res: Response) {
     });
   }
 
-  return issueAuthenticatedSessionResponse(req, res, user, true);
+  return issueAuthenticatedSessionResponse(req, res, user, true, challenge.rememberMe);
 }
 
-// 3. LOGOUT
+// 3. LOGOUT (Revokes active session via access_token or refresh_token even if access_token expired, and always clears cookies)
 export async function logoutHandler(req: AuthenticatedRequest, res: Response) {
-  const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
-  let revoked = false;
-  if (refreshToken) {
-    const hash = hashToken(refreshToken);
-    const session = await findSessionByTokenHash(hash);
-    if (session) {
-      await revokeSessionById(session.id, "LOGOUT");
-      revoked = true;
+  let actorUserId: string | undefined = req.user?.userId;
+  let actorSessionId: string | undefined = req.user?.sessionId;
+  let actorEmail: string = req.user?.email || "";
+  let actorRole: User["role"] | undefined = req.user?.role;
+
+  // Resolve actor from Bearer/cookie access_token even if exp lapsed (signature, issuer & audience strictly verified)
+  if (!actorUserId) {
+    let rawAccess: string | undefined = req.cookies?.access_token;
+    if (!rawAccess && req.headers.authorization) {
+      const parts = req.headers.authorization.split(" ");
+      if (parts.length === 2 && parts[0] === "Bearer") {
+        rawAccess = parts[1];
+      }
+    }
+    if (rawAccess) {
+      const verified = verifyAccessTokenDetailed(rawAccess);
+      if (verified.ok) {
+        actorUserId = verified.payload.userId;
+        actorSessionId = verified.payload.sid;
+        actorEmail = verified.payload.email || "";
+        actorRole = verified.payload.role;
+      } else if (verified.reason === "expired") {
+        try {
+          const decoded = jwt.verify(rawAccess, ENV.JWT_SECRET, {
+            algorithms: ["HS256"],
+            issuer: "recruiter-ai-pro",
+            audience: "recruiter-ai-pro:access",
+            ignoreExpiration: true
+          }) as { userId?: string; sid?: string; email?: string; role?: User["role"]; purpose?: string };
+          if (decoded?.purpose === "access" && decoded.userId) {
+            actorUserId = decoded.userId;
+            actorSessionId = decoded.sid;
+            actorEmail = decoded.email || "";
+            actorRole = decoded.role;
+          }
+        } catch {
+          // Ignore invalid access token on logout; fall back to refresh_token
+        }
+      }
     }
   }
-  if (!revoked && req.user?.sessionId) {
-    await revokeSessionById(req.user.sessionId, "LOGOUT");
+
+  const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken;
+  let revoked = false;
+  if (typeof refreshToken === "string" && refreshToken.trim()) {
+    const cleanRefresh = refreshToken.trim();
+    const verifiedRefresh = verifyRefreshToken(cleanRefresh);
+    const session = await findSessionByTokenHash(hashToken(cleanRefresh));
+    if (session && (!actorUserId || session.userId === actorUserId) && (!verifiedRefresh || verifiedRefresh.userId === session.userId)) {
+      await revokeSessionById(session.id, "LOGOUT");
+      revoked = true;
+      actorUserId = actorUserId || session.userId;
+      actorSessionId = actorSessionId || session.id;
+    }
+  }
+  if (!revoked && actorSessionId && actorUserId) {
+    const s = await findSessionById(actorSessionId);
+    if (s && s.userId === actorUserId && s.isActive) {
+      await revokeSessionById(s.id, "LOGOUT");
+    }
   }
 
-  if (req.user?.userId) {
+  if (actorUserId) {
+    const resolvedUser = !actorRole || !actorEmail ? await findUserById(actorUserId) : null;
+    const finalRole = actorRole || resolvedUser?.role || "candidate";
+    const finalEmail = actorEmail || resolvedUser?.email || "";
     await insertActivity({
-      userId: req.user.userId,
+      userId: actorUserId,
       activityType: "USER_LOGOUT",
       activityName: "Account Logout",
       description: "User session closed."
     });
 
-    if (isAdminRole(req.user.role)) {
+    if (isAdminRole(finalRole)) {
       await insertAuditLog({
-        actorId: req.user.userId,
-        actorEmail: req.user.email,
-        actorRole: req.user.role,
+        actorId: actorUserId,
+        actorEmail: finalEmail,
+        actorRole: finalRole,
         action: "ADMIN_LOGOUT",
         targetType: "session",
-        targetId: req.user.sessionId,
+        targetId: actorSessionId,
         result: "SUCCESS",
         requestId: req.requestId || "",
         ipAddress: resolveClientIp(req),
-        details: `Administrator ${req.user.email} signed out.`
+        details: `Administrator ${finalEmail || actorUserId} signed out.`
       });
     }
   }
@@ -665,11 +761,14 @@ export async function logoutHandler(req: AuthenticatedRequest, res: Response) {
   });
 }
 
-// 4. REFRESH TOKEN (With rotation & replay reuse detection)
+// 4. REFRESH TOKEN (With rotation, idle/absolute timeouts, & strict replay reuse detection)
 export async function refreshTokenHandler(req: Request, res: Response) {
-  const refreshToken = req.cookies?.refresh_token || req.body?.refreshToken || req.headers["x-refresh-token"];
+  const refreshToken =
+    req.cookies?.refresh_token ||
+    (!shouldOmitJsonTokens(req) ? req.body?.refreshToken || req.headers["x-refresh-token"] : undefined);
 
   if (!refreshToken || typeof refreshToken !== "string") {
+    clearAuthCookies(res, req);
     return res.status(401).json({
       success: false,
       error: { code: "NO_REFRESH_TOKEN", message: "Refresh token missing." }
@@ -678,6 +777,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
 
   const payload = verifyRefreshToken(refreshToken);
   if (!payload) {
+    clearAuthCookies(res, req);
     return res.status(401).json({
       success: false,
       error: { code: "INVALID_REFRESH_TOKEN", message: "Refresh token expired or invalid." }
@@ -687,9 +787,12 @@ export async function refreshTokenHandler(req: Request, res: Response) {
   const tokenHash = hashToken(refreshToken);
   const session = await findSessionByTokenHash(tokenHash);
   if (!session) {
-    // Detect replay of an already-rotated or revoked refresh token!
     const historicalSession = await findSessionByTokenHashAny(tokenHash);
-    if (historicalSession && (!historicalSession.isActive || historicalSession.logoutTime)) {
+    if (
+      historicalSession &&
+      (historicalSession.revokeReason === "ROTATED" ||
+        historicalSession.revokeReason === "REFRESH_TOKEN_REUSE_DETECTED")
+    ) {
       await revokeAllUserSessions(historicalSession.userId, "REFRESH_TOKEN_REUSE_DETECTED");
       await incrementUserTokenVersion(historicalSession.userId);
       const compromisedUser = await findUserById(historicalSession.userId);
@@ -716,6 +819,15 @@ export async function refreshTokenHandler(req: Request, res: Response) {
       });
     }
 
+    clearAuthCookies(res, req);
+    if (historicalSession && historicalSession.isActive && historicalSession.expiresAt <= new Date().toISOString()) {
+      await revokeSessionById(historicalSession.id, "SESSION_EXPIRED");
+      return res.status(401).json({
+        success: false,
+        error: { code: "SESSION_EXPIRED", message: "Session has expired. Please sign in again." }
+      });
+    }
+
     return res.status(401).json({
       success: false,
       error: { code: "SESSION_REVOKED", message: "Session is inactive or revoked." }
@@ -724,9 +836,30 @@ export async function refreshTokenHandler(req: Request, res: Response) {
 
   const user = await findUserById(payload.userId);
   if (!user || user.accountStatus !== "active") {
+    clearAuthCookies(res, req);
     return res.status(403).json({
       success: false,
       error: { code: "USER_INVALID", message: "User account unavailable." }
+    });
+  }
+
+  if (user.passwordResetRequired) {
+    clearAuthCookies(res, req);
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "PASSWORD_RESET_REQUIRED",
+        message: "A security password reset is required before signing in again."
+      }
+    });
+  }
+
+  if (isSessionIdleExpired(session.lastActivityAt, session.loginTime, user.role)) {
+    await revokeSessionById(session.id, "IDLE_TIMEOUT");
+    clearAuthCookies(res, req);
+    return res.status(401).json({
+      success: false,
+      error: { code: "SESSION_IDLE_TIMEOUT", message: "Session timed out due to inactivity. Please sign in again." }
     });
   }
 
@@ -736,6 +869,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
       ? session.authTime
       : Math.floor(new Date(session.loginTime).getTime() / 1000) || Math.floor(Date.now() / 1000);
   const preservedMfaVerified = Boolean(session.mfaVerified);
+  const preservedRememberMe = session.rememberMe !== false;
 
   const newAccessToken = signAccessToken({
     userId: user.id,
@@ -746,9 +880,10 @@ export async function refreshTokenHandler(req: Request, res: Response) {
     mfaVerified: preservedMfaVerified,
     authTime: preservedAuthTime
   });
-  const newRefreshToken = signRefreshToken({ userId: user.id });
+  const newRefreshToken = signRefreshToken({ userId: user.id, rememberMe: preservedRememberMe });
 
   const clientInfo = parseClientAgent(req);
+  const nowIso = new Date().toISOString();
   const rotatedSession: UserSession = {
     id: rotatedSessionId,
     userId: user.id,
@@ -757,13 +892,15 @@ export async function refreshTokenHandler(req: Request, res: Response) {
     operatingSystem: clientInfo.operatingSystem,
     ipAddress: clientInfo.ipAddress,
     country: "US",
-    loginTime: new Date().toISOString(),
+    loginTime: nowIso,
     refreshTokenHash: hashToken(newRefreshToken),
     rotatedFromSessionId: session.id,
     mfaVerified: preservedMfaVerified,
     authTime: preservedAuthTime,
+    rememberMe: preservedRememberMe,
     isActive: true,
-    expiresAt: session.expiresAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+    expiresAt: session.expiresAt || new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    lastActivityAt: nowIso
   };
 
   const rotated = await rotateUserSession(session.id, rotatedSession);
@@ -777,14 +914,13 @@ export async function refreshTokenHandler(req: Request, res: Response) {
     });
   }
 
-  setAuthCookies(res, newAccessToken, newRefreshToken, req);
+  setAuthCookies(res, newAccessToken, newRefreshToken, req, preservedRememberMe);
   const csrfToken = ensureCsrfTokenCookie(req, res);
   const safeUser = await buildSafeUserResponse(user);
 
   return res.status(200).json({
     success: true,
-    accessToken: newAccessToken,
-    refreshToken: newRefreshToken,
+    ...(shouldOmitJsonTokens(req) ? {} : { accessToken: newAccessToken, refreshToken: newRefreshToken }),
     csrfToken,
     user: safeUser
   });
@@ -792,7 +928,7 @@ export async function refreshTokenHandler(req: Request, res: Response) {
 
 // 5. VERIFY EMAIL (Hashed token lookup + expiry + single-use clearing)
 export async function verifyEmailHandler(req: Request, res: Response) {
-  const token = req.query.token as string;
+  const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
   if (!token) {
     return res.status(400).send("Verification token is required.");
   }
@@ -923,8 +1059,8 @@ export async function resetPasswordHandler(req: Request, res: Response) {
   if (grantResult) {
     user = await findUserById(grantResult.userId);
   } else {
-    // Admin-triggered recovery link token fallback (SHA-256 single-use token on user record)
-    user = await findUserByResetToken(hashToken(candidateToken));
+    // Admin-triggered recovery link token fallback (atomic SHA-256 single-use consumption)
+    user = await consumeUserResetToken(hashToken(candidateToken));
   }
 
   if (!user) {
@@ -1106,6 +1242,30 @@ export async function acceptAdminInvitationHandler(req: Request, res: Response) 
   }
 
   const existingUser = await findUserByEmail(invitation.email);
+  if (existingUser) {
+    if (existingUser.accountStatus !== "active") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "ACCOUNT_LOCKED", message: "Invited account is suspended or inactive." }
+      });
+    }
+    if (existingUser.role === "super_admin" && invitation.targetRole !== "super_admin") {
+      return res.status(403).json({
+        success: false,
+        error: { code: "HIERARCHY_VIOLATION", message: "Cannot downgrade a Super Admin via invitation." }
+      });
+    }
+  }
+
+  const provisionedUserId = existingUser ? existingUser.id : generateUUID();
+  const claimedInvite = await markInvitationAccepted(invitation.id, provisionedUserId);
+  if (!claimedInvite) {
+    return res.status(409).json({
+      success: false,
+      error: { code: "INVITATION_ALREADY_USED", message: "This invitation has already been accepted or revoked." }
+    });
+  }
+
   const passwordHash = await bcrypt.hash(password, 10);
   const now = new Date().toISOString();
   let targetUser: User | null = null;
@@ -1117,10 +1277,12 @@ export async function acceptAdminInvitationHandler(req: Request, res: Response) 
       passwordResetRequired: false,
       ...(fullName ? { fullName: fullName.trim() } : {})
     });
+    await incrementUserTokenVersion(existingUser.id);
+    await revokeAllUserSessions(existingUser.id, "ROLE_ELEVATED");
     targetUser = await assignUserRole(existingUser.id, invitation.targetRole, invitation.invitedBy);
   } else {
     targetUser = await insertUser({
-      id: generateUUID(),
+      id: provisionedUserId,
       fullName: (fullName || invitation.email.split("@")[0]).trim(),
       email: invitation.email,
       phoneNumber: (phoneNumber || "+10000000000").trim(),
@@ -1142,8 +1304,6 @@ export async function acceptAdminInvitationHandler(req: Request, res: Response) 
       error: { code: "INVITATION_FAILED", message: "Failed provisioning invited administrator account." }
     });
   }
-
-  await markInvitationAccepted(invitation.id, targetUser.id);
   await insertAuditLog({
     actorId: targetUser.id,
     actorEmail: targetUser.email,

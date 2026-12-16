@@ -14,7 +14,8 @@ interface SimulationConfig {
   company: string;
   role: string;
   jdText: string;
-  style: "technical" | "behavioral" | "hybrid";
+  style: "behavioral" | "technical" | "system_design" | "coding" | "leadership" | "hybrid" | "custom";
+  customStyleFocus?: string;
   difficulty: "Entry" | "Mid" | "Senior" | "Expert";
   seniorityLevel?: string;
   persona: "mentor" | "architect" | "product_leader";
@@ -97,6 +98,9 @@ export function useInterviewFlow({
           role: config.role,
           companyName: config.company,
           style: config.style,
+          ...(config.style === "custom" && config.customStyleFocus
+            ? { customStyleFocus: config.customStyleFocus }
+            : {}),
           difficulty: config.difficulty,
           ...(config.seniorityLevel ? { seniorityLevel: config.seniorityLevel } : {}),
           persona: config.persona,
@@ -130,7 +134,7 @@ export function useInterviewFlow({
     answerText: string,
     followUpMeta?: { followUpQuestion?: string; followUpGap?: string }
   ) => {
-    if (!activeSessionQuestions) return;
+    if (!activeSessionQuestions || currentQuestionIndex < 0 || currentQuestionIndex >= activeSessionQuestions.length) return;
     const currentQ = activeSessionQuestions[currentQuestionIndex];
     const newAnswer: QAHistory = {
       questionId: currentQ.id,
@@ -148,7 +152,8 @@ export function useInterviewFlow({
     answerText: string,
     followUpMeta?: { followUpQuestion?: string; followUpGap?: string }
   ) => {
-    if (!activeSessionQuestions) return;
+    if (!activeSessionQuestions || isEvaluationLoading) return;
+    if (currentQuestionIndex < 0 || currentQuestionIndex >= activeSessionQuestions.length) return;
 
     const currentQ = activeSessionQuestions[currentQuestionIndex];
     const finalAnswers: QAHistory[] = [

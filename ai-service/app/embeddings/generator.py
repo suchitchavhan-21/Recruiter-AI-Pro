@@ -31,6 +31,8 @@ class EmbeddingGenerator:
                 self._client = genai.Client(api_key=self.api_key)
                 self._is_gemini_active = True
             except Exception as e:
+                if settings.NODE_ENV == "production":
+                    raise EmbeddingServiceError(f"Failed to initialize Gemini embedding client in production: {e}") from e
                 print(f"[EMBEDDING INIT] Warning: Could not initialize Google GenAI client ({e}). Using offline test fallback.")
                 self._is_gemini_active = False
 

@@ -5,6 +5,7 @@ import {
   sanitizeEditorHtml,
   structuredTextToEditorHtml
 } from "./resumeDocument.service";
+import { transcribeScannedPdfWithGemini } from "./gemini.service";
 
 const PDF_MAGIC = Buffer.from("%PDF-", "ascii");
 const ZIP_MAGIC_PREFIX = Buffer.from([0x50, 0x4b]); // PK
@@ -82,8 +83,11 @@ function extractReadableTextFromLegacyDoc(buffer: Buffer): string {
   return joined;
 }
 
-async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount: number }> {
+async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount: number; ocrUsed: boolean }> {
   assertValidPdfMagic(buffer);
+  let extractedText = "";
+  let pageCount = 1;
+
   try {
     const pdfParseModule: any = await import("pdf-parse");
     if (typeof pdfParseModule.PDFParse === "function") {
@@ -91,10 +95,10 @@ async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount
       try {
         const result = await parser.getText();
         if (result?.text && result.text.trim()) {
-          const pageCount = Array.isArray(result.pages)
+          extractedText = result.text;
+          pageCount = Array.isArray(result.pages)
             ? result.pages.length
             : Number(result.total || result.numpages || 1) || 1;
-          return { text: result.text, pageCount };
         }
       } finally {
         await parser.destroy().catch(() => {});
@@ -104,7 +108,8 @@ async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount
       if (typeof legacyPdfParse === "function") {
         const data = await legacyPdfParse(buffer);
         if (data?.text && data.text.trim()) {
-          return { text: data.text, pageCount: Number(data.numpages || 1) || 1 };
+          extractedText = data.text;
+          pageCount = Number(data.numpages || 1) || 1;
         }
       }
     }
@@ -112,9 +117,50 @@ async function parsePdfBuffer(buffer: Buffer): Promise<{ text: string; pageCount
     console.error("[FILE PARSE] PDF parsing error:", err);
   }
 
+  if (extractedText.trim().length >= 50) {
+    return { text: extractedText, pageCount, ocrUsed: false };
+  }
+
+  // Fallback for valid %PDF- documents containing scanned image-only pages when Gemini is configured
+  try {
+    const ocrText = await transcribeScannedPdfWithGemini(buffer);
+    if (ocrText.trim().length >= 30) {
+      return { text: ocrText, pageCount, ocrUsed: true };
+    }
+  } catch {
+    // Fail closed with explicit scanned-PDF error below if OCR is unavailable or fails
+  }
+
+  if (extractedText.trim().length > 0) {
+    return { text: extractedText, pageCount, ocrUsed: false };
+  }
+
   throw new Error(
     "Unable to extract selectable text from PDF document. Ensure it is not a scanned image-only or corrupted binary PDF."
   );
+}
+
+function parseRtfBuffer(buffer: Buffer): string {
+  const raw = buffer.toString("latin1");
+  if (!raw.trimStart().startsWith("{\\rtf")) {
+    throw new Error("Invalid RTF file header: document must begin with {\\rtf.");
+  }
+  let stripped = raw
+    .replace(/\{\\\*\\[^}]*\}/g, " ")
+    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|pict|object)[^{}]*(?:\{[^{}]*\}[^{}]*)*\}/gi, " ");
+  stripped = stripped
+    .replace(/\\par\b|\\line\b/gi, "\n")
+    .replace(/\\tab\b/gi, " ")
+    .replace(/\\bullet\b/gi, "- ")
+    .replace(/\\'([0-9a-fA-F]{2})/g, (_m, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\u(-?\d+)\??/g, (_m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) ? String.fromCodePoint(n < 0 ? n + 65536 : n) : "";
+    })
+    .replace(/\\([{}\\])/g, "$1")
+    .replace(/\\[a-zA-Z]+-?\d*\s?/g, "")
+    .replace(/[{}]/g, "");
+  return stripped.trim();
 }
 
 async function parseDocxBuffer(buffer: Buffer): Promise<{
@@ -160,13 +206,16 @@ export function detectResumeFormat(
   if (normalizedMime === "application/msword" || lowerName.endsWith(".doc")) {
     return { format: "doc", extension: "doc" };
   }
+  if (normalizedMime === "application/rtf" || normalizedMime === "text/rtf" || lowerName.endsWith(".rtf")) {
+    return { format: "rtf", extension: "rtf" };
+  }
   if (normalizedMime === "text/markdown" || lowerName.endsWith(".md")) {
     return { format: "md", extension: "md" };
   }
   if (normalizedMime === "text/plain" || lowerName.endsWith(".txt")) {
     return { format: "txt", extension: "txt" };
   }
-  throw new Error("Unsupported document format. Accepted formats: PDF, DOCX, DOC, TXT, or MD.");
+  throw new Error("Unsupported document format. Accepted formats: PDF, DOCX, DOC, RTF, TXT, or MD.");
 }
 
 export interface ExtractedDocument {
@@ -175,6 +224,7 @@ export interface ExtractedDocument {
   format: ResumeDocumentFormat;
   extension: string;
   pageCount: number;
+  ocrUsed?: boolean;
   wordCount: number;
   charCount: number;
   mimeType: string;
@@ -196,12 +246,14 @@ export async function extractDocumentText(
   let extractedText = "";
   let extractedHtml = "";
   let pageCount = 1;
+  let ocrUsed = false;
   let structureMetadata: ExtractedDocument["structureMetadata"];
 
   if (format === "pdf") {
     const pdfRes = await parsePdfBuffer(buffer);
     extractedText = pdfRes.text;
     pageCount = pdfRes.pageCount;
+    ocrUsed = pdfRes.ocrUsed;
   } else if (format === "docx") {
     const docxRes = await parseDocxBuffer(buffer);
     extractedText = docxRes.text;
@@ -209,6 +261,8 @@ export async function extractDocumentText(
     structureMetadata = docxRes.structure;
   } else if (format === "doc") {
     extractedText = extractReadableTextFromLegacyDoc(buffer);
+  } else if (format === "rtf") {
+    extractedText = parseRtfBuffer(buffer);
   } else {
     extractedText = assertValidPlainText(buffer);
   }
@@ -238,6 +292,7 @@ export async function extractDocumentText(
     format,
     extension,
     pageCount,
+    ...(ocrUsed ? { ocrUsed: true } : {}),
     wordCount: words,
     charCount: sanitized.length,
     mimeType: normalizedMime || mimeType,

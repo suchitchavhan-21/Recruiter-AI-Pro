@@ -359,12 +359,20 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
   }, [adminFetch, currentUser, userSearch, userRoleFilter, userStatusFilter, auditSearch, auditResultFilter]);
 
   useEffect(() => {
-    void loadConsoleData();
-  }, [loadConsoleData]);
+    if (!userSearch && !auditSearch) {
+      void loadConsoleData();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void loadConsoleData();
+    }, 200);
+    return () => window.clearTimeout(timer);
+  }, [loadConsoleData, userSearch, auditSearch]);
 
   const handleStepUpSubmit = async (password: string, mfaCode?: string) => {
     setStepUpSubmitting(true);
     setStepUpError("");
+    let issuedToken = "";
     try {
       const res = await apiFetch("/api/admin/me/step-up", {
         method: "POST",
@@ -375,20 +383,27 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
       if (!res.ok || !data.stepUpToken) {
         throw new Error(data?.error?.message || "Re-authentication failed.");
       }
-      setStepUpToken(data.stepUpToken);
+      issuedToken = data.stepUpToken;
+      setStepUpToken(issuedToken);
       setStepUpOpen(false);
-      if (pendingRetry) {
-        const fn = pendingRetry;
-        setPendingRetry(null);
-        await fn(data.stepUpToken);
-      } else {
-        setNotice("Identity confirmed for elevated operations (valid 10 minutes).");
-      }
     } catch (err: any) {
       setStepUpError(err?.message || "Step-up verification failed.");
-    } finally {
       setStepUpSubmitting(false);
+      return;
     }
+
+    if (pendingRetry) {
+      const fn = pendingRetry;
+      setPendingRetry(null);
+      try {
+        await fn(issuedToken);
+      } catch (retryErr: any) {
+        setError(retryErr?.message || "Administrative action failed after step-up.");
+      }
+    } else {
+      setNotice("Identity confirmed for elevated operations (valid 10 minutes).");
+    }
+    setStepUpSubmitting(false);
   };
 
   const alerts = useMemo<AlertSummaryItem[]>(() => {
@@ -757,7 +772,7 @@ export default function AdminPanel({ currentUser, onNavigateHome, onLogout }: Ad
                       document.body.appendChild(a);
                       a.click();
                       document.body.removeChild(a);
-                      URL.revokeObjectURL(objUrl);
+                      window.setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
                       const rowCount = Math.max(0, csvText.split("\n").length - 1);
                       return { stepUpRequired: false as const, count: rowCount };
                     }

@@ -4,6 +4,7 @@ import { AppTab, parseAppRoute, routeToPath } from "./lib/router";
 import { InterviewSession, isClientAdminRole } from "./types";
 import { useAuthWorkspace } from "./hooks/useAuthWorkspace";
 import { useInterviewFlow } from "./hooks/useInterviewFlow";
+import { broadcastAuthEvent } from "./lib/api";
 
 import Sidebar from "./components/Sidebar";
 import BottomNav from "./components/BottomNav";
@@ -217,6 +218,9 @@ export default function App() {
             );
             if (isAdminLogin && !deepLinkedInterviewId) {
               navigateTo("admin");
+            }
+            if ((loggedInUser as any)?.id) {
+              broadcastAuthEvent("login", (loggedInUser as any).id);
             }
             void workspace.checkActiveAuthSession(deepLinkedInterviewId);
           }}

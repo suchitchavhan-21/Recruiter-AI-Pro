@@ -2222,4 +2222,298 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
       assert.ok(apiRequests.some((r) => r.url.includes("/export?variant=edited&format=same")));
     });
   });
+
+  it("StudyHub generates pre-interview JD Study Roadmap, InterviewWizard preserves custom style, and AnalyticsView shows rubric math", async () => {
+    // 1. StudyHub JD Study Roadmap
+    let capturedStudyBody: any = null;
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/interviews/study-topics") && init?.method === "POST") {
+        capturedStudyBody = JSON.parse(String(init.body || "{}"));
+        return new Response(
+          JSON.stringify({
+            success: true,
+            studyPlan: {
+              roleTitle: "Senior Backend Engineer",
+              seniorityLevel: "Senior",
+              summary: "Focus on idempotent services and observability.",
+              recommendedStudyOrder: ["Idempotent APIs"],
+              handsOnDrills: ["Build outbox consumer"],
+              mustKnowTopics: [
+                {
+                  id: "t-1",
+                  topic: "Distributed Idempotency",
+                  priority: "Core",
+                  currentTechStandard: "2026 Outbox + OpenTelemetry",
+                  whyItMatters: "Prevents duplicate side effects on retry.",
+                  keyConcepts: ["Idempotency Key", "Outbox"],
+                  studyChecklist: ["Compare at-least-once vs exactly-once"],
+                  sampleQuestion: "How do you design an idempotent charge handler?",
+                  structuredStudyGuide: "Store key atomically with domain write."
+                }
+              ]
+            }
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.endsWith("/api/analytics")) {
+        return new Response(
+          JSON.stringify({
+            analytics: {
+              totalInterviews: 0,
+              averageScore: 0,
+              bestScore: 0,
+              resumeScore: 0,
+              currentStreak: 0,
+              competencies: []
+            }
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(StudyHub, {
+        currentUser: null,
+        savedStarStories: [],
+        onSaveStarStory: async () => true,
+        onDeleteStarStory: async () => {}
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /JD Study Roadmap/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Paste the full job description/i), {
+      target: { value: "Senior Backend Engineer building distributed payment APIs with Go and Kafka." }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Generate JD Study Roadmap/i }));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText("Distributed Idempotency"));
+      assert.ok(screen.getByText(/2026 Outbox \+ OpenTelemetry/i));
+      assert.ok(capturedStudyBody?.jd.includes("distributed payment APIs"));
+    });
+    cleanup();
+
+    // 2. InterviewWizard preserves Any / Custom Format + focus
+    let customLaunchCfg: any = null;
+    render(
+      React.createElement(InterviewWizard, {
+        isAnalyzing: false,
+        sessionsHistory: [],
+        onStartSimulation: (cfg) => {
+          customLaunchCfg = cfg;
+        }
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Google/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i })); // Step 2
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i })); // Step 3
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i })); // Step 4
+    fireEvent.click(screen.getByRole("button", { name: /Any \/ Custom Format/i }));
+    fireEvent.change(screen.getByLabelText(/Custom Interview Format/i), {
+      target: { value: "Clinical Product Case Study" }
+    });
+    for (let step = 4; step < 8; step++) {
+      fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Begin Simulation/i }));
+    assert.equal(customLaunchCfg?.style, "custom");
+    assert.equal(customLaunchCfg?.customStyleFocus, "Clinical Product Case Study");
+    cleanup();
+
+    // 3. AnalyticsView Performance tab exposes rubric & matrix methodology card
+    render(
+      React.createElement(AnalyticsView, {
+        currentUser: null,
+        sessionsHistory: [],
+        onStartInterview: () => {}
+      })
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Performance/i }));
+    assert.ok(screen.getByText(/How Interview Performance & Competency Matrix Work/i));
+    assert.ok(screen.getByText(/Per-Question Scoring/i));
+  });
+
+  it("StudyHub Learn From Scratch tab creates C++ path, loads interactive lesson, grades practice, and launches mock interview", async () => {
+    const lessonPayload = {
+      id: "les-1",
+      pathId: "path-1",
+      moduleIndex: 0,
+      title: "Stack Memory & RAII",
+      status: "in_progress",
+      bestScore: 0,
+      attemptsCount: 0,
+      lessonContent: {
+        plainIntuition: "RAII ties cleanup directly to variable scope exit.",
+        realWorldAnalogy: "Leaving a library checks your book automatically at the exit gate.",
+        coreBlocks: [
+          {
+            heading: "Smart Pointer Cleanup",
+            explanation: "unique_ptr frees memory deterministically.",
+            exampleCode: "auto p = std::make_unique<int>(7);",
+            codeLanguage: "cpp",
+            walkthrough: "Destructor runs when leaving scope."
+          }
+        ],
+        commonMistakes: ["Using raw delete everywhere"],
+        practiceChecks: [
+          {
+            prompt: "Why is RAII safer than manual delete?",
+            kind: "conceptual",
+            expectedFocus: "Exception-safe automatic cleanup",
+            hint: "Think about exceptions skipping manual cleanup."
+          }
+        ]
+      }
+    };
+
+    const pathPayload = {
+      id: "path-1",
+      topic: "Modern C++",
+      startingLevel: "absolute_beginner",
+      goal: "Pass C++ systems interviews",
+      summary: "Beginner-friendly C++ path.",
+      modulesOutline: [
+        {
+          moduleIndex: 0,
+          title: "Stack Memory & RAII",
+          objective: "Understand scope-bound cleanup.",
+          prerequisites: [],
+          keyConcepts: ["RAII", "unique_ptr"],
+          estimatedMinutes: 20
+        }
+      ],
+      progressPercent: 0,
+      currentModuleIndex: 0,
+      updatedAt: "2026-12-16T10:00:00Z"
+    };
+
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/learn/paths") && (!init?.method || init.method === "GET")) {
+        return new Response(JSON.stringify({ success: true, paths: [] }), { status: 200 });
+      }
+      if (url.endsWith("/api/learn/paths") && init?.method === "POST") {
+        return new Response(JSON.stringify({ success: true, path: pathPayload, lessons: [lessonPayload] }), {
+          status: 201
+        });
+      }
+      if (url.includes("/modules/0/generate")) {
+        return new Response(JSON.stringify({ success: true, cached: false, lesson: lessonPayload, attempts: [] }), {
+          status: 200
+        });
+      }
+      if (url.includes("/attempt")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            attempt: {
+              id: "att-1",
+              promptIndex: 0,
+              promptText: "Why is RAII safer than manual delete?",
+              userAnswer: "Destructors run even during exceptions.",
+              score: 92,
+              aiFeedback: {
+                score: 92,
+                isCorrect: true,
+                conceptGaps: [],
+                socraticHint: "Clear explanation!",
+                modelExplanation: "Stack unwinding guarantees deterministic destructor calls."
+              },
+              createdAt: "2026-12-16T10:01:00Z"
+            },
+            lesson: { ...lessonPayload, status: "mastered", bestScore: 92, attemptsCount: 1 },
+            path: { ...pathPayload, progressPercent: 100 }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch);
+
+    let interviewHandoff: { company: string; role: string } | null = null;
+    render(
+      React.createElement(StudyHub, {
+        currentUser: null,
+        savedStarStories: [],
+        onSaveStarStory: async () => true,
+        onDeleteStarStory: async () => {},
+        onUseTemplate: (company, role) => {
+          interviewHandoff = { company, role };
+        }
+      })
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Learn From Scratch/i }));
+    fireEvent.click(screen.getByRole("button", { name: /C\+\+ from Scratch/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start Path/i }));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/RAII ties cleanup directly to variable scope exit/i));
+      assert.ok(screen.getByText(/std::make_unique/i));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Active Recall Check/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Write your explanation or short code answer/i), {
+      target: { value: "Destructors run automatically even on exception unwinding." }
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check My Understanding/i }));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Passed · 92\/100/i));
+      assert.ok(screen.getByText(/100% Mastered/i));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Test Mastery in Mock Interview/i }));
+    assert.equal((interviewHandoff as { company: string; role: string } | null)?.role, "Modern C++");
+  });
+
+  it("AUD-14: applySuggestionToEditorHtml preserves $100K/$& literals and htmlToPlainTextClient avoids double HTML entity unescaping", async () => {
+    const { applySuggestionToEditorHtml, htmlToPlainTextClient } = await import("../resume-scanner/editorUtils");
+    const baseHtml = "<p>Managed cloud migrations &amp; reduced spend across core services.</p>";
+    const res = applySuggestionToEditorHtml(baseHtml, {
+      before: "Managed cloud migrations & reduced spend",
+      after: "Led cloud migrations, saving $100K & $& overhead"
+    });
+    assert.equal(res.applied, true);
+    assert.ok(res.nextHtml.includes("$100K &amp; $&amp; overhead"));
+    assert.equal(htmlToPlainTextClient("<p>&amp;lt;script&amp;gt;</p>"), "&lt;script&gt;");
+  });
+
+  it("AUTH-04 & AUTH-08: apiFetch notifies session invalidation on failed refresh and skips refresh retry on /api/logout", async () => {
+    let refreshAttempts = 0;
+    let invalidatedEvents = 0;
+    const listener = () => {
+      invalidatedEvents += 1;
+    };
+    dom.window.addEventListener("recruiter:session-invalidated", listener);
+
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/csrf-token")) {
+        return new Response(JSON.stringify({ csrfToken: "csrf-test-1" }), { status: 200 });
+      }
+      if (url.endsWith("/api/auth/refresh")) {
+        refreshAttempts += 1;
+        return new Response(JSON.stringify({ error: { code: "SESSION_REVOKED" } }), { status: 401 });
+      }
+      return new Response(JSON.stringify({ error: { code: "TOKEN_EXPIRED" } }), { status: 401 });
+    }) as typeof fetch);
+
+    try {
+      const logoutRes = await apiFetch("/api/logout", { method: "POST" });
+      assert.equal(logoutRes.status, 401);
+      assert.equal(refreshAttempts, 0);
+
+      const protectedRes = await apiFetch("/api/profile");
+      assert.equal(protectedRes.status, 401);
+      assert.equal(refreshAttempts, 1);
+      assert.equal(invalidatedEvents, 1);
+    } finally {
+      dom.window.removeEventListener("recruiter:session-invalidated", listener);
+    }
+  });
 });

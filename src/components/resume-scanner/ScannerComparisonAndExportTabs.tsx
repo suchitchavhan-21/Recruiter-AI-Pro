@@ -27,7 +27,7 @@ interface ScannerComparisonAndExportTabsProps {
   isExporting: boolean;
   handleOptimizeAll: () => void;
   handleRescanRevisedText: () => void;
-  onExportDocument: (variant: "edited" | "original", format: "same" | "pdf" | "docx" | "txt" | "md") => void;
+  onExportDocument: (variant: "edited" | "original", format: "same" | "pdf" | "docx" | "rtf" | "txt" | "md") => void;
   onOpenEditor: () => void;
   originalScrollRef: React.RefObject<HTMLDivElement | null>;
   optimizedScrollRef: React.RefObject<HTMLDivElement | null>;
@@ -376,6 +376,8 @@ export default function ScannerComparisonAndExportTabs({
                 ? "Generates a clean multi-page ATS PDF from your saved edits while avoiding coordinate text overlap."
                 : originalFormat === "doc"
                 ? "Legacy binary .doc cannot be edited safely in-place; downloads your edited document as clean .DOCX."
+                : originalFormat === "rtf"
+                ? "Exports your edited document directly as a clean .RTF rich text document with headings and lists."
                 : "Exports your edited document in its original text format."}
             </p>
           </div>

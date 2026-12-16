@@ -5,6 +5,12 @@ import { searchLocalRAG } from "./ragLocal.service";
 import type { DeterministicATSMetrics } from "./atsParser.service";
 import { findTargetRoleSpec, getSenioritySpec } from "../../data/targetRoles";
 import { getPlatformSettings } from "../db/repository";
+import type {
+  LearningAttemptFeedback,
+  LearningLessonContent,
+  LearningModuleOutline,
+  LearningStartingLevel
+} from "../db/schema";
 
 let aiClient: GoogleGenAI | null = null;
 let testClientOverride: GoogleGenAI | null = null;
@@ -177,6 +183,15 @@ const ANTI_INJECTION_SYSTEM_GUARD =
 // 1. JOB DESCRIPTION ANALYSIS & QUESTION GENERATOR
 // ----------------------------------------------------
 
+export type InterviewStyleOption =
+  | "technical"
+  | "behavioral"
+  | "system_design"
+  | "coding"
+  | "leadership"
+  | "hybrid"
+  | "custom";
+
 export interface JDAnalysisResult {
   difficulty: "Entry" | "Mid" | "Senior" | "Expert";
   skills: string[];
@@ -185,7 +200,7 @@ export interface JDAnalysisResult {
   questions: Array<{
     id: number;
     text: string;
-    type: "technical" | "behavioral";
+    type: "technical" | "behavioral" | "coding" | "system-design" | "leadership" | "situational";
     expectedFocus: string;
   }>;
 }
@@ -217,7 +232,8 @@ export function buildJDAnalysisRequestConfig(params: {
   jd: string;
   role?: string;
   companyName?: string;
-  style?: "technical" | "behavioral" | "hybrid";
+  style?: InterviewStyleOption;
+  customStyleFocus?: string;
   difficulty?: "Entry" | "Mid" | "Senior" | "Expert";
   seniorityLevel?: string;
   persona?: string;
@@ -226,16 +242,33 @@ export function buildJDAnalysisRequestConfig(params: {
   resumeGaps?: string[];
   ragContext?: string;
 }) {
-  const companyContext = params.companyName ? `at '${params.companyName}'` : "at a technology firm";
+  const companyContext = params.companyName ? `at '${params.companyName}'` : "at an organization";
   const roleContext = params.role ? `for '${params.role}' ` : "";
   const roleSpec = findTargetRoleSpec(params.role);
   const senioritySpec = params.seniorityLevel ? getSenioritySpec(params.seniorityLevel) : null;
-  const styleDirective =
-    params.style === "technical"
-      ? "Interview Focus: Emphasize technical systems, architecture, and engineering depth."
-      : params.style === "behavioral"
-      ? "Interview Focus: Emphasize STAR behavioral, ownership, leadership, and conflict resolution."
-      : "Interview Focus: Balance technical architecture depth with STAR behavioral ownership.";
+  const sanitizedCustomStyle = (params.customStyleFocus || "").trim().slice(0, 300);
+
+  let styleDirective = "Interview Focus: Balance core domain/technical depth with STAR behavioral ownership.";
+  if (params.style === "technical") {
+    styleDirective =
+      'Interview Focus: Conduct a deep technical core interview (question types "technical"). Test runtime fundamentals, internals, debugging, and applied skills from the JD.';
+  } else if (params.style === "behavioral") {
+    styleDirective =
+      'Interview Focus: Conduct a STAR behavioral interview (question types "behavioral"). Test past ownership, conflict resolution, failure retrospectives, and stakeholder alignment.';
+  } else if (params.style === "coding") {
+    styleDirective =
+      'Interview Focus: Conduct a live coding & problem-solving interview (question types "coding"). Focus on concrete algorithms, data structures, time/space complexity, and edge cases.';
+  } else if (params.style === "system_design") {
+    styleDirective =
+      'Interview Focus: Conduct an end-to-end system design interview (question types "system-design"). Probe scale estimation, storage partitioning, caching, queues, and fault tolerance.';
+  } else if (params.style === "leadership") {
+    styleDirective =
+      'Interview Focus: Conduct an engineering/product leadership & execution interview (question types "leadership" and "situational"). Assess cross-team roadmap trade-offs, mentoring, and incident command.';
+  } else if (params.style === "custom" || sanitizedCustomStyle) {
+    styleDirective = `Interview Focus: Tailor ALL 5 questions directly to this custom interview format/domain: "${
+      sanitizedCustomStyle || "Role-specific domain scenario & case evaluation"
+    }". Adapt domain vocabulary accurately (e.g., engineering, product case, HR screen, consulting, finance, marketing, security, or operations) using question types from ["technical", "behavioral", "coding", "system-design", "leadership", "situational"].`;
+  }
   const difficultyDirective = params.difficulty ? `Target Difficulty: ${params.difficulty}.` : "";
   const levelDirective = senioritySpec
     ? `Target Seniority Calibration (${senioritySpec.label}): ${senioritySpec.atsExpectation}`
@@ -268,7 +301,7 @@ export function buildJDAnalysisRequestConfig(params: {
 
   const systemInstruction = [
     ANTI_INJECTION_SYSTEM_GUARD,
-    `You are an Executive Technical Recruiter designing 5 realistic interview questions ${roleContext}${companyContext}.`,
+    "You are an Executive Technical Recruiter designing 5 realistic interview questions for the role and company provided in the untrusted metadata block below.",
     personaDirective,
     styleDirective,
     difficultyDirective,
@@ -281,6 +314,7 @@ export function buildJDAnalysisRequestConfig(params: {
     .filter(Boolean)
     .join(" ");
 
+  const targetMetaBlock = `Target Context:\n${wrapUntrustedInput("untrusted_role", params.role || "Senior Software Engineer", 200)}\n${wrapUntrustedInput("untrusted_company", params.companyName || "Technology Organization", 200)}`;
   const resumeBlock = params.resumeContext?.trim()
     ? `\nCandidate Resume Context (probe claimed skills and address skill gaps):\n${wrapUntrustedInput("untrusted_resume_context", params.resumeContext, 4000)}`
     : "";
@@ -292,7 +326,7 @@ export function buildJDAnalysisRequestConfig(params: {
     ? `\nRelevant Knowledge Snippets:\n${wrapUntrustedInput("untrusted_knowledge_context", params.ragContext, 3000)}`
     : "";
 
-  const contents = `Analyze the following untrusted job description and generate 5 structured interview questions.\n${wrapUntrustedInput("untrusted_job_description", params.jd, 15000)}${resumeBlock}${gapsBlock}${ragBlock}`;
+  const contents = `Analyze the following untrusted job description and generate 5 structured interview questions.\n${targetMetaBlock}\n${wrapUntrustedInput("untrusted_job_description", params.jd, 15000)}${resumeBlock}${gapsBlock}${ragBlock}`;
 
   return {
     systemInstruction,
@@ -305,7 +339,8 @@ export async function analyzeJobDescription(params: {
   jd: string;
   role?: string;
   companyName?: string;
-  style?: "technical" | "behavioral" | "hybrid";
+  style?: InterviewStyleOption;
+  customStyleFocus?: string;
   difficulty?: "Entry" | "Mid" | "Senior" | "Expert";
   seniorityLevel?: string;
   persona?: string;
@@ -316,7 +351,12 @@ export async function analyzeJobDescription(params: {
   resumeGaps?: string[];
 }): Promise<JDAnalysisResult> {
   let localRagSnippets = "";
-  if (params.useRagContext !== false) {
+  const hasSpecializedStyle =
+    Boolean(params.customStyleFocus?.trim()) ||
+    (params.style && !["technical", "behavioral", "hybrid"].includes(params.style));
+
+  if (params.useRagContext !== false && !hasSpecializedStyle) {
+    let usedPythonRag = false;
     try {
       const ragResult = await callPythonRAGGenerateInterview({
         jd: params.jd,
@@ -328,6 +368,7 @@ export async function analyzeJobDescription(params: {
       });
 
       if (ragResult && ragResult.questions && Array.isArray(ragResult.questions) && ragResult.questions.length >= 3) {
+        usedPythonRag = true;
         return {
           difficulty: ragResult.difficulty || params.difficulty || "Senior",
           skills: ragResult.skills || ["System Design", "Problem Solving"],
@@ -342,6 +383,9 @@ export async function analyzeJobDescription(params: {
       }
     } catch (ragErr) {
       console.warn("[RAG CALL NOTE] Falling back to Node Gemini pipeline:", ragErr);
+    }
+
+    if (!usedPythonRag) {
       try {
         const localHits = searchLocalRAG(`${params.role || ""} ${params.jd.slice(0, 400)}`, 3, params.ownerId);
         if (localHits.results.length > 0) {
@@ -375,14 +419,28 @@ export async function analyzeJobDescription(params: {
     }
 
     const validDifficulties = new Set(["Entry", "Mid", "Senior", "Expert"]);
+    const validQTypes = new Set(["technical", "behavioral", "coding", "system-design", "leadership", "situational"]);
     parsed.difficulty = validDifficulties.has(parsed.difficulty) ? parsed.difficulty : (params.difficulty || "Senior");
     parsed.modelUsed = usedModel;
-    parsed.questions = parsed.questions.map((q, idx) => ({
-      id: typeof q.id === "number" ? q.id : idx + 1,
-      text: String(q.text || ""),
-      type: q.type === "behavioral" ? "behavioral" : "technical",
-      expectedFocus: String(q.expectedFocus || "Technical depth and clarity")
-    }));
+    parsed.questions = parsed.questions.map((q, idx) => {
+      const normalizedType = String(q.type || "").toLowerCase().trim();
+      const fallbackType =
+        params.style === "coding"
+          ? "coding"
+          : params.style === "system_design"
+          ? "system-design"
+          : params.style === "leadership"
+          ? "leadership"
+          : params.style === "behavioral"
+          ? "behavioral"
+          : "technical";
+      return {
+        id: typeof q.id === "number" ? q.id : idx + 1,
+        text: String(q.text || ""),
+        type: (validQTypes.has(normalizedType) ? normalizedType : fallbackType) as JDAnalysisResult["questions"][number]["type"],
+        expectedFocus: String(q.expectedFocus || "Domain depth and structured clarity")
+      };
+    });
 
     return parsed;
   } catch (err: any) {
@@ -433,12 +491,13 @@ export function buildFollowUpRequestConfig(params: {
       : "";
 
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
-You are a skeptical Staff Engineer / Panel Interviewer conducting a real-time follow-up probe for a ${params.role} candidate.
+You are a skeptical Staff Engineer / Panel Interviewer conducting a real-time follow-up probe for the target role described in the untrusted data block.
 Given the original question and the candidate's response, identify ONE concrete unverified claim, missing bottleneck, missing metric, or unaddressed skill gap, and ask ONE sharp, realistic follow-up question.`;
 
-  const contents = `Original Question: ${params.questionText}
-Expected Focus: ${params.expectedFocus || "Architectural depth, concrete metrics, and trade-offs"}
-Persona: ${params.persona || "architect"}${gapHint}
+  const contents = `Target Role: ${wrapUntrustedInput("untrusted_role", params.role, 200)}
+Original Question: ${wrapUntrustedInput("untrusted_question", params.questionText, 2000)}
+Expected Focus: ${wrapUntrustedInput("untrusted_focus", params.expectedFocus || "Architectural depth, concrete metrics, and trade-offs", 500)}
+Persona: ${wrapUntrustedInput("untrusted_persona", params.persona || "architect", 60)}${gapHint}
 ${wrapUntrustedInput("untrusted_candidate_answer", params.answerText, 6000)}`;
 
   return { systemInstruction, contents, responseSchema: FOLLOW_UP_SCHEMA };
@@ -594,25 +653,30 @@ export function buildInterviewEvalRequestConfig(params: {
 }) {
   const count = params.interviewerCount || 1;
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
-You are an objective Hiring Committee Chairperson evaluating a ${params.role} candidate at ${params.company} (${params.difficulty} level).
+You are an objective Hiring Committee Chairperson evaluating a candidate transcript against an executive rubric.
 Rubric:
-1. Score each answer 0-100 strictly on technical correctness, quantified impact, edge-case awareness, and STAR clarity (do NOT reward length or keyword stuffing without substance). Skipped/empty answers score 0-10.
+1. Score each answer 0-100 strictly on technical/domain correctness, quantified impact, edge-case awareness, and STAR clarity (do NOT reward length or keyword stuffing without substance). Skipped/empty answers score 0-10.
 2. overallScore must equal the arithmetic mean of questionBreakdown scores.
 3. overallRating: >=85 "Strong Hire", 70-84 "Lean Hire", <70 "No Hire".
-${count > 1 ? "4. Provide calibrated panelFeedback for hr, technical, and hiringManager." : ""}`;
+4. MANDATORY STRUCTURED MODEL ANSWERS: For EVERY question in questionBreakdown (including any Adaptive Follow-Up Probe asked), provide a clear, multi-line structured benchmark "modelAnswer" using concise headers:
+   - For behavioral/leadership/situational questions: "Situation: ...\\nTask: ...\\nAction: ...\\nResult: ..."
+   - For technical/coding/system-design questions: "Core Approach: ...\\nArchitecture / Complexity: ...\\nTrade-offs & Edge Cases: ...\\nMeasurable Impact: ..."
+${count > 1 ? "5. Provide calibrated panelFeedback for hr, technical, and hiringManager." : ""}`;
 
   const transcript = params.qaPairs
     .map((qa, i) => {
       const followUpLine = qa.followUpQuestion
         ? `\nAdaptive Follow-Up Probe Asked: ${wrapUntrustedInput("untrusted_followup_prompt", qa.followUpQuestion, 1000)}`
         : "";
-      return `### Question ${i + 1} (${qa.type})\nPrompt: ${qa.questionText}${followUpLine}\n${wrapUntrustedInput("untrusted_candidate_answer", qa.answerText || "(No response)", 6000)}`;
+      return `### Question ${i + 1} (${wrapUntrustedInput("untrusted_q_type", qa.type, 50)})\nPrompt: ${wrapUntrustedInput("untrusted_question", qa.questionText, 2000)}${followUpLine}\n${wrapUntrustedInput("untrusted_candidate_answer", qa.answerText || "(No response)", 6000)}`;
     })
     .join("\n\n");
 
+  const targetContext = `${wrapUntrustedInput("untrusted_role", params.role, 200)} | ${wrapUntrustedInput("untrusted_company", params.company, 200)} | ${wrapUntrustedInput("untrusted_difficulty", params.difficulty, 50)}`;
+
   return {
     systemInstruction,
-    contents: `Evaluate the following interview transcript strictly against the rubric:\n\n${transcript}`,
+    contents: `Evaluate the following interview transcript strictly against the rubric for target context (${targetContext}):\n\n${transcript}`,
     responseSchema: INTERVIEW_EVAL_SCHEMA
   };
 }
@@ -636,16 +700,22 @@ export function sanitizeInterviewEvaluation(
     answerText: ""
   }));
 
+  const idealAnswersList = Array.isArray(parsed.idealAnswers) ? parsed.idealAnswers : [];
   const questionBreakdown = sourceItems.map((qa, i) => {
     const q = rawBreakdown[i] || rawBreakdown.find((item) => item.questionText === qa.questionText);
     const metric = answerMetrics[i] || { isEmpty: false };
     let qScore = Number(q?.score);
     if (!Number.isFinite(qScore)) qScore = metric.isEmpty ? 0 : 50;
     if (metric.isEmpty) qScore = Math.min(qScore, 5);
+    const rawModelAnswer = (q?.modelAnswer || "").trim() || (idealAnswersList[i] || "").trim();
+    const isBehav = qa.type === "behavioral" || qa.type === "leadership" || qa.type === "situational";
+    const fallbackStructuredAnswer = isBehav
+      ? `Situation: Frame the team goal and operational constraints behind "${qa.questionText}".\nTask: Clarify your direct ownership.\nAction: Detail concrete decisions, collaboration, and trade-offs taken.\nResult: State measurable outcome metrics.`
+      : `Core Approach: Define the direct solution architecture or algorithm for "${qa.questionText}".\nTrade-offs & Edge Cases: Address failure modes, latency, and scaling bottlenecks.\nMeasurable Impact: Quantify verification and production results.`;
     return {
       questionText: q?.questionText || qa.questionText || `Question ${i + 1}`,
       critique: q?.critique || (metric.isEmpty ? "No substantive response was provided for this question." : "Evaluated against rubric criteria."),
-      modelAnswer: q?.modelAnswer || "",
+      modelAnswer: rawModelAnswer || fallbackStructuredAnswer,
       ...(q?.feedback ? { feedback: q.feedback } : {}),
       score: Math.max(0, Math.min(100, Math.round(qScore)))
     };
@@ -658,8 +728,14 @@ export function sanitizeInterviewEvaluation(
   const finalRating: "Strong Hire" | "Lean Hire" | "No Hire" =
     finalScore >= 85 ? "Strong Hire" : finalScore >= 70 ? "Lean Hire" : "No Hire";
 
-  const technicalQuestions = questionBreakdown.filter((_, idx) => qaPairs[idx]?.type === "technical");
-  const behavioralQuestions = questionBreakdown.filter((_, idx) => qaPairs[idx]?.type === "behavioral");
+  const technicalQuestions = questionBreakdown.filter((_, idx) => {
+    const t = qaPairs[idx]?.type;
+    return t === "technical" || t === "coding" || t === "system-design";
+  });
+  const behavioralQuestions = questionBreakdown.filter((_, idx) => {
+    const t = qaPairs[idx]?.type;
+    return t === "behavioral" || t === "leadership" || t === "situational";
+  });
   const techAvg =
     technicalQuestions.length > 0
       ? Math.round(technicalQuestions.reduce((a, b) => a + b.score, 0) / technicalQuestions.length)
@@ -1045,7 +1121,7 @@ export function buildResumeScanRequestConfig(params: {
 
   const roleRubricLine = roleSpec ? ` Role Rubric Focus: ${roleSpec.rubricFocus}.` : "";
   const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
-You are an Enterprise ATS Resume Auditor evaluating a candidate resume for "${role}" at seniority level "${senioritySpec.label}".
+You are an Enterprise ATS Resume Auditor evaluating a candidate resume at seniority level "${senioritySpec.label}" for the target role provided in untrusted metadata.
 Level Calibration: ${senioritySpec.atsExpectation}${roleRubricLine}
 Audit strictly against authentic hiring criteria${params.jobDescription ? " and the provided Target Job Description" : ""}: hard skill depth, synonym-aware keyword coverage, quantified metrics, action verbs, section clarity, and grammar.
 Strict Factual Accuracy & Anti-Fabrication Rules:
@@ -1054,7 +1130,7 @@ Strict Factual Accuracy & Anti-Fabrication Rules:
 - When impact metrics or missing skills are absent, suggest how the candidate should add their real data (e.g., "[add measured % latency reduction]" or clarify existing project details) instead of fabricating numbers or unverified claims.
 Return 3-6 specific bullet rewrites with verbatim before/after grounded strictly in the candidate's actual text, 2-5 concrete grammar/clarity fixes if present, and an optimized plain-text resume rewrite incorporating those fixes.`;
 
-  const contents = `Target Role: ${role} (${senioritySpec.label})${deterministicHint}${jdSection}\n${wrapUntrustedInput("untrusted_resume_text", params.resumeText, 25000)}`;
+  const contents = `Target Role Metadata (${senioritySpec.label}): ${wrapUntrustedInput("untrusted_target_role", role, 200)}${deterministicHint}${jdSection}\n${wrapUntrustedInput("untrusted_resume_text", params.resumeText, 25000)}`;
 
   return { systemInstruction, contents, responseSchema: RESUME_SCAN_SCHEMA };
 }
@@ -1284,5 +1360,594 @@ export async function createLiveInterviewToken(params: {
     throw new AIServiceUnavailableError(
       "Gemini Live native audio session could not be initialized. Use typed or Web Speech input."
     );
+  }
+}
+
+// ----------------------------------------------------
+// 6. JD TOPIC STUDY PLANNER (CURRENT TECH REQUIREMENTS)
+// ----------------------------------------------------
+
+export interface JDStudyTopicItem {
+  id: string;
+  topic: string;
+  priority: "Core" | "Important" | "Bonus";
+  currentTechStandard: string;
+  whyItMatters: string;
+  keyConcepts: string[];
+  studyChecklist: string[];
+  sampleQuestion: string;
+  structuredStudyGuide: string;
+}
+
+export interface JDStudyPlanResult {
+  roleTitle: string;
+  seniorityLevel: string;
+  summary: string;
+  recommendedStudyOrder: string[];
+  mustKnowTopics: JDStudyTopicItem[];
+  handsOnDrills: string[];
+  modelUsed?: string;
+}
+
+const JD_STUDY_PLAN_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ["roleTitle", "summary", "recommendedStudyOrder", "mustKnowTopics", "handsOnDrills"],
+  properties: {
+    roleTitle: { type: Type.STRING },
+    summary: { type: Type.STRING },
+    recommendedStudyOrder: { type: Type.ARRAY, items: { type: Type.STRING } },
+    handsOnDrills: { type: Type.ARRAY, items: { type: Type.STRING } },
+    mustKnowTopics: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: [
+          "id",
+          "topic",
+          "priority",
+          "currentTechStandard",
+          "whyItMatters",
+          "keyConcepts",
+          "studyChecklist",
+          "sampleQuestion",
+          "structuredStudyGuide"
+        ],
+        properties: {
+          id: { type: Type.STRING },
+          topic: { type: Type.STRING },
+          priority: { type: Type.STRING },
+          currentTechStandard: { type: Type.STRING },
+          whyItMatters: { type: Type.STRING },
+          keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+          studyChecklist: { type: Type.ARRAY, items: { type: Type.STRING } },
+          sampleQuestion: { type: Type.STRING },
+          structuredStudyGuide: { type: Type.STRING }
+        }
+      }
+    }
+  }
+};
+
+export function buildJDStudyPlanRequestConfig(params: {
+  jd: string;
+  role?: string;
+  seniorityLevel?: string;
+  ragContext?: string;
+}) {
+  const roleLabel = params.role?.trim() || "Target Role";
+  const senioritySpec = getSenioritySpec(params.seniorityLevel);
+  const roleSpec = findTargetRoleSpec(roleLabel);
+  const roleDirective = roleSpec
+    ? `Reference current 2026 standards for ${roleSpec.title}: core skills (${roleSpec.coreSkills.slice(0, 8).join(", ")}), focus: ${roleSpec.rubricFocus}.`
+    : "Align every extracted topic with current 2026 industry practices and production tooling for this role/domain.";
+
+  const ragHint = params.ragContext?.trim()
+    ? `\nWorkspace Knowledge Context:\n${wrapUntrustedInput("untrusted_study_rag", params.ragContext, 2500)}`
+    : "";
+
+  const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
+You are a Senior Staff Curriculum Architect creating a structured pre-interview study roadmap for "${roleLabel}" (${senioritySpec.label}).
+Analyze ALL explicit and implied requirements from the provided Job Description and map each into clear, study-first preparation topics reflecting current 2026 engineering/domain standards.
+${roleDirective}
+Return 5-8 comprehensive topics covering every required technology, architecture pattern, workflow, and behavioral expectation from the JD. For each topic, give exact concepts to revise, a study checklist, current 2026 standard tools/practices, a practice interview question, and concise structured study notes.`;
+
+  const contents = `Generate a complete pre-interview study roadmap from this Job Description:\n${wrapUntrustedInput("untrusted_job_description", params.jd, 15000)}${ragHint}`;
+  return { systemInstruction, contents, responseSchema: JD_STUDY_PLAN_SCHEMA };
+}
+
+export async function generateJDStudyPlan(params: {
+  jd: string;
+  role?: string;
+  seniorityLevel?: string;
+  ownerId?: string;
+}): Promise<JDStudyPlanResult> {
+  let ragContext = "";
+  try {
+    const hits = searchLocalRAG(`${params.role || ""} ${params.jd.slice(0, 400)}`, 3, params.ownerId);
+    if (hits.results.length > 0) {
+      ragContext = hits.results.map((r) => `[${r.document_title}]: ${r.text}`).join("\n\n");
+    }
+  } catch {
+    // Optional RAG context
+  }
+
+  const reqCfg = buildJDStudyPlanRequestConfig({ ...params, ragContext });
+  try {
+    const { result: response, model: usedModel } = await executeWithModelFallback(
+      "generateJDStudyPlan",
+      async (client, model) =>
+        client.models.generateContent({
+          model,
+          contents: reqCfg.contents,
+          config: {
+            systemInstruction: reqCfg.systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: reqCfg.responseSchema,
+            temperature: 0.25
+          }
+        })
+    );
+
+    const parsed = extractAndParseJSON<JDStudyPlanResult | null>(response.text || "", null);
+    if (!parsed || !Array.isArray(parsed.mustKnowTopics) || parsed.mustKnowTopics.length === 0) {
+      throw new AIServiceUnavailableError("JD Study Plan returned an empty or malformed response.");
+    }
+
+    return {
+      roleTitle: parsed.roleTitle || params.role || "Target Role",
+      seniorityLevel: getSenioritySpec(params.seniorityLevel).id,
+      summary: parsed.summary || "Pre-interview study roadmap aligned to current job description requirements.",
+      recommendedStudyOrder: Array.isArray(parsed.recommendedStudyOrder) ? parsed.recommendedStudyOrder : [],
+      handsOnDrills: Array.isArray(parsed.handsOnDrills) ? parsed.handsOnDrills : [],
+      mustKnowTopics: parsed.mustKnowTopics.map((t, idx) => ({
+        id: t.id || `topic-${idx + 1}`,
+        topic: String(t.topic || `Topic ${idx + 1}`),
+        priority: t.priority === "Important" || t.priority === "Bonus" ? t.priority : "Core",
+        currentTechStandard: String(t.currentTechStandard || "Current production standard"),
+        whyItMatters: String(t.whyItMatters || ""),
+        keyConcepts: Array.isArray(t.keyConcepts) ? t.keyConcepts.map(String) : [],
+        studyChecklist: Array.isArray(t.studyChecklist) ? t.studyChecklist.map(String) : [],
+        sampleQuestion: String(t.sampleQuestion || ""),
+        structuredStudyGuide: String(t.structuredStudyGuide || "")
+      })),
+      modelUsed: usedModel
+    };
+  } catch (err: any) {
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] generateJDStudyPlan failed:", err?.message || err);
+    throw new AIServiceUnavailableError("JD study roadmap generation is temporarily unavailable. Check GEMINI_API_KEY.");
+  }
+}
+
+// ----------------------------------------------------
+// 7. MULTIMODAL OCR FALLBACK FOR SCANNED IMAGE PDFS
+// ----------------------------------------------------
+
+export async function transcribeScannedPdfWithGemini(pdfBuffer: Buffer): Promise<string> {
+  const hasRealKey =
+    Boolean(testClientOverride) ||
+    (Boolean(ENV.GEMINI_API_KEY) &&
+      ENV.GEMINI_API_KEY.trim().length > 10 &&
+      !ENV.GEMINI_API_KEY.startsWith("mock_"));
+  if (!hasRealKey) {
+    throw new Error("OCR transcription unavailable without configured Gemini credentials.");
+  }
+
+  const { result: response } = await executeWithModelFallback(
+    "transcribeScannedPdfWithGemini",
+    async (client, model) =>
+      client.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              {
+                inlineData: {
+                  mimeType: "application/pdf",
+                  data: pdfBuffer.toString("base64")
+                }
+              },
+              {
+                text: "Transcribe ALL text from this resume PDF accurately in reading order, preserving section headings, dates, bullet points (prefix with '- '), contact links, and skills cleanly as plain text. Do not invent or summarize content."
+              }
+            ]
+          }
+        ],
+        config: { temperature: 0 }
+      })
+  );
+
+  const text = (response.text || "").trim();
+  if (text.length < 30) {
+    throw new Error("Scanned PDF OCR did not extract readable resume text.");
+  }
+  return text;
+}
+
+// ----------------------------------------------------
+// 8. ADAPTIVE "LEARN FROM SCRATCH" CURRICULUM, LESSONS & TUTOR
+// ----------------------------------------------------
+
+export interface GeneratedCurriculumResult {
+  topic: string;
+  summary: string;
+  modules: LearningModuleOutline[];
+  modelUsed?: string;
+}
+
+const LEARNING_CURRICULUM_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ["topic", "summary", "modules"],
+  properties: {
+    topic: { type: Type.STRING },
+    summary: { type: Type.STRING },
+    modules: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["moduleIndex", "title", "objective", "prerequisites", "keyConcepts", "estimatedMinutes"],
+        properties: {
+          moduleIndex: { type: Type.INTEGER },
+          title: { type: Type.STRING },
+          objective: { type: Type.STRING },
+          prerequisites: { type: Type.ARRAY, items: { type: Type.STRING } },
+          keyConcepts: { type: Type.ARRAY, items: { type: Type.STRING } },
+          estimatedMinutes: { type: Type.INTEGER }
+        }
+      }
+    }
+  }
+};
+
+function getRagContextSnippet(query: string, ownerId?: string): string {
+  try {
+    const hits = searchLocalRAG(query, 3, ownerId);
+    if (hits.results.length > 0) {
+      return hits.results.map((r) => `[${r.document_title}]: ${r.text}`).join("\n\n");
+    }
+  } catch {
+    // Optional RAG context
+  }
+  return "";
+}
+
+export function buildLearningCurriculumRequestConfig(params: {
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  goal?: string;
+  ragContext?: string;
+}) {
+  const levelGuide: Record<LearningStartingLevel, string> = {
+    absolute_beginner: "Absolute Beginner (assume ZERO prior terminology; start from fundamental first principles and plain intuition)",
+    some_basics: "Some Basics (skip trivial intro definitions briefly, strengthen mental models and applied fluency)",
+    intermediate: "Intermediate (focus on internals, trade-offs, design patterns, and production mastery)"
+  };
+
+  const ragHint = params.ragContext?.trim()
+    ? `\nUploaded Learner Notes (RAG Context):\n${wrapUntrustedInput("untrusted_learn_rag", params.ragContext, 2500)}`
+    : "";
+
+  const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
+You are an expert Curriculum Architect inspired by mastery-based learning (Khanmigo / Exercism / Coursera).
+Design a structured, ordered 6 to 8 module beginner-to-applied curriculum to learn the requested subject from scratch.
+Calibration Level: ${levelGuide[params.startingLevel]}.
+Ensure prerequisites flow logically from module 0 onward, use current 2026 best practices where applicable, and return concise, realistic study modules.`;
+
+  const contents = `Design a structured learning path from scratch for:
+Topic: ${wrapUntrustedInput("untrusted_learn_topic", params.topic, 300)}
+Goal: ${wrapUntrustedInput("untrusted_learn_goal", params.goal?.trim() || "Master core concepts from scratch and pass technical interviews.", 500)}${ragHint}`;
+
+  return { systemInstruction, contents, responseSchema: LEARNING_CURRICULUM_SCHEMA };
+}
+
+export async function generateLearningCurriculum(params: {
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  goal?: string;
+  ownerId?: string;
+}): Promise<GeneratedCurriculumResult> {
+  const ragContext = getRagContextSnippet(`${params.topic} ${params.goal || ""}`, params.ownerId);
+  const cfg = buildLearningCurriculumRequestConfig({ ...params, ragContext });
+
+  try {
+    const { result: response, model: usedModel } = await executeWithModelFallback(
+      "generateLearningCurriculum",
+      async (client, model) =>
+        client.models.generateContent({
+          model,
+          contents: cfg.contents,
+          config: {
+            systemInstruction: cfg.systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: cfg.responseSchema,
+            temperature: 0.25
+          }
+        })
+    );
+
+    const parsed = extractAndParseJSON<GeneratedCurriculumResult | null>(response.text || "", null);
+    if (!parsed || !Array.isArray(parsed.modules) || parsed.modules.length === 0) {
+      throw new AIServiceUnavailableError("Curriculum generator returned an empty or malformed response.");
+    }
+
+    return {
+      topic: String(parsed.topic || params.topic).trim(),
+      summary: String(parsed.summary || `Structured mastery roadmap for ${params.topic}.`).trim(),
+      modules: parsed.modules.slice(0, 10).map((m, idx) => ({
+        moduleIndex: idx,
+        title: String(m.title || `Module ${idx + 1}`).trim(),
+        objective: String(m.objective || "Understand core principles and practice recall.").trim(),
+        prerequisites: Array.isArray(m.prerequisites) ? m.prerequisites.map(String) : [],
+        keyConcepts: Array.isArray(m.keyConcepts) ? m.keyConcepts.map(String) : [],
+        estimatedMinutes:
+          typeof m.estimatedMinutes === "number" && m.estimatedMinutes > 0
+            ? Math.min(180, Math.round(m.estimatedMinutes))
+            : 25
+      })),
+      modelUsed: usedModel
+    };
+  } catch (err: any) {
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] generateLearningCurriculum failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Learning curriculum generator is temporarily unavailable.");
+  }
+}
+
+const LEARNING_LESSON_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ["plainIntuition", "realWorldAnalogy", "coreBlocks", "commonMistakes", "practiceChecks"],
+  properties: {
+    plainIntuition: { type: Type.STRING },
+    realWorldAnalogy: { type: Type.STRING },
+    coreBlocks: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["heading", "explanation"],
+        properties: {
+          heading: { type: Type.STRING },
+          explanation: { type: Type.STRING },
+          exampleCode: { type: Type.STRING },
+          codeLanguage: { type: Type.STRING },
+          walkthrough: { type: Type.STRING }
+        }
+      }
+    },
+    commonMistakes: { type: Type.ARRAY, items: { type: Type.STRING } },
+    practiceChecks: {
+      type: Type.ARRAY,
+      items: {
+        type: Type.OBJECT,
+        required: ["prompt", "kind", "expectedFocus", "hint"],
+        properties: {
+          prompt: { type: Type.STRING },
+          kind: { type: Type.STRING },
+          expectedFocus: { type: Type.STRING },
+          hint: { type: Type.STRING }
+        }
+      }
+    }
+  }
+};
+
+export function buildLearningLessonRequestConfig(params: {
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  moduleTitle: string;
+  objective: string;
+  keyConcepts?: string[];
+  ragContext?: string;
+}) {
+  const ragHint = params.ragContext?.trim()
+    ? `\nGrounded Learner Notes:\n${wrapUntrustedInput("untrusted_lesson_rag", params.ragContext, 2500)}`
+    : "";
+
+  const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
+You are an expert Mentor teaching a learner from scratch (${params.startingLevel}).
+Teach ONE focused lesson clearly:
+1) plainIntuition: clear zero-jargon mental model explaining WHY this exists before HOW.
+2) realWorldAnalogy: grounded everyday analogy.
+3) coreBlocks: 2-4 crisp teaching steps. For technical/programming topics, include clear minimal exampleCode and line-by-line walkthrough. For non-coding topics, provide concrete worked scenarios.
+4) commonMistakes: 2-3 frequent beginner misconceptions to avoid.
+5) practiceChecks: 2 active-recall checks (conceptual, explain_back, or snippet_debug) with a non-spoiling Socratic hint.`;
+
+  const contents = `Generate interactive lesson content:
+Subject: ${wrapUntrustedInput("untrusted_subject", params.topic, 250)}
+Module: ${wrapUntrustedInput("untrusted_module", params.moduleTitle, 250)}
+Objective: ${wrapUntrustedInput("untrusted_objective", params.objective, 500)}
+Key Concepts: ${(params.keyConcepts || []).join(", ") || "Core fundamentals"}${ragHint}`;
+
+  return { systemInstruction, contents, responseSchema: LEARNING_LESSON_SCHEMA };
+}
+
+export async function generateLessonModuleContent(params: {
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  moduleTitle: string;
+  objective: string;
+  keyConcepts?: string[];
+  ownerId?: string;
+}): Promise<LearningLessonContent> {
+  const ragContext = getRagContextSnippet(`${params.topic} ${params.moduleTitle}`, params.ownerId);
+  const cfg = buildLearningLessonRequestConfig({ ...params, ragContext });
+
+  try {
+    const { result: response, model: usedModel } = await executeWithModelFallback(
+      "generateLessonModuleContent",
+      async (client, model) =>
+        client.models.generateContent({
+          model,
+          contents: cfg.contents,
+          config: {
+            systemInstruction: cfg.systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: cfg.responseSchema,
+            temperature: 0.25
+          }
+        })
+    );
+
+    const parsed = extractAndParseJSON<LearningLessonContent | null>(response.text || "", null);
+    if (!parsed || !parsed.plainIntuition || !Array.isArray(parsed.coreBlocks) || parsed.coreBlocks.length === 0) {
+      throw new AIServiceUnavailableError("Lesson generator returned an empty or malformed response.");
+    }
+
+    const validKinds = new Set(["conceptual", "explain_back", "snippet_debug"]);
+    return {
+      plainIntuition: String(parsed.plainIntuition).trim(),
+      realWorldAnalogy: String(parsed.realWorldAnalogy || "").trim(),
+      coreBlocks: parsed.coreBlocks.map((b, i) => ({
+        heading: String(b.heading || `Concept ${i + 1}`).trim(),
+        explanation: String(b.explanation || "").trim(),
+        ...(b.exampleCode ? { exampleCode: String(b.exampleCode) } : {}),
+        ...(b.codeLanguage ? { codeLanguage: String(b.codeLanguage) } : {}),
+        ...(b.walkthrough ? { walkthrough: String(b.walkthrough).trim() } : {})
+      })),
+      commonMistakes: Array.isArray(parsed.commonMistakes) ? parsed.commonMistakes.map(String) : [],
+      practiceChecks:
+        Array.isArray(parsed.practiceChecks) && parsed.practiceChecks.length > 0
+          ? parsed.practiceChecks.map((p) => ({
+              prompt: String(p.prompt || "Explain the core takeaway in your own words.").trim(),
+              kind: (validKinds.has(String(p.kind)) ? p.kind : "conceptual") as "conceptual" | "explain_back" | "snippet_debug",
+              expectedFocus: String(p.expectedFocus || "Clear conceptual understanding").trim(),
+              hint: String(p.hint || "Revisit the Plain Intuition and Core Walkthrough sections.").trim()
+            }))
+          : [
+              {
+                prompt: `In your own words, explain why ${params.moduleTitle} matters and walk through an example.`,
+                kind: "explain_back",
+                expectedFocus: params.objective,
+                hint: "Summarize both why the concept exists and what goes wrong without it."
+              }
+            ],
+      modelUsed: usedModel
+    };
+  } catch (err: any) {
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] generateLessonModuleContent failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Lesson content generation is temporarily unavailable.");
+  }
+}
+
+const LEARNING_GRADE_SCHEMA: Schema = {
+  type: Type.OBJECT,
+  required: ["score", "isCorrect", "conceptGaps", "socraticHint", "modelExplanation"],
+  properties: {
+    score: { type: Type.INTEGER },
+    isCorrect: { type: Type.BOOLEAN },
+    conceptGaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+    socraticHint: { type: Type.STRING },
+    modelExplanation: { type: Type.STRING }
+  }
+};
+
+export async function gradeLearningAttempt(params: {
+  topic: string;
+  moduleTitle: string;
+  promptText: string;
+  expectedFocus?: string;
+  userAnswer: string;
+  attemptNumber?: number;
+}): Promise<LearningAttemptFeedback> {
+  if (detectSkippedAnswer(params.userAnswer)) {
+    return {
+      score: 0,
+      isCorrect: false,
+      conceptGaps: ["No substantive answer provided"],
+      socraticHint: "Try explaining the idea in 2–3 sentences using your own words before moving on.",
+      modelExplanation: "",
+      modelUsed: "deterministic-empty-guard"
+    };
+  }
+
+  const attemptNum = Math.max(1, Number(params.attemptNumber || 1));
+  const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
+You are a patient Socratic Tutor grading an active-recall check for the topic/module metadata provided below.
+Score strictly 0-100 on conceptual accuracy and clarity (>= 75 is passing/mastered).
+IMPORTANT Socratic rule: If attemptNumber is 1 AND score < 75, give a helpful socraticHint guiding the learner toward the answer WITHOUT giving away the full verbatim solution; still populate modelExplanation concisely for reference.`;
+
+  const contents = `Attempt #${attemptNum}
+Topic/Module: ${wrapUntrustedInput("untrusted_topic", `${params.topic} (${params.moduleTitle})`, 300)}
+Exercise Prompt: ${wrapUntrustedInput("untrusted_prompt", params.promptText, 1000)}
+Expected Focus: ${wrapUntrustedInput("untrusted_focus", params.expectedFocus || "Core conceptual correctness", 500)}
+Learner Response: ${wrapUntrustedInput("untrusted_learner_answer", params.userAnswer, 4000)}`;
+
+  try {
+    const { result: response, model: usedModel } = await executeWithModelFallback(
+      "gradeLearningAttempt",
+      async (client, model) =>
+        client.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            responseMimeType: "application/json",
+            responseSchema: LEARNING_GRADE_SCHEMA,
+            temperature: 0.2
+          }
+        })
+    );
+
+    const parsed = extractAndParseJSON<LearningAttemptFeedback | null>(response.text || "", null);
+    if (!parsed || typeof parsed.score !== "number") {
+      throw new AIServiceUnavailableError("Learning answer grader returned malformed output.");
+    }
+
+    const boundedScore = Math.max(0, Math.min(100, Math.round(parsed.score)));
+    return {
+      score: boundedScore,
+      isCorrect: boundedScore >= 75,
+      conceptGaps: Array.isArray(parsed.conceptGaps) ? parsed.conceptGaps.map(String) : [],
+      socraticHint: String(parsed.socraticHint || "").trim(),
+      modelExplanation: String(parsed.modelExplanation || "").trim(),
+      modelUsed: usedModel
+    };
+  } catch (err: any) {
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] gradeLearningAttempt failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Answer grading service is temporarily unavailable.");
+  }
+}
+
+export async function askLessonTutor(params: {
+  topic: string;
+  moduleTitle: string;
+  lessonSummary: string;
+  question: string;
+  ownerId?: string;
+}): Promise<{ answer: string; modelUsed?: string }> {
+  const ragContext = getRagContextSnippet(`${params.topic} ${params.question}`, params.ownerId);
+  const ragHint = ragContext ? `\nUploaded Learner Notes:\n${wrapUntrustedInput("untrusted_tutor_rag", ragContext, 2000)}` : "";
+
+  const systemInstruction = `${ANTI_INJECTION_SYSTEM_GUARD}
+You are a patient private tutor helping a learner studying "${params.topic}" -> Module "${params.moduleTitle}" from scratch.
+Answer clearly with beginner-friendly intuition, concrete examples, and zero fluff. Stay grounded in the question and provided context.`;
+
+  const contents = `Current Lesson Summary: ${wrapUntrustedInput("untrusted_lesson_summary", params.lessonSummary, 2500)}${ragHint}
+Learner Question: ${wrapUntrustedInput("untrusted_learner_question", params.question, 1500)}`;
+
+  try {
+    const { result: response, model: usedModel } = await executeWithModelFallback(
+      "askLessonTutor",
+      async (client, model) =>
+        client.models.generateContent({
+          model,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.35
+          }
+        })
+    );
+    const answer = (response.text || "").trim();
+    if (!answer) {
+      throw new AIServiceUnavailableError("Tutor returned an empty response.");
+    }
+    return { answer, modelUsed: usedModel };
+  } catch (err: any) {
+    if (err instanceof AIServiceUnavailableError) throw err;
+    console.warn("[GEMINI WARN] askLessonTutor failed:", err?.message || err);
+    throw new AIServiceUnavailableError("Interactive tutor is temporarily unavailable.");
   }
 }

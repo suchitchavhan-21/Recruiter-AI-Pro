@@ -4,6 +4,8 @@ import { AuthenticatedRequest } from "./auth";
 import { countAIUsageLast24Hours, getPlatformSettings, insertAIUsageLog } from "../db/repository";
 import { logServerEvent } from "./observability";
 
+const inFlightQuotaByUser = new Map<string, number>();
+
 export function enforceAiQuota(actionName: string) {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const userId = req.user?.userId;
@@ -24,7 +26,8 @@ export function enforceAiQuota(actionName: string) {
       }
 
       const usedToday = await countAIUsageLast24Hours(userId);
-      if (usedToday >= dailyLimit) {
+      const inFlight = inFlightQuotaByUser.get(userId) || 0;
+      if (usedToday + inFlight >= dailyLimit) {
         return res.status(429).json({
           success: false,
           error: {
@@ -35,6 +38,21 @@ export function enforceAiQuota(actionName: string) {
           }
         });
       }
+
+      inFlightQuotaByUser.set(userId, inFlight + 1);
+      let released = false;
+      const releaseSlot = () => {
+        if (released) return;
+        released = true;
+        const curr = inFlightQuotaByUser.get(userId) || 0;
+        if (curr <= 1) {
+          inFlightQuotaByUser.delete(userId);
+        } else {
+          inFlightQuotaByUser.set(userId, curr - 1);
+        }
+      };
+      res.once("finish", releaseSlot);
+      res.once("close", releaseSlot);
       return next();
     } catch (err) {
       return next(err);

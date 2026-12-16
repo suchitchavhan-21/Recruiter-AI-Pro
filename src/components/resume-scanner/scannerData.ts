@@ -5,7 +5,7 @@ export interface SavedResumeRecord {
   resumeName: string;
   fileSize: number;
   fileMimeType?: string;
-  originalFormat?: "pdf" | "docx" | "doc" | "txt" | "md";
+  originalFormat?: "pdf" | "docx" | "doc" | "rtf" | "txt" | "md";
   originalExtension?: string;
   originalStorageKey?: string;
   editedStorageKey?: string;
@@ -33,11 +33,12 @@ export const PIPELINE_STAGES = [
   { key: "save", label: "Saving report, document draft & revision..." }
 ];
 
-export function inferFormatFromFilename(fileName?: string, mimeType?: string): "pdf" | "docx" | "doc" | "txt" | "md" {
+export function inferFormatFromFilename(fileName?: string, mimeType?: string): "pdf" | "docx" | "doc" | "rtf" | "txt" | "md" {
   const lower = (fileName || "").toLowerCase();
   const mime = (mimeType || "").toLowerCase();
   if (lower.endsWith(".docx") || mime.includes("wordprocessingml")) return "docx";
   if (lower.endsWith(".doc") || mime === "application/msword") return "doc";
+  if (lower.endsWith(".rtf") || mime.includes("rtf")) return "rtf";
   if (lower.endsWith(".md") || mime === "text/markdown") return "md";
   if (lower.endsWith(".txt") || mime === "text/plain") return "txt";
   return "pdf";
@@ -91,6 +92,7 @@ export function mapResumeRecordToScanData(record: SavedResumeRecord) {
     originalFormat,
     originalExtension: record.originalExtension || originalFormat,
     hasOriginalFile: Boolean(record.originalStorageKey),
+    ocrUsed: Boolean(analysis.ocrUsed),
     defaultExportFormat,
     ...(convertedFromFormat ? { convertedFromFormat } : {}),
     atsScore: record.atsScore,

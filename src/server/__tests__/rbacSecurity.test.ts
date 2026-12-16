@@ -368,7 +368,9 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
       })
     });
     assert.equal(stepUpRes.status, 200);
-    assert.ok(((await stepUpRes.json()) as any).stepUpToken);
+    const stepUpJson = (await stepUpRes.json()) as any;
+    assert.ok(stepUpJson.stepUpToken);
+    const superStepUpToken = stepUpJson.stepUpToken as string;
 
     // H. Refresh-Token Reuse Detection revokes entire session family
     const staleRefresh = cand1.body.refreshToken as string;
@@ -416,5 +418,144 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
     // Verify bcrypt cost check exists safely for newly created admin
     const row = getDatabase().prepare("SELECT password_hash FROM users WHERE email = 'super@example.com'").get() as { password_hash: string };
     assert.ok(await bcrypt.compare("SuperPassword!2026", row.password_hash));
+
+    // J. SEC-03 Regression: Hierarchy checks for delegated admin mutations & invitation revocation
+    // Super Admin delegates admin:invite + roles:assign to platform_admin; platform_admin STILL cannot tamper with peer/self rank
+    const delegateRes = await fetch(`${baseUrl}/api/admin/roles/platform_admin/permissions`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${mfaSession.accessToken}`,
+        "X-Step-Up-Token": superStepUpToken
+      },
+      body: JSON.stringify({
+        permissions: [
+          "admin:access",
+          "overview:read",
+          "users:read",
+          "users:pii_read",
+          "users:suspend",
+          "users:delete",
+          "users:reset_password",
+          "roles:read",
+          "roles:assign",
+          "admin:invite",
+          "sessions:read",
+          "sessions:revoke",
+          "security:read",
+          "ai:read",
+          "rag:read",
+          "rag:manage",
+          "candidates:metadata_read",
+          "system:health_read"
+        ],
+        reason: "Delegate invitation and role assignment within lower hierarchy"
+      })
+    });
+    assert.equal(delegateRes.status, 200);
+    const refreshedPlatform = await loginAccount("platform@example.com", "PlatformPass!2026");
+    assert.equal(refreshedPlatform.status, 200);
+
+    const peerInviteRes = await fetch(`${baseUrl}/api/admin/invitations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({ email: "peer-platform@example.com", targetRole: "platform_admin", reason: "Lateral test" })
+    });
+    assert.equal(peerInviteRes.status, 403);
+    assert.equal(((await peerInviteRes.json()) as any).error.code, "ESCALATION_BLOCKED");
+
+    const selfRolePermRes = await fetch(`${baseUrl}/api/admin/roles/platform_admin/permissions`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({ permissions: ["admin:access", "overview:read"], reason: "Self role edit attempt" })
+    });
+    assert.equal(selfRolePermRes.status, 403);
+    assert.equal(((await selfRolePermRes.json()) as any).error.code, "HIERARCHY_VIOLATION");
+
+    const supportAssignRes = await fetch(`${baseUrl}/api/admin/users/${support.user.id}/role`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({ role: "platform_admin", reason: "Cross-admin mutation attempt" })
+    });
+    assert.equal(supportAssignRes.status, 403);
+    assert.equal(((await supportAssignRes.json()) as any).error.code, "HIERARCHY_VIOLATION");
+
+    const lateralAssignRes = await fetch(`${baseUrl}/api/admin/users/${cand1.body.user.id}/role`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({ role: "platform_admin", reason: "Lateral promotion attempt on candidate" })
+    });
+    assert.equal(lateralAssignRes.status, 403);
+    assert.equal(((await lateralAssignRes.json()) as any).error.code, "ESCALATION_BLOCKED");
+
+    // Existing candidate session MUST be revoked when candidate accepts an admin role invitation
+    const candidatePreInvite = await registerVerifiedCandidate("elevate-me@example.com", "+15557009999");
+    const preInviteToken = candidatePreInvite.body.accessToken as string;
+    const elevateInviteRes = await fetch(`${baseUrl}/api/admin/invitations`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${mfaSession.accessToken}`,
+        "X-Step-Up-Token": superStepUpToken
+      },
+      body: JSON.stringify({
+        email: "elevate-me@example.com",
+        targetRole: "support_admin",
+        reason: "Promote existing candidate"
+      })
+    });
+    assert.equal(elevateInviteRes.status, 201);
+    const elevateInviteJson = (await elevateInviteRes.json()) as any;
+    const acceptElevateRes = await fetch(`${baseUrl}/api/auth/accept-invitation`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        token: elevateInviteJson.inviteToken,
+        fullName: "Elevated Support",
+        password: "NewElevatedPass!2026",
+        confirmPassword: "NewElevatedPass!2026"
+      })
+    });
+    assert.equal(acceptElevateRes.status, 200);
+    // Pre-elevation candidate JWT must immediately fail with 401
+    const staleCandCheck = await fetch(`${baseUrl}/api/profile`, {
+      headers: { Authorization: `Bearer ${preInviteToken}` }
+    });
+    assert.equal(staleCandCheck.status, 401);
+
+    // K. AUD-03 & AUD-10: Active-MFA admin cannot overwrite MFA setup without X-Admin-Step-Up; last super_admin cannot self-delete
+    const reSetupNoStepUp = await fetch(`${baseUrl}/api/admin/me/mfa/setup`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${mfaSession.accessToken}` }
+    });
+    assert.equal(reSetupNoStepUp.status, 403);
+    assert.equal(((await reSetupNoStepUp.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+    const deleteLastSuper = await fetch(`${baseUrl}/api/account`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${mfaSession.accessToken}` }
+    });
+    assert.equal(deleteLastSuper.status, 409);
+    assert.equal(((await deleteLastSuper.json()) as any).error.code, "LAST_SUPER_ADMIN_PROTECTED");
+
+    // L. AUTH-05: MFA-enabled admin cannot change password via PUT /api/profile without valid MFA code
+    const pwdNoMfa = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mfaSession.accessToken}` },
+      body: JSON.stringify({ currentPassword: "SuperPassword!2026", newPassword: "SuperPassword!2027" })
+    });
+    assert.equal(pwdNoMfa.status, 403);
+    assert.equal(((await pwdNoMfa.json()) as any).error.code, "MFA_CODE_REQUIRED");
+
+    const pwdWithMfa = await fetch(`${baseUrl}/api/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${mfaSession.accessToken}` },
+      body: JSON.stringify({
+        currentPassword: "SuperPassword!2026",
+        newPassword: "SuperPassword!2027",
+        mfaCode: generateTotpCode(mfaSetupJson.secret)
+      })
+    });
+    assert.equal(pwdWithMfa.status, 200);
   });
 });

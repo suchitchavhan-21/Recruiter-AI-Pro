@@ -1,6 +1,7 @@
 import os
 import io
 import hmac
+import zipfile
 from contextlib import asynccontextmanager
 from typing import Optional
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Depends, Header, Query, status
@@ -25,13 +26,13 @@ def verify_internal_service_key(
 ) -> None:
     """
     Requires shared X-Internal-Service-Key authentication whenever AI_SERVICE_SECRET is configured
-    or running in production. Keeps local dev/unit-test environments working smoothly when unset.
+    or running in production (minimum 16 chars in production).
     """
     expected = (settings.AI_SERVICE_SECRET or "").strip()
-    if settings.NODE_ENV == "production" and not expected:
+    if settings.NODE_ENV == "production" and len(expected) < 16:
         raise HTTPException(
             status_code=503,
-            detail="AI_SERVICE_SECRET must be configured in production for internal service auth."
+            detail="AI_SERVICE_SECRET (>=16 chars) must be configured in production for internal service auth."
         )
     if expected:
         provided = (x_internal_service_key or "").strip()
@@ -57,18 +58,23 @@ async def lifespan(_app: FastAPI):
         print(f"[RAG STARTUP WARNING] Pipeline deferred initialization note: {e}")
     yield
 
-# Initialize FastAPI application
+# Initialize FastAPI application (disable interactive OpenAPI schema exposure in production)
+_is_prod = settings.NODE_ENV == "production"
 app = FastAPI(
     title=settings.PROJECT_NAME,
     version=settings.VERSION,
     description="Production RAG and AI Service for AI Recruiter Pro with FAISS vector search, document ingestion, and retrieval-grounded LLM interview generation.",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
     lifespan=lifespan
 )
 
-# CORS middleware - restrict to explicit configured origins (no wildcard with credentials)
+# CORS middleware - restrict to explicit non-wildcard origins when credentials enabled
+_safe_origins = [origin for origin in settings.ALLOWED_ORIGINS if origin != "*"] or ["http://127.0.0.1:3000"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS,
+    allow_origins=_safe_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-Internal-Service-Key"],
@@ -122,7 +128,7 @@ def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(
     """
     try:
         metadata_dict = req.metadata.model_dump() if req.metadata else {}
-        if metadata_dict.get("owner_id"):
+        if metadata_dict.get("owner_id") and metadata_dict.get("scope") != "global":
             metadata_dict["scope"] = "private"
         res = pipeline.ingest_text(
             title=req.title,
@@ -135,50 +141,67 @@ def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(
             raise HTTPException(status_code=400, detail=res.message)
         return res
     except EmbeddingServiceError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="Embedding service unavailable." if _is_prod else str(e))
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to ingest document: {str(e)}")
+        raise HTTPException(status_code=500, detail="Failed to ingest document." if _is_prod else f"Failed to ingest document: {str(e)}")
 
 @app.post("/api/v1/documents/upload", response_model=IngestResponse, status_code=status.HTTP_201_CREATED, tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
-async def upload_document_file(
+def upload_document_file(
     file: UploadFile = File(...),
-    title: Optional[str] = Form(None),
-    role: Optional[str] = Form("General"),
-    technology: Optional[str] = Form("General"),
-    source_type: Optional[str] = Form("upload"),
-    owner_id: Optional[str] = Form(None),
+    title: Optional[str] = Form(None, max_length=200),
+    role: Optional[str] = Form("General", max_length=100),
+    technology: Optional[str] = Form("General", max_length=100),
+    source_type: Optional[str] = Form("upload", max_length=60),
+    owner_id: Optional[str] = Form(None, max_length=128),
     pipeline: RAGPipeline = Depends(get_rag_pipeline)
 ):
     """
     Uploads and ingests a document file (.txt, .pdf, .docx, .md).
-    Extracts raw text, chunks, computes embeddings, and indexes into FAISS.
+    Validates magic signatures, extracts text with bounds checks, and indexes into FAISS.
     """
-    filename = file.filename or "uploaded_document.txt"
-    doc_title = title or os.path.splitext(filename)[0]
+    filename = os.path.basename((file.filename or "uploaded_document.txt").replace("\x00", "")) or "uploaded_document.txt"
+    doc_title = (title or os.path.splitext(filename)[0]).strip()[:200] or "Uploaded Document"
     content = ""
 
-    file_bytes = await file.read()
+    max_upload_bytes = 15 * 1024 * 1024
+    chunks = []
+    total_read = 0
+    while True:
+        chunk = file.file.read(1024 * 1024)
+        if not chunk:
+            break
+        total_read += len(chunk)
+        if total_read > max_upload_bytes:
+            raise HTTPException(status_code=413, detail="Uploaded document exceeds maximum 15MB limit.")
+        chunks.append(chunk)
+    file_bytes = b"".join(chunks)
     if len(file_bytes) == 0:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
     lower_filename = filename.lower()
 
-    # 1. Text / Markdown
-    if lower_filename.endswith((".txt", ".md", ".json", ".csv")):
+    # 1. Text / Markdown (UTF-8 clean text only, no binary NUL bytes)
+    if lower_filename.endswith((".txt", ".md")):
+        if b"\x00" in file_bytes[:4096]:
+            raise HTTPException(status_code=400, detail="Invalid binary content in text file.")
         try:
             content = file_bytes.decode("utf-8")
         except UnicodeDecodeError:
-            content = file_bytes.decode("latin-1", errors="ignore")
+            raise HTTPException(status_code=400, detail="Text files must be UTF-8 encoded.")
 
-    # 2. PDF Extraction using pypdf
+    # 2. PDF Extraction using pypdf (verify %PDF- signature & bound page count)
     elif lower_filename.endswith(".pdf"):
+        if not file_bytes.lstrip()[:8].startswith(b"%PDF-"):
+            raise HTTPException(status_code=400, detail="Uploaded file does not match PDF file signature.")
         try:
             from pypdf import PdfReader
             reader = PdfReader(io.BytesIO(file_bytes))
+            if len(reader.pages) > 100:
+                raise ValueError("PDF exceeds maximum 100 page limit.")
             pages_text = []
-            for idx, page in enumerate(reader.pages):
+            for page in reader.pages:
                 extracted = page.extract_text()
                 if extracted:
                     pages_text.append(extracted)
@@ -186,11 +209,17 @@ async def upload_document_file(
             if not content.strip():
                 raise ValueError("No extractable text found in PDF.")
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Failed to extract text from PDF: {str(e)}")
+            raise HTTPException(status_code=400, detail="Failed to extract text from PDF." if _is_prod else f"Failed to extract text from PDF: {str(e)}")
 
-    # 3. DOCX Extraction using python-docx
+    # 3. DOCX Extraction using python-docx (verify ZIP PK signature & uncompressed size limit to prevent ZIP bombs)
     elif lower_filename.endswith(".docx"):
+        if file_bytes[:4] not in (b"PK\x03\x04", b"PK\x05\x06"):
+            raise HTTPException(status_code=400, detail="Uploaded file does not match DOCX ZIP archive signature.")
         try:
+            with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+                infos = zf.infolist()
+                if len(infos) > 500 or sum(info.file_size for info in infos) > 25 * 1024 * 1024:
+                    raise ValueError("DOCX archive exceeds safe decompression limits.")
             import docx
             doc = docx.Document(io.BytesIO(file_bytes))
             paras = [p.text for p in doc.paragraphs if p.text.strip()]
@@ -198,9 +227,14 @@ async def upload_document_file(
             if not content.strip():
                 raise ValueError("No extractable text found in DOCX file.")
         except Exception as e:
-            raise HTTPException(status_code=400, detail=f"Failed to extract text from DOCX: {str(e)}")
+            raise HTTPException(status_code=400, detail="Failed to extract text from DOCX." if _is_prod else f"Failed to extract text from DOCX: {str(e)}")
     else:
-        raise HTTPException(status_code=400, detail=f"Unsupported file format '{filename}'. Supported formats: .txt, .md, .pdf, .docx")
+        raise HTTPException(status_code=400, detail="Unsupported file format. Supported formats: .txt, .md, .pdf, .docx")
+
+    if len(content.strip()) < 10:
+        raise HTTPException(status_code=400, detail="Extracted text content is too short.")
+    if len(content) > 100_000:
+        raise HTTPException(status_code=413, detail="Extracted document text exceeds maximum 100,000 character limit.")
 
     # Ingest extracted text
     metadata = {
@@ -221,7 +255,7 @@ async def upload_document_file(
         )
         return res
     except EmbeddingServiceError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="Embedding service unavailable." if _is_prod else str(e))
 
 @app.get("/api/v1/documents", tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
 def list_documents(
@@ -271,9 +305,9 @@ def search_knowledge_base(req: SearchQueryRequest, pipeline: RAGPipeline = Depen
             owner_id=req.owner_id
         )
     except RAGServiceUnavailableError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="Vector search service unavailable." if _is_prod else str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Vector search failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="Vector search failed." if _is_prod else f"Vector search failed: {str(e)}")
 
 # ----------------------------------------------------
 # 4. RAG-GROUNDED INTERVIEW GENERATION
@@ -292,9 +326,9 @@ def generate_rag_interview(req: RAGInterviewRequest, pipeline: RAGPipeline = Dep
     try:
         return pipeline.generate_rag_interview(req)
     except RAGServiceUnavailableError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+        raise HTTPException(status_code=503, detail="RAG generation service unavailable." if _is_prod else str(e))
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"RAG interview generation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail="RAG interview generation failed." if _is_prod else f"RAG interview generation failed: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn

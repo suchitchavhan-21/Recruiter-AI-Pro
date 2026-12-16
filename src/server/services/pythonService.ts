@@ -107,7 +107,12 @@ export function startPythonAIService(): void {
     pythonProcess = spawn(ENV.PYTHON_BIN, ["-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8000"], {
       cwd: aiServiceDir,
       env: {
-        ...process.env,
+        PATH: process.env.PATH || "",
+        SystemRoot: process.env.SystemRoot || "",
+        COMSPEC: process.env.COMSPEC || "",
+        TEMP: process.env.TEMP || "",
+        TMP: process.env.TMP || "",
+        NODE_ENV: ENV.NODE_ENV,
         PYTHONPATH: aiServiceDir,
         GEMINI_API_KEY: ENV.GEMINI_API_KEY || "",
         GEMINI_MODEL: "gemini-3.5-flash",
@@ -252,7 +257,9 @@ export async function callPythonRAGIngest(
         content,
         metadata: {
           ...metadata,
-          ...(ownerId ? { owner_id: ownerId, scope: "private" } : {})
+          ...(ownerId
+            ? { owner_id: ownerId, scope: metadata?.scope === "global" ? "global" : "private" }
+            : {})
         }
       })
     },

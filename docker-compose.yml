@@ -9,7 +9,7 @@ services:
       NODE_ENV: production
       PORT: "3000"
       APP_URL: ${APP_URL:-http://localhost:3000}
-      TRUST_PROXY: ${TRUST_PROXY:-1}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       DATABASE_PATH: /app/data/recruiter_ai.db
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET (>=16 chars) before starting in production}
@@ -35,6 +35,11 @@ services:
       ai-service:
         condition: service_healthy
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 768m
     networks:
       - recruiter_net
 
@@ -52,6 +57,11 @@ services:
     volumes:
       - faiss_data:/app/data
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 1g
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
       interval: 30s

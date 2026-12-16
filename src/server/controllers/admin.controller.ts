@@ -25,6 +25,7 @@ import {
   countActiveSuperAdmins,
   insertAdminInvitation,
   listAdminInvitations,
+  findInvitationById,
   revokeAdminInvitation,
   getPlatformSettings,
   updatePlatformSettings,
@@ -42,7 +43,7 @@ import {
   generateUUID,
   hashToken
 } from "../db/repository";
-import { AuthenticatedRequest, signStepUpToken } from "../middleware/auth";
+import { AuthenticatedRequest, signStepUpToken, verifyStepUpToken } from "../middleware/auth";
 import { ENV } from "../config/env";
 import { parsePaginationQuery } from "../middleware/validate";
 import { resolveClientIp } from "../middleware/security";
@@ -54,7 +55,8 @@ import {
   ROLE_METADATA,
   PermissionKey,
   UserRole,
-  canActorManageTargetRole
+  canActorManageTargetRole,
+  getRoleRank
 } from "../security/rbac";
 import {
   buildOtpAuthUri,
@@ -62,7 +64,8 @@ import {
   encryptMfaSecret,
   generateRecoveryCodes,
   generateTotpSecret,
-  verifyTotpCode
+  verifyTotpCode,
+  hashRecoveryCode
 } from "../security/mfa";
 import {
   sendAdminInvitationEmail,
@@ -177,7 +180,7 @@ function sanitizeUserForAdmin(u: User, includePii: boolean) {
 }
 
 function shouldEchoDevLinks(): boolean {
-  return !isSmtpConfigured() && ENV.NODE_ENV !== "production";
+  return !isSmtpConfigured() && !isEmailDeliveryConfigured() && ENV.NODE_ENV !== "production";
 }
 
 function resolveBaseUrl(req: AuthenticatedRequest): string {
@@ -219,6 +222,20 @@ export async function getMyAdminSecurityHandler(req: AuthenticatedRequest, res: 
 
 export async function setupAdminMfaHandler(req: AuthenticatedRequest, res: Response) {
   const actor = req.user!;
+  const existingMfa = await getUserMfa(actor.userId);
+  if (existingMfa?.enabled) {
+    const stepUpHeader = req.get("x-admin-step-up") || "";
+    if (!stepUpHeader || !verifyStepUpToken(stepUpHeader, actor.userId, actor.sessionId)) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "STEP_UP_REQUIRED",
+          message: "Existing MFA is active. Complete step-up authentication before re-enrolling MFA."
+        }
+      });
+    }
+  }
+
   const secret = generateTotpSecret();
   const { plainCodes, hashedCodes } = generateRecoveryCodes(8);
 
@@ -326,11 +343,27 @@ export async function disableAdminMfaHandler(req: AuthenticatedRequest, res: Res
     });
   }
 
-  const secret = decryptMfaSecret(mfa.secretEncrypted);
-  if (!verifyTotpCode(secret, code)) {
+  let mfaValid = false;
+  try {
+    const secret = decryptMfaSecret(mfa.secretEncrypted);
+    if (verifyTotpCode(secret, code)) {
+      mfaValid = true;
+    } else if (typeof code === "string" && code.trim().length >= 4) {
+      const candidateHash = hashRecoveryCode(code);
+      if (mfa.recoveryCodesHash.includes(candidateHash)) {
+        mfaValid = true;
+      }
+    }
+  } catch {
+    return res.status(500).json({
+      success: false,
+      error: { code: "MFA_DECRYPT_ERROR", message: "Unable to read administrator MFA configuration." }
+    });
+  }
+  if (!mfaValid) {
     return res.status(400).json({
       success: false,
-      error: { code: "INVALID_MFA_CODE", message: "Valid current 6-digit TOTP code is required." }
+      error: { code: "INVALID_MFA_CODE", message: "Valid current 6-digit TOTP or recovery code is required." }
     });
   }
 
@@ -386,7 +419,14 @@ export async function adminStepUpHandler(req: AuthenticatedRequest, res: Respons
 
   if (user.mfaEnabled) {
     const mfa = await getUserMfa(user.id);
-    const valid = mfa?.enabled && mfaCode && verifyTotpCode(decryptMfaSecret(mfa.secretEncrypted), mfaCode);
+    let valid = false;
+    if (mfa?.enabled && mfaCode) {
+      try {
+        valid = verifyTotpCode(decryptMfaSecret(mfa.secretEncrypted), mfaCode);
+      } catch {
+        valid = false;
+      }
+    }
     if (!valid) {
       await insertAuditLog({
         actorId: actor.userId,
@@ -729,6 +769,23 @@ export async function adminUpdateRolePermissionsHandler(req: AuthenticatedReques
     });
   }
 
+  if (roleKey === actor.role || !canActorManageTargetRole(actor.role, roleKey)) {
+    return res.status(403).json({
+      success: false,
+      error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to modify permissions for this role." }
+    });
+  }
+
+  if (actor.role !== "super_admin") {
+    const criticalKeys = new Set(PERMISSION_CATALOG.filter((p) => p.critical).map((p) => p.key));
+    if (Array.isArray(permissions) && permissions.some((p: string) => criticalKeys.has(p as PermissionKey))) {
+      return res.status(403).json({
+        success: false,
+        error: { code: "ESCALATION_BLOCKED", message: "Only Super Admins can grant critical administrative permissions." }
+      });
+    }
+  }
+
   const updated = await setPermissionsForRole(roleKey, permissions);
   await insertAuditLog({
     actorId: actor.userId,
@@ -792,10 +849,13 @@ export async function adminAssignUserRoleHandler(req: AuthenticatedRequest, res:
     });
   }
 
-  if (role === "super_admin" && actor.role !== "super_admin") {
+  if (
+    (role === "super_admin" && actor.role !== "super_admin") ||
+    (actor.role !== "super_admin" && getRoleRank(role) >= getRoleRank(actor.role))
+  ) {
     return res.status(403).json({
       success: false,
-      error: { code: "ESCALATION_BLOCKED", message: "Only an active Super Admin can assign the super_admin role." }
+      error: { code: "ESCALATION_BLOCKED", message: "Insufficient rank to assign peer or higher administrative roles." }
     });
   }
 
@@ -850,7 +910,23 @@ export async function adminCreateInvitationHandler(req: AuthenticatedRequest, re
     reason?: string;
   };
   const actor = req.user!;
+  if (
+    actor.role !== "super_admin" &&
+    (targetRole === "super_admin" || getRoleRank(targetRole) >= getRoleRank(actor.role))
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: { code: "ESCALATION_BLOCKED", message: "Insufficient authority to invite an administrator of that rank." }
+    });
+  }
   const cleanEmail = email.toLowerCase().trim();
+  const existingAccount = await findUserByEmail(cleanEmail);
+  if (existingAccount && existingAccount.role === "super_admin" && actor.role !== "super_admin") {
+    return res.status(403).json({
+      success: false,
+      error: { code: "ESCALATION_BLOCKED", message: "Only Super Admins can invite existing Super Admin accounts." }
+    });
+  }
 
   const rawToken = crypto.randomBytes(32).toString("hex");
   const now = new Date().toISOString();
@@ -899,6 +975,18 @@ export async function adminCreateInvitationHandler(req: AuthenticatedRequest, re
 export async function adminRevokeInvitationHandler(req: AuthenticatedRequest, res: Response) {
   const id = String(req.params.id);
   const actor = req.user!;
+  const existingInvite = await findInvitationById(id);
+  if (
+    existingInvite &&
+    actor.role !== "super_admin" &&
+    (existingInvite.targetRole === "super_admin" || getRoleRank(existingInvite.targetRole) >= getRoleRank(actor.role))
+  ) {
+    return res.status(403).json({
+      success: false,
+      error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to revoke an invitation of that rank." }
+    });
+  }
+
   const revoked = await revokeAdminInvitation(id);
   if (!revoked) {
     return res.status(404).json({

@@ -43,7 +43,7 @@ export function createAuthRouter(sharedAuthLimiter?: RequestHandler): Router {
   router.post("/login", authLimiter, validateBody(loginSchema), loginHandler);
   router.post("/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   router.post("/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
-  router.post("/logout", requireAuth, logoutHandler);
+  router.post("/logout", logoutHandler);
   router.post("/refresh", authLimiter, refreshTokenHandler);
   router.get("/verify-email", authLimiter, verifyEmailHandler);
   router.post("/forgot-password", authLimiter, validateBody(forgotPasswordSchema), forgotPasswordHandler);

@@ -13,13 +13,13 @@ class HealthResponse(BaseModel):
 
 # Document Ingestion
 class DocumentMetadata(BaseModel):
-    role: Optional[str] = None
-    technology: Optional[str] = None
-    source_type: Optional[str] = "interview_guide"
-    difficulty: Optional[str] = "all"
-    owner_id: Optional[str] = None
-    scope: Optional[str] = "global"
-    tags: Optional[List[str]] = []
+    role: Optional[str] = Field(default=None, max_length=120)
+    technology: Optional[str] = Field(default=None, max_length=120)
+    source_type: Optional[str] = Field(default="interview_guide", max_length=60)
+    difficulty: Optional[str] = Field(default="all", max_length=40)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    scope: Optional[str] = Field(default="global", max_length=20)
+    tags: Optional[List[str]] = Field(default=[], max_length=25)
 
 class DocumentIngestRequest(BaseModel):
     title: str = Field(..., min_length=2, max_length=200, description="Name or title of the knowledge document")
@@ -56,9 +56,9 @@ class IngestResponse(BaseModel):
 class SearchQueryRequest(BaseModel):
     query: str = Field(..., min_length=2, max_length=1000, description="Query string or job description fragment")
     top_k: Optional[int] = Field(default=4, ge=1, le=20)
-    role_filter: Optional[str] = None
-    tech_filter: Optional[str] = None
-    owner_id: Optional[str] = None
+    role_filter: Optional[str] = Field(default=None, max_length=120)
+    tech_filter: Optional[str] = Field(default=None, max_length=120)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
     similarity_threshold: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 class SearchResultItem(BaseModel):
@@ -77,13 +77,13 @@ class SearchResponse(BaseModel):
 
 # RAG Interview Generation
 class RAGInterviewRequest(BaseModel):
-    job_description: str = Field(..., min_length=10, description="Full job description text")
-    role: Optional[str] = "Software Engineer"
-    company_name: Optional[str] = "Technology Firm"
-    persona: Optional[str] = "mentor"
-    interviewer_count: Optional[int] = 1
-    owner_id: Optional[str] = None
-    top_k: Optional[int] = 4
+    job_description: str = Field(..., min_length=10, max_length=15000, description="Full job description text")
+    role: Optional[str] = Field(default="Software Engineer", max_length=120)
+    company_name: Optional[str] = Field(default="Technology Firm", max_length=120)
+    persona: Optional[str] = Field(default="mentor", max_length=40)
+    interviewer_count: Optional[int] = Field(default=1, ge=1, le=3)
+    owner_id: Optional[str] = Field(default=None, max_length=128)
+    top_k: Optional[int] = Field(default=4, ge=1, le=20)
     include_retrieved_context: Optional[bool] = True
 
 class QuestionItem(BaseModel):

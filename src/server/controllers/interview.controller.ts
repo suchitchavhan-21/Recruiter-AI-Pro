@@ -6,6 +6,7 @@ import {
   evaluateSTARStory, 
   generateDraftAnswer,
   generateFollowUpQuestion,
+  generateJDStudyPlan,
   createLiveInterviewToken
 } from "../services/gemini.service";
 import { recordAIServiceUsage } from "../middleware/aiQuota";
@@ -31,7 +32,8 @@ export const analyzeJdSchema = z.object({
   jd: z.string().min(10, "Job description must be at least 10 characters long.").max(20000, "Job description exceeds maximum length of 20,000 characters."),
   role: z.string().max(200).optional(),
   companyName: z.string().max(200).optional(),
-  style: z.enum(["technical", "behavioral", "hybrid"]).optional(),
+  style: z.enum(["technical", "behavioral", "system_design", "coding", "leadership", "hybrid", "custom"]).optional(),
+  customStyleFocus: z.string().max(400).optional(),
   difficulty: z.enum(["Entry", "Mid", "Senior", "Expert"]).optional(),
   seniorityLevel: z.string().max(30).optional(),
   persona: z.enum(["mentor", "architect", "product_leader"]).optional(),
@@ -39,6 +41,12 @@ export const analyzeJdSchema = z.object({
   useRagContext: z.boolean().optional(),
   resumeContext: z.string().max(4000).optional(),
   resumeGaps: z.array(z.string().max(100)).max(12).optional()
+});
+
+export const studyTopicsSchema = z.object({
+  jd: z.string().min(10, "Job description must be at least 10 characters long.").max(20000),
+  role: z.string().max(200).optional(),
+  seniorityLevel: z.string().max(30).optional()
 });
 
 export const liveVoiceTokenSchema = z.object({
@@ -73,43 +81,55 @@ export const followUpSchema = z.object({
   resumeGaps: z.array(z.string().max(100)).max(12).optional()
 });
 
+const qaItemInputSchema = z.object({
+  questionId: z.number().int().min(1).max(100).optional(),
+  id: z.number().int().min(1).max(100).optional(),
+  questionText: z.string().max(2000).optional(),
+  question: z.string().max(2000).optional(),
+  type: z.string().max(60).optional(),
+  answerText: z.string().max(10000).optional(),
+  answer: z.string().max(10000).optional(),
+  followUpQuestion: z.string().max(2000).optional(),
+  followUpGap: z.string().max(500).optional()
+});
+
 export const evaluateInterviewSchema = z.object({
-  role: z.string().optional(),
-  company: z.string().optional(),
-  companyName: z.string().optional(),
-  jd: z.string().optional(),
-  difficulty: z.string().optional(),
-  persona: z.string().optional(),
-  interviewerCount: z.union([z.number(), z.string()]).optional(),
-  qaPairs: z.array(z.any()).optional(),
-  qaList: z.array(z.any()).optional(),
-  answers: z.array(z.any()).optional(),
-  timeTaken: z.string().optional()
+  role: z.string().max(200).optional(),
+  company: z.string().max(200).optional(),
+  companyName: z.string().max(200).optional(),
+  jd: z.string().max(20000).optional(),
+  difficulty: z.string().max(60).optional(),
+  persona: z.string().max(60).optional(),
+  interviewerCount: z.union([z.number().int().min(1).max(3), z.string().max(8)]).optional(),
+  qaPairs: z.array(qaItemInputSchema).max(50).optional(),
+  qaList: z.array(qaItemInputSchema).max(50).optional(),
+  answers: z.array(z.union([qaItemInputSchema, z.string().max(10000)])).max(50).optional(),
+  timeTaken: z.string().max(40).optional()
 });
 
 export const evaluateStarSchema = z.object({
-  role: z.string().optional(),
-  company: z.string().optional(),
-  situation: z.string().min(5, "Situation coordinate is required."),
-  task: z.string().min(5, "Task coordinate is required."),
-  action: z.string().min(5, "Action coordinate is required."),
-  result: z.string().min(5, "Result coordinate is required.")
+  role: z.string().max(200).optional(),
+  company: z.string().max(200).optional(),
+  situation: z.string().min(5, "Situation coordinate is required.").max(5000),
+  task: z.string().min(5, "Task coordinate is required.").max(5000),
+  action: z.string().min(5, "Action coordinate is required.").max(5000),
+  result: z.string().min(5, "Result coordinate is required.").max(5000)
 });
 
 export const saveStarSchema = z.object({
-  role: z.string().min(1),
-  company: z.string().default("Self Drafted Story"),
-  situation: z.string().min(1),
-  task: z.string().default(""),
-  action: z.string().default(""),
-  result: z.string().default(""),
-  expertStory: z.string().default(""),
-  title: z.string().optional()
+  role: z.string().min(1).max(200),
+  company: z.string().max(200).default("Self Drafted Story"),
+  situation: z.string().min(1).max(5000),
+  task: z.string().max(5000).default(""),
+  action: z.string().max(5000).default(""),
+  result: z.string().max(5000).default(""),
+  expertStory: z.string().max(12000).default(""),
+  title: z.string().max(200).optional()
 });
 
 // 1. ANALYZE JD
 export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response) {
-  const { jd, role, companyName, style, difficulty, seniorityLevel, persona, interviewerCount, useRagContext, resumeContext, resumeGaps } = req.body;
+  const { jd, role, companyName, style, customStyleFocus, difficulty, seniorityLevel, persona, interviewerCount, useRagContext, resumeContext, resumeGaps } = req.body;
   const count = parseInt(String(interviewerCount || "1"), 10);
 
   try {
@@ -118,6 +138,7 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
       role,
       companyName,
       style,
+      customStyleFocus,
       difficulty,
       seniorityLevel,
       persona: persona || "mentor",
@@ -146,6 +167,35 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
     return res.status(status).json({
       success: false,
       error: { code: err?.code || "AI_GENERATION_ERROR", message: err.message || "Failed to analyze job description." }
+    });
+  }
+}
+
+// 1B. GENERATE JD TOPIC STUDY ROADMAP
+export async function generateStudyTopicsHandler(req: AuthenticatedRequest, res: Response) {
+  const { jd, role, seniorityLevel } = req.body;
+  try {
+    const studyPlan = await generateJDStudyPlan({
+      jd,
+      role,
+      seniorityLevel,
+      ownerId: req.user?.userId
+    });
+    if (req.user?.userId) {
+      await recordAIServiceUsage(
+        req.user.userId,
+        "study_plan",
+        studyPlan.modelUsed || "gemini-2.5-flash",
+        Math.round(jd.length / 4)
+      );
+    }
+    return res.status(200).json({ success: true, studyPlan });
+  } catch (err: any) {
+    console.error("[STUDY PLAN ERROR] generateStudyTopicsHandler failed:", err);
+    const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
+    return res.status(status).json({
+      success: false,
+      error: { code: err?.code || "AI_GENERATION_ERROR", message: err.message || "Failed to generate JD study plan." }
     });
   }
 }
@@ -179,25 +229,32 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     });
   }
 
+  type QuestionKind = "technical" | "behavioral" | "coding" | "system-design" | "leadership" | "situational";
   const normalizedQAPairs: Array<{
     questionId: number;
     questionText: string;
-    type: "technical" | "behavioral";
+    type: QuestionKind;
     answerText: string;
     followUpQuestion?: string;
     followUpGap?: string;
-  }> = rawPairs.map((q: any, idx: number) => ({
-    questionId: typeof q.questionId === "number" ? q.questionId : (idx + 1),
-    questionText: q.questionText || q.text || `Question ${idx + 1}`,
-    type: q.type === "behavioral" ? "behavioral" : "technical",
-    answerText: q.answerText || q.answer || "(No answer provided)",
-    ...(typeof q.followUpQuestion === "string" && q.followUpQuestion.trim()
-      ? { followUpQuestion: q.followUpQuestion.trim().slice(0, 1000) }
-      : {}),
-    ...(typeof q.followUpGap === "string" && q.followUpGap.trim()
-      ? { followUpGap: q.followUpGap.trim().slice(0, 500) }
-      : {})
-  }));
+  }> = rawPairs.map((q: any, idx: number) => {
+    const rawType = String(q.type || "technical").toLowerCase().trim();
+    const safeType = (["behavioral", "technical", "coding", "system-design", "leadership", "situational"].includes(rawType)
+      ? rawType
+      : "technical") as QuestionKind;
+    return {
+      questionId: typeof q.questionId === "number" ? q.questionId : (idx + 1),
+      questionText: q.questionText || q.text || `Question ${idx + 1}`,
+      type: safeType,
+      answerText: q.answerText || q.answer || "(No answer provided)",
+      ...(typeof q.followUpQuestion === "string" && q.followUpQuestion.trim()
+        ? { followUpQuestion: q.followUpQuestion.trim().slice(0, 1000) }
+        : {}),
+      ...(typeof q.followUpGap === "string" && q.followUpGap.trim()
+        ? { followUpGap: q.followUpGap.trim().slice(0, 500) }
+        : {})
+    };
+  });
 
   try {
     const evaluation = await evaluateInterviewSession({

@@ -11,6 +11,7 @@ import {
   Link2
 } from "lucide-react";
 import { useEscapeClose } from "../../hooks/useEscapeClose";
+import type { InterviewQuestionType } from "../../types";
 
 interface DiagramNode {
   id: string;
@@ -32,7 +33,7 @@ interface PresentationModalProps {
   roleName: string;
   companyName: string;
   questionText?: string;
-  questionType?: "technical" | "behavioral";
+  questionType?: InterviewQuestionType;
   expectedFocus?: string;
   onAttachToAnswer?: (artifactText: string) => void;
 }
@@ -518,7 +519,7 @@ export function PresentationModal({
           <button
             type="button"
             onClick={onClose}
-            className="text-[var(--accent-ink)] hover:underline cursor-pointer"
+            className="h-7 px-3 rounded-lg bg-[var(--bg-card)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--accent-ink)] cursor-pointer transition-colors"
           >
             Done
           </button>

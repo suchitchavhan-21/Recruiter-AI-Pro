@@ -16,7 +16,16 @@ import {
   UserMfaRecord,
   RoleRecord,
   PlatformSettingsMap,
-  AIUsageRecord
+  AIUsageRecord,
+  LearningStartingLevel,
+  LearningLessonStatus,
+  LearningModuleOutline,
+  LearningLessonContent,
+  LearningPathRecord,
+  LearningLessonRecord,
+  LearningAttemptFeedback,
+  LearningAttemptRecord,
+  LearningSummary
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
 import { deletePrivateResumeDirectory, deleteUserResumeStorage } from "../services/resumeStorage.service";
@@ -128,8 +137,10 @@ function mapSessionRow(row: any): UserSession {
     revokeReason: row.revoke_reason ?? undefined,
     mfaVerified: Boolean(row.mfa_verified),
     authTime: typeof row.auth_time === "number" ? row.auth_time : 0,
+    rememberMe: row.remember_me === undefined || row.remember_me === null ? true : Boolean(row.remember_me),
     isActive: Boolean(row.is_active),
-    expiresAt: row.expires_at
+    expiresAt: row.expires_at,
+    lastActivityAt: row.last_activity_at ?? row.login_time
   };
 }
 
@@ -350,6 +361,33 @@ export async function findUserByResetToken(token: string): Promise<User | null> 
   return row ? mapUserRow(row) : null;
 }
 
+export async function consumeUserResetToken(token: string): Promise<User | null> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const row = db
+      .prepare(
+        "SELECT * FROM users WHERE reset_password_token = ? AND reset_password_expires IS NOT NULL AND reset_password_expires > ?"
+      )
+      .get(token, now) as any;
+    if (!row) {
+      db.exec("ROLLBACK");
+      return null;
+    }
+    db.prepare(
+      "UPDATE users SET reset_password_token = NULL, reset_password_expires = NULL, updated_at = ? WHERE id = ?"
+    ).run(now, row.id);
+    db.exec("COMMIT");
+    return mapUserRow(row);
+  } catch (err) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {}
+    throw err;
+  }
+}
+
 export async function insertUser(user: User): Promise<User> {
   const db = getDatabase();
   const normalizedRole = normalizeStoredRole(user.role);
@@ -451,8 +489,8 @@ export async function insertSession(session: UserSession): Promise<void> {
     INSERT INTO sessions (
       id, user_id, device, browser, operating_system, ip_address, country,
       login_time, logout_time, refresh_token_hash, rotated_from_session_id,
-      revoke_reason, mfa_verified, auth_time, is_active, expires_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      revoke_reason, mfa_verified, auth_time, remember_me, is_active, expires_at, last_activity_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     session.id,
     session.userId,
@@ -468,9 +506,30 @@ export async function insertSession(session: UserSession): Promise<void> {
     session.revokeReason ?? null,
     session.mfaVerified ? 1 : 0,
     session.authTime ?? Math.floor(Date.now() / 1000),
+    session.rememberMe === false ? 0 : 1,
     session.isActive ? 1 : 0,
-    session.expiresAt
+    session.expiresAt,
+    session.lastActivityAt ?? session.loginTime
   );
+
+  // Enforce a safe per-user active session cap (retain latest 10 concurrent sessions)
+  const excessSessions = db
+    .prepare(
+      `SELECT id FROM sessions
+       WHERE user_id = ? AND is_active = 1
+       ORDER BY login_time DESC
+       LIMIT -1 OFFSET 10`
+    )
+    .all(session.userId) as Array<{ id: string }>;
+  if (excessSessions.length > 0) {
+    const now = new Date().toISOString();
+    const revokeStmt = db.prepare(
+      "UPDATE sessions SET is_active = 0, logout_time = ?, revoke_reason = 'SESSION_LIMIT_EXCEEDED' WHERE id = ?"
+    );
+    for (const s of excessSessions) {
+      revokeStmt.run(now, s.id);
+    }
+  }
 }
 
 export async function rotateUserSession(oldSessionId: string, newSession: UserSession): Promise<boolean> {
@@ -486,8 +545,8 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
       INSERT INTO sessions (
         id, user_id, device, browser, operating_system, ip_address, country,
         login_time, logout_time, refresh_token_hash, rotated_from_session_id,
-        revoke_reason, mfa_verified, auth_time, is_active, expires_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        revoke_reason, mfa_verified, auth_time, remember_me, is_active, expires_at, last_activity_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       newSession.id,
       newSession.userId,
@@ -503,11 +562,18 @@ export async function rotateUserSession(oldSessionId: string, newSession: UserSe
       newSession.revokeReason ?? null,
       newSession.mfaVerified ? 1 : 0,
       newSession.authTime ?? Math.floor(Date.now() / 1000),
+      newSession.rememberMe === false ? 0 : 1,
       newSession.isActive ? 1 : 0,
-      newSession.expiresAt
+      newSession.expiresAt,
+      newSession.lastActivityAt ?? newSession.loginTime
     );
     return true;
   });
+}
+
+export async function updateSessionLastActivity(id: string, isoTimestamp: string): Promise<void> {
+  const db = getDatabase();
+  db.prepare("UPDATE sessions SET last_activity_at = ? WHERE id = ? AND is_active = 1").run(isoTimestamp, id);
 }
 
 export async function findSessionById(id: string): Promise<UserSession | null> {
@@ -1221,9 +1287,16 @@ export async function resetDatabaseState(preserveAdminId?: string): Promise<void
     db.exec("DELETE FROM sessions;");
     db.exec("DELETE FROM activities;");
     db.exec("DELETE FROM interviews;");
+    db.exec("DELETE FROM resume_revisions;");
     db.exec("DELETE FROM resumes;");
     db.exec("DELETE FROM applications;");
     db.exec("DELETE FROM star_stories;");
+    db.exec("DELETE FROM password_reset_otps;");
+    db.exec("DELETE FROM password_reset_grants;");
+    db.exec("DELETE FROM admin_invitations;");
+    db.exec("DELETE FROM learning_attempts;");
+    db.exec("DELETE FROM learning_lessons;");
+    db.exec("DELETE FROM learning_paths;");
     if (preserveAdminId) {
       db.prepare("DELETE FROM users WHERE id != ? AND role != 'super_admin'").run(preserveAdminId);
     } else {
@@ -1493,14 +1566,36 @@ export async function listAdminInvitations(): Promise<AdminInvitationRecord[]> {
   }));
 }
 
-export async function markInvitationAccepted(id: string, acceptedUserId: string): Promise<void> {
+export async function findInvitationById(id: string): Promise<AdminInvitationRecord | null> {
+  const db = getDatabase();
+  const row = db.prepare("SELECT * FROM admin_invitations WHERE id = ?").get(id) as any;
+  if (!row) return null;
+  const now = new Date().toISOString();
+  return {
+    id: row.id,
+    email: row.email,
+    targetRole: row.target_role,
+    tokenHash: row.token_hash,
+    invitedBy: row.invited_by,
+    invitedByEmail: row.invited_by_email,
+    status: row.status === "pending" && row.expires_at <= now ? "expired" : row.status,
+    expiresAt: row.expires_at,
+    acceptedAt: row.accepted_at ?? undefined,
+    acceptedUserId: row.accepted_user_id ?? undefined,
+    revokedAt: row.revoked_at ?? undefined,
+    createdAt: row.created_at
+  };
+}
+
+export async function markInvitationAccepted(id: string, acceptedUserId: string): Promise<boolean> {
   const db = getDatabase();
   const now = new Date().toISOString();
-  db.prepare("UPDATE admin_invitations SET status = 'accepted', accepted_at = ?, accepted_user_id = ? WHERE id = ?").run(
-    now,
-    acceptedUserId,
-    id
-  );
+  const res = db
+    .prepare(
+      "UPDATE admin_invitations SET status = 'accepted', accepted_at = ?, accepted_user_id = ? WHERE id = ? AND status = 'pending'"
+    )
+    .run(now, acceptedUserId, id);
+  return res.changes > 0;
 }
 
 export async function revokeAdminInvitation(id: string): Promise<boolean> {
@@ -2100,4 +2195,321 @@ export async function consumePasswordResetGrant(rawGrantToken: string): Promise<
 
     return { userId: grant.user_id };
   });
+}
+
+// ----------------------------------------------------
+// LEARN FROM SCRATCH PATHS, LESSONS & ATTEMPTS
+// ----------------------------------------------------
+
+function mapLearningPathRow(row: any): LearningPathRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    topic: row.topic,
+    startingLevel: (row.starting_level || "absolute_beginner") as LearningStartingLevel,
+    goal: row.goal || "",
+    summary: row.summary || "",
+    modulesOutline: parseJsonSafe<LearningModuleOutline[]>(row.modules_outline_json, []),
+    progressPercent: typeof row.progress_percent === "number" ? row.progress_percent : 0,
+    currentModuleIndex: typeof row.current_module_index === "number" ? row.current_module_index : 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function mapLearningLessonRow(row: any): LearningLessonRecord {
+  const parsedContent = parseJsonSafe<LearningLessonContent | null>(row.lesson_json, null);
+  const hasContent =
+    parsedContent &&
+    typeof parsedContent.plainIntuition === "string" &&
+    parsedContent.plainIntuition.trim().length > 0;
+  return {
+    id: row.id,
+    pathId: row.path_id,
+    userId: row.user_id,
+    moduleIndex: Number(row.module_index || 0),
+    title: row.title,
+    status: (row.status || "not_started") as LearningLessonStatus,
+    lessonContent: hasContent ? parsedContent : null,
+    bestScore: typeof row.best_score === "number" ? row.best_score : 0,
+    attemptsCount: typeof row.attempts_count === "number" ? row.attempts_count : 0,
+    completedAt: row.completed_at ?? undefined,
+    updatedAt: row.updated_at
+  };
+}
+
+function mapLearningAttemptRow(row: any): LearningAttemptRecord {
+  return {
+    id: row.id,
+    lessonId: row.lesson_id,
+    pathId: row.path_id,
+    userId: row.user_id,
+    promptIndex: Number(row.prompt_index || 0),
+    promptText: row.prompt_text,
+    userAnswer: row.user_answer,
+    aiFeedback: parseJsonSafe<LearningAttemptFeedback>(row.ai_feedback_json, {
+      score: Number(row.score || 0),
+      isCorrect: Number(row.score || 0) >= 75,
+      conceptGaps: [],
+      socraticHint: "",
+      modelExplanation: ""
+    }),
+    score: Number(row.score || 0),
+    createdAt: row.created_at
+  };
+}
+
+export async function insertLearningPathWithModules(params: {
+  userId: string;
+  topic: string;
+  startingLevel: LearningStartingLevel;
+  goal: string;
+  summary: string;
+  modulesOutline: LearningModuleOutline[];
+}): Promise<{ path: LearningPathRecord; lessons: LearningLessonRecord[] }> {
+  const db = getDatabase();
+  const pathId = generateUUID();
+  const now = new Date().toISOString();
+
+  return runInTransaction(db, () => {
+    db.prepare(
+      `INSERT INTO learning_paths (
+         id, user_id, topic, starting_level, goal, summary,
+         modules_outline_json, progress_percent, current_module_index, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`
+    ).run(
+      pathId,
+      params.userId,
+      params.topic,
+      params.startingLevel,
+      params.goal,
+      params.summary,
+      JSON.stringify(params.modulesOutline),
+      now,
+      now
+    );
+
+    const insertLessonStmt = db.prepare(
+      `INSERT INTO learning_lessons (
+         id, path_id, user_id, module_index, title, status,
+         lesson_json, best_score, attempts_count, completed_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, 'not_started', '{}', 0, 0, NULL, ?)`
+    );
+
+    const lessons: LearningLessonRecord[] = [];
+    for (const mod of params.modulesOutline) {
+      const lessonId = generateUUID();
+      insertLessonStmt.run(lessonId, pathId, params.userId, mod.moduleIndex, mod.title, now);
+      lessons.push({
+        id: lessonId,
+        pathId,
+        userId: params.userId,
+        moduleIndex: mod.moduleIndex,
+        title: mod.title,
+        status: "not_started",
+        lessonContent: null,
+        bestScore: 0,
+        attemptsCount: 0,
+        updatedAt: now
+      });
+    }
+
+    const row = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(pathId);
+    return {
+      path: mapLearningPathRow(row),
+      lessons
+    };
+  });
+}
+
+export async function listLearningPathsByUserId(userId: string): Promise<LearningPathRecord[]> {
+  const db = getDatabase();
+  const rows = db
+    .prepare("SELECT * FROM learning_paths WHERE user_id = ? ORDER BY updated_at DESC")
+    .all(userId);
+  return rows.map(mapLearningPathRow);
+}
+
+export async function findLearningPathWithLessonsForUser(
+  pathId: string,
+  userId: string
+): Promise<{ path: LearningPathRecord; lessons: LearningLessonRecord[] } | null> {
+  const db = getDatabase();
+  const row = db.prepare("SELECT * FROM learning_paths WHERE id = ? AND user_id = ?").get(pathId, userId);
+  if (!row) return null;
+  const lessonRows = db
+    .prepare("SELECT * FROM learning_lessons WHERE path_id = ? AND user_id = ? ORDER BY module_index ASC")
+    .all(pathId, userId);
+  return {
+    path: mapLearningPathRow(row),
+    lessons: lessonRows.map(mapLearningLessonRow)
+  };
+}
+
+export async function deleteLearningPathForUser(pathId: string, userId: string): Promise<boolean> {
+  const db = getDatabase();
+  const res = db.prepare("DELETE FROM learning_paths WHERE id = ? AND user_id = ?").run(pathId, userId);
+  return Number(res.changes || 0) > 0;
+}
+
+export async function findLearningLessonByIdForUser(
+  lessonId: string,
+  userId: string
+): Promise<LearningLessonRecord | null> {
+  const db = getDatabase();
+  const row = db.prepare("SELECT * FROM learning_lessons WHERE id = ? AND user_id = ?").get(lessonId, userId);
+  return row ? mapLearningLessonRow(row) : null;
+}
+
+export async function findLearningLessonByPathAndIndexForUser(
+  pathId: string,
+  moduleIndex: number,
+  userId: string
+): Promise<LearningLessonRecord | null> {
+  const db = getDatabase();
+  const row = db
+    .prepare("SELECT * FROM learning_lessons WHERE path_id = ? AND module_index = ? AND user_id = ?")
+    .get(pathId, moduleIndex, userId);
+  return row ? mapLearningLessonRow(row) : null;
+}
+
+export async function saveGeneratedLessonContentForUser(
+  lessonId: string,
+  userId: string,
+  content: LearningLessonContent
+): Promise<LearningLessonRecord | null> {
+  const db = getDatabase();
+  const now = new Date().toISOString();
+  const res = db
+    .prepare(
+      `UPDATE learning_lessons
+       SET lesson_json = ?,
+           status = CASE WHEN status = 'not_started' THEN 'in_progress' ELSE status END,
+           updated_at = ?
+       WHERE id = ? AND user_id = ?`
+    )
+    .run(JSON.stringify(content), now, lessonId, userId);
+  if (Number(res.changes || 0) === 0) return null;
+  return findLearningLessonByIdForUser(lessonId, userId);
+}
+
+export async function recordLearningAttemptAndProgress(params: {
+  lessonId: string;
+  pathId: string;
+  userId: string;
+  promptIndex: number;
+  promptText: string;
+  userAnswer: string;
+  feedback: LearningAttemptFeedback;
+}): Promise<{
+  attempt: LearningAttemptRecord;
+  lesson: LearningLessonRecord;
+  path: LearningPathRecord;
+}> {
+  const db = getDatabase();
+  const attemptId = generateUUID();
+  const now = new Date().toISOString();
+  const score = Math.max(0, Math.min(100, Math.round(params.feedback.score)));
+
+  return runInTransaction(db, () => {
+    db.prepare(
+      `INSERT INTO learning_attempts (
+         id, lesson_id, path_id, user_id, prompt_index, prompt_text, user_answer, ai_feedback_json, score, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      attemptId,
+      params.lessonId,
+      params.pathId,
+      params.userId,
+      params.promptIndex,
+      params.promptText,
+      params.userAnswer,
+      JSON.stringify(params.feedback),
+      score,
+      now
+    );
+
+    const existingLesson = db
+      .prepare("SELECT * FROM learning_lessons WHERE id = ? AND user_id = ?")
+      .get(params.lessonId, params.userId) as any;
+    const prevBest = Number(existingLesson?.best_score || 0);
+    const nextBest = Math.max(prevBest, score);
+    const nextStatus: LearningLessonStatus = nextBest >= 75 ? "mastered" : "in_progress";
+    const completedAt = nextStatus === "mastered" ? (existingLesson?.completed_at || now) : existingLesson?.completed_at || null;
+
+    db.prepare(
+      `UPDATE learning_lessons
+       SET best_score = ?,
+           attempts_count = attempts_count + 1,
+           status = ?,
+           completed_at = ?,
+           updated_at = ?
+       WHERE id = ? AND user_id = ?`
+    ).run(nextBest, nextStatus, completedAt, now, params.lessonId, params.userId);
+
+    const allLessons = db
+      .prepare("SELECT module_index, status FROM learning_lessons WHERE path_id = ? AND user_id = ? ORDER BY module_index ASC")
+      .all(params.pathId, params.userId) as Array<{ module_index: number; status: string }>;
+    const masteredCount = allLessons.filter((l) => l.status === "mastered").length;
+    const progressPercent = allLessons.length > 0 ? Math.round((masteredCount / allLessons.length) * 100) : 0;
+    const nextIncomplete = allLessons.find((l) => l.status !== "mastered");
+    const currentModuleIndex = nextIncomplete
+      ? Number(nextIncomplete.module_index)
+      : Math.max(0, allLessons.length - 1);
+
+    db.prepare(
+      `UPDATE learning_paths
+       SET progress_percent = ?,
+           current_module_index = ?,
+           updated_at = ?
+       WHERE id = ? AND user_id = ?`
+    ).run(progressPercent, currentModuleIndex, now, params.pathId, params.userId);
+
+    const attemptRow = db.prepare("SELECT * FROM learning_attempts WHERE id = ?").get(attemptId);
+    const lessonRow = db.prepare("SELECT * FROM learning_lessons WHERE id = ?").get(params.lessonId);
+    const pathRow = db.prepare("SELECT * FROM learning_paths WHERE id = ?").get(params.pathId);
+
+    return {
+      attempt: mapLearningAttemptRow(attemptRow),
+      lesson: mapLearningLessonRow(lessonRow),
+      path: mapLearningPathRow(pathRow)
+    };
+  });
+}
+
+export async function listLearningAttemptsByLessonForUser(
+  lessonId: string,
+  userId: string
+): Promise<LearningAttemptRecord[]> {
+  const db = getDatabase();
+  const rows = db
+    .prepare("SELECT * FROM learning_attempts WHERE lesson_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 20")
+    .all(lessonId, userId);
+  return rows.map(mapLearningAttemptRow);
+}
+
+export async function getLearningSummaryByUserId(userId: string): Promise<LearningSummary> {
+  const db = getDatabase();
+  const pathCountRow = db
+    .prepare("SELECT COUNT(*) AS count FROM learning_paths WHERE user_id = ?")
+    .get(userId) as { count: number };
+  const lessonAggRow = db
+    .prepare(
+      `SELECT COUNT(*) AS total_count,
+              SUM(CASE WHEN status = 'mastered' THEN 1 ELSE 0 END) AS mastered_count,
+              AVG(CASE WHEN attempts_count > 0 THEN best_score ELSE NULL END) AS avg_score
+       FROM learning_lessons
+       WHERE user_id = ?`
+    )
+    .get(userId) as { total_count: number; mastered_count: number | null; avg_score: number | null };
+
+  return {
+    activePathsCount: Number(pathCountRow?.count || 0),
+    masteredLessonsCount: Number(lessonAggRow?.mastered_count || 0),
+    totalLessonsCount: Number(lessonAggRow?.total_count || 0),
+    averageMasteryScore:
+      typeof lessonAggRow?.avg_score === "number" && Number.isFinite(lessonAggRow.avg_score)
+        ? Math.round(lessonAggRow.avg_score)
+        : null
+  };
 }

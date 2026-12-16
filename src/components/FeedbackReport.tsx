@@ -77,8 +77,14 @@ export default function FeedbackReport({
   const speakReplayTurn = (text: string, speakerId: 0 | 1 | 2, tag: "question" | "model") => {
     if (!text.trim() || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     window.speechSynthesis.cancel();
-    const savedRate = parseFloat(localStorage.getItem("voice_calibrated_rate") || "0.95");
-    const savedPitch = parseFloat(localStorage.getItem("voice_calibrated_pitch") || "1.0");
+    let savedRate = 0.95;
+    let savedPitch = 1.0;
+    try {
+      savedRate = parseFloat(localStorage.getItem("voice_calibrated_rate") || "0.95");
+      savedPitch = parseFloat(localStorage.getItem("voice_calibrated_pitch") || "1.0");
+    } catch {
+      // Storage may be unavailable in restricted browser contexts
+    }
     const voices = window.speechSynthesis.getVoices();
     const profile = resolvePanelistVoiceSettings<SpeechSynthesisVoice>(
       speakerId,
@@ -665,7 +671,9 @@ export default function FeedbackReport({
                           <span className="text-xs font-mono text-[var(--accent-ink)] block">
                             Benchmark response
                           </span>
-                          <p className="text-[13px] text-[var(--text-primary)] leading-relaxed">{activeTurn.modelAnswer}</p>
+                          <p className="text-[13px] text-[var(--text-primary)] leading-relaxed whitespace-pre-line">
+                            {activeTurn.modelAnswer}
+                          </p>
                         </div>
                       )}
                     </div>
@@ -729,7 +737,7 @@ export default function FeedbackReport({
                         <span className="text-xs font-mono text-[var(--accent-ink)] block mb-1">
                           Benchmark response
                         </span>
-                        <p>{turn.modelAnswer}</p>
+                        <p className="whitespace-pre-line">{turn.modelAnswer}</p>
                       </div>
                     )}
                   </div>

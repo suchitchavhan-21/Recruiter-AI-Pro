@@ -77,10 +77,11 @@ export function BoardroomDrawer({
   return (
     <aside 
       id="boardroom-multitab-drawer"
-      className="w-full lg:w-96 liquid-glass-medium rounded-xl p-4 sm:p-5 flex flex-col h-full animate-fade-in relative z-20"
+      className="w-full min-w-0 liquid-glass-medium rounded-xl p-4 sm:p-5 flex flex-col h-full animate-fade-in relative z-20"
     >
       {/* Header Tabs switcher */}
-      <div className="flex items-center border-b border-[var(--border-hairline)] pb-3 gap-1 overflow-x-auto">
+      <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+        <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
         <button
           id="drawer-tab-answer"
           type="button"
@@ -150,15 +151,17 @@ export function BoardroomDrawer({
           <Users className="h-3 w-3" strokeWidth={1.5} />
           <span>Board</span>
         </button>
+        </div>
 
         <button
           id="btn-close-drawer"
           type="button"
           onClick={onClose}
-          className="ml-auto p-1.5 hover:bg-[var(--bg-raised)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg transition-colors cursor-pointer"
+          className="shrink-0 w-8 h-8 flex items-center justify-center hover:bg-[var(--bg-raised)] text-[var(--text-muted)] hover:text-[var(--text-primary)] rounded-lg transition-colors cursor-pointer"
           title="Close Sidebar Drawer"
+          aria-label="Close Sidebar Drawer"
         >
-          <X className="h-3.5 w-3.5" strokeWidth={1.5} />
+          <X className="h-4 w-4" strokeWidth={1.5} />
         </button>
       </div>
 

@@ -12,7 +12,8 @@ import {
   deleteResumeHandler,
   resumeUploadMiddleware,
   updateResumeSchema,
-  saveResumeDocumentSchema
+  saveResumeDocumentSchema,
+  reanalyzeResumeSchema
 } from "../controllers/resume.controller";
 import { requireAuth, type AuthenticatedRequest } from "../middleware/auth";
 import { validateBody } from "../middleware/validate";
@@ -42,7 +43,7 @@ export function createResumeRouter(sharedAiLimiter?: RequestHandler): Router {
   router.put("/:id/document", validateBody(saveResumeDocumentSchema), saveResumeDocumentHandler);
   router.get("/:id/revisions", listResumeRevisionsHandler);
   router.post("/:id/revisions/:revisionId/restore", restoreResumeRevisionHandler);
-  router.post("/:id/reanalyze", aiLimiter, enforceAiQuota("resume_scan"), reanalyzeResumeDocumentHandler);
+  router.post("/:id/reanalyze", aiLimiter, enforceAiQuota("resume_scan"), validateBody(reanalyzeResumeSchema), reanalyzeResumeDocumentHandler);
   router.get("/:id/export", exportResumeDocumentHandler);
   router.patch("/:id", validateBody(updateResumeSchema), updateResumeScoreHandler);
   router.delete("/:id", deleteResumeHandler);

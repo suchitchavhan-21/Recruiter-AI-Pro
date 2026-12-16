@@ -36,6 +36,12 @@ interface BackendAnalyticsPayload {
     latestResumeTargetRole?: string | null;
   };
   competencies?: BackendCompetency[];
+  learningSummary?: {
+    activePathsCount: number;
+    masteredLessonsCount: number;
+    totalLessonsCount: number;
+    averageMasteryScore: number | null;
+  };
   improvements?: string[];
 }
 
@@ -58,6 +64,7 @@ export default function AnalyticsView({
 }: AnalyticsViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<"overview" | "performance" | "ats">("overview");
   const [analyticsData, setAnalyticsData] = useState<BackendAnalyticsPayload | null>(null);
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
   const loadAnalytics = async () => {
     try {
@@ -559,6 +566,16 @@ export default function AnalyticsView({
                     Latest Resume ATS: {resumeScore > 0 ? `${resumeScore}%` : "No scan uploaded"} · Pace:{" "}
                     {measuredWpm !== null ? `${measuredWpm} WPM` : "Not assessed"}
                   </p>
+                  {analyticsData?.learningSummary && analyticsData.learningSummary.activePathsCount > 0 && (
+                    <p className="text-xs text-[var(--accent-ink)] mt-1 font-mono tabular-nums">
+                      Learn Studio: {analyticsData.learningSummary.activePathsCount} Path(s) ·{" "}
+                      {analyticsData.learningSummary.masteredLessonsCount}/
+                      {analyticsData.learningSummary.totalLessonsCount} Modules Mastered
+                      {analyticsData.learningSummary.averageMasteryScore !== null
+                        ? ` · ${analyticsData.learningSummary.averageMasteryScore}% Avg`
+                        : ""}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -712,6 +729,47 @@ export default function AnalyticsView({
             </div>
           </div>
 
+          {/* Rubric & Performance Measurement Methodology */}
+          <div className="bento-card p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-mono text-[var(--accent-ink)] block">
+                  Rubric &amp; telemetry transparency
+                </span>
+                <h3
+                  className="text-base font-semibold text-[var(--text-primary)] mt-0.5"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  How Interview Performance &amp; Competency Matrix Work
+                </h3>
+              </div>
+              <span className="text-[11px] font-mono text-[var(--text-muted)]">
+                SQLite real session math
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs leading-relaxed">
+              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1.5">
+                <span className="font-mono text-[var(--accent-ink)] block">1. Per-Question Scoring (0–100)</span>
+                <p className="text-[var(--text-secondary)]">
+                  Each response is graded individually on technical correctness, quantified impact, edge-case depth, and STAR clarity. Skipped or blank answers are capped at &lt;= 5 points.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1.5">
+                <span className="font-mono text-[var(--positive)] block">2. Session Score &amp; Hire Band</span>
+                <p className="text-[var(--text-secondary)]">
+                  Session score equals the exact arithmetic mean across all evaluated questions. Bands: <strong className="text-[var(--text-primary)]">Strong Hire (&gt;= 85%)</strong>, <strong className="text-[var(--text-primary)]">Lean Hire (70–84%)</strong>, <strong className="text-[var(--text-primary)]">No Hire (&lt; 70%)</strong>.
+                </p>
+              </div>
+              <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1.5">
+                <span className="font-mono text-[var(--warning)] block">3. 5-Axis Competency Radar</span>
+                <p className="text-[var(--text-secondary)]">
+                  Aggregates real SQLite averages across Technical/Coding, STAR Behavioral, Architecture runs, Leadership/Product runs, and latest ATS audit score. Axes with 0 completed runs show Not assessed.
+                </p>
+              </div>
+            </div>
+          </div>
+
           {/* Historical Logs */}
           <div className="bento-card p-6 space-y-4">
             <div className="flex justify-between items-center">
@@ -722,13 +780,35 @@ export default function AnalyticsView({
                 Mock simulation history
               </h3>
               {sessionsHistory.length > 0 && onClearAllSessions && (
-                <button
-                  type="button"
-                  onClick={onClearAllSessions}
-                  className="h-8 px-3 text-xs font-mono text-[var(--negative)] bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-lg transition-colors cursor-pointer"
-                >
-                  Clear History
-                </button>
+                confirmClearHistory ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClearHistory(false);
+                        onClearAllSessions();
+                      }}
+                      className="h-8 px-3 text-xs font-mono text-white bg-[var(--negative)] hover:opacity-90 rounded-lg transition-opacity cursor-pointer"
+                    >
+                      Confirm Clear
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClearHistory(false)}
+                      className="h-8 px-3 text-xs font-mono text-[var(--text-secondary)] bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-lg transition-colors cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearHistory(true)}
+                    className="h-8 px-3 text-xs font-mono text-[var(--negative)] bg-[var(--bg-app)] hover:bg-[var(--bg-raised)] border border-[var(--border-hairline)] rounded-lg transition-colors cursor-pointer"
+                  >
+                    Clear History
+                  </button>
+                )
               )}
             </div>
 

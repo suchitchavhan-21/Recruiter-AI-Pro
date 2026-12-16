@@ -29,6 +29,7 @@ import VoiceCalibrator from "./VoiceCalibrator";
 import { COUNTRY_CODES } from "./AuthPage";
 import { formatDisplayDate, formatDisplayDateTime } from "../lib/dateUtils";
 import { useEscapeClose } from "../hooks/useEscapeClose";
+import { validatePassword } from "../features/auth/authValidation";
 
 interface ActiveSessionItem {
   id: string;
@@ -38,6 +39,7 @@ interface ActiveSessionItem {
   ipAddress?: string;
   loginTime?: string;
   isActive?: boolean;
+  isCurrent?: boolean;
 }
 
 function parsePhoneNumber(phone: string) {
@@ -85,6 +87,7 @@ export default function ProfileSettings({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [mfaCode, setMfaCode] = useState("");
   const [showCurrentPass, setShowCurrentPass] = useState(false);
   const [showNewPass, setShowNewPass] = useState(false);
 
@@ -133,10 +136,15 @@ export default function ProfileSettings({
     }
   }, [currentUser]);
 
-  // Custom photo upload handler
+  // Custom photo upload handler (PNG, JPEG, WEBP only; blocks SVG scripts)
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      const allowedTypes = ["image/png", "image/jpeg", "image/webp"];
+      if (!allowedTypes.includes(file.type)) {
+        setEditStatus({ message: "Unsupported format. Upload PNG, JPG, or WEBP only.", type: "error" });
+        return;
+      }
       if (file.size > 450 * 1024) {
         setEditStatus({ message: "Image size must be under 450KB.", type: "error" });
         return;
@@ -169,8 +177,9 @@ export default function ProfileSettings({
         setIsUpdating(false);
         return;
       }
-      if (newPassword.length < 8) {
-        setEditStatus({ message: "New password must be at least 8 characters.", type: "error" });
+      const pwdErrors = validatePassword(newPassword);
+      if (pwdErrors.length > 0) {
+        setEditStatus({ message: pwdErrors[0] || "New password does not meet complexity requirements.", type: "error" });
         setIsUpdating(false);
         return;
       }
@@ -192,6 +201,9 @@ export default function ProfileSettings({
       if (newPassword.trim()) {
         payload.currentPassword = currentPassword;
         payload.newPassword = newPassword.trim();
+        if (currentUser?.mfaEnabled && mfaCode.trim()) {
+          payload.mfaCode = mfaCode.trim();
+        }
       }
 
       const res = await apiFetch("/api/profile", {
@@ -223,6 +235,7 @@ export default function ProfileSettings({
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setMfaCode("");
       setShowPasswordSection(false);
 
     } catch (err: any) {
@@ -239,12 +252,15 @@ export default function ProfileSettings({
       const res = await apiFetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
         method: "DELETE"
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
         throw new Error(data?.error?.message || "Failed to revoke session.");
       }
       setActiveSessions((prev) => prev.filter((s) => s.id !== sessionId));
       setAccountActionMessage("Session revoked successfully.");
+      if (data?.revokedCurrentSession) {
+        onLogout?.();
+      }
     } catch (err: any) {
       setAccountActionMessage(err?.message || "Failed to revoke session.");
     } finally {
@@ -511,7 +527,7 @@ export default function ProfileSettings({
                     ))}
                     <label className="w-9 h-9 rounded-lg border border-dashed border-[var(--border-strong)] hover:border-[var(--accent)] bg-[var(--bg-card)] flex items-center justify-center cursor-pointer transition-colors shrink-0">
                       <Upload className="h-4 w-4 text-[var(--accent-ink)]" strokeWidth={1.5} />
-                      <input type="file" accept="image/*" className="hidden" onChange={handlePhotoUpload} />
+                      <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={handlePhotoUpload} />
                     </label>
                   </div>
                 </div>
@@ -587,6 +603,21 @@ export default function ProfileSettings({
                         </div>
                       </div>
                     </div>
+
+                    {currentUser?.mfaEnabled && (
+                      <div className="space-y-1">
+                        <label className="block text-xs text-[var(--text-secondary)] font-mono">
+                          Authenticator / recovery code (MFA required)
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="123456 or recovery code"
+                          className="w-full surface-input rounded-lg h-9 px-3 text-xs font-mono"
+                          value={mfaCode}
+                          onChange={(e) => setMfaCode(e.target.value)}
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -649,6 +680,7 @@ export default function ProfileSettings({
                     <div className="min-w-0 space-y-0.5">
                       <p className="text-xs font-medium text-[var(--text-primary)] truncate">
                         {sess.browser || "Browser"} · {sess.operatingSystem || sess.device || "Workspace Device"}
+                        {sess.isCurrent ? " (Current)" : ""}
                       </p>
                       <p className="text-xs text-[var(--text-muted)] font-mono truncate tabular-nums">
                         IP {sess.ipAddress || "local"} · Started {formatDisplayDateTime(sess.loginTime)}

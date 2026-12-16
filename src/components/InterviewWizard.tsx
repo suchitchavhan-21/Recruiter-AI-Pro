@@ -37,7 +37,8 @@ interface InterviewWizardProps {
     company: string;
     role: string;
     jdText: string;
-    style: "technical" | "behavioral" | "hybrid";
+    style: "behavioral" | "technical" | "system_design" | "coding" | "leadership" | "hybrid" | "custom";
+    customStyleFocus?: string;
     difficulty: "Entry" | "Mid" | "Senior" | "Expert";
     seniorityLevel?: string;
     persona: "mentor" | "architect" | "product_leader";
@@ -72,8 +73,11 @@ export default function InterviewWizard({
   
   const [jdText, setJdText] = useState<string>("");
   
-  // 6 Styles requested
-  const [selectedStyle, setSelectedStyle] = useState<"behavioral" | "technical" | "system_design" | "coding" | "leadership" | "hybrid">("hybrid");
+  // 7 Styles supported (plus free-form custom format)
+  const [selectedStyle, setSelectedStyle] = useState<
+    "behavioral" | "technical" | "system_design" | "coding" | "leadership" | "hybrid" | "custom"
+  >("hybrid");
+  const [customStyleFocus, setCustomStyleFocus] = useState<string>("");
   
   const calibration = computeCalibratedDifficulty(sessionsHistory);
 
@@ -261,6 +265,12 @@ Requirements:
         return;
       }
     }
+    if (currentStep === 4) {
+      if (selectedStyle === "custom" && !customStyleFocus.trim()) {
+        showTemporaryError("Please specify your custom interview format (e.g., Product Case Study, Executive Pitch, Healthcare Scenario).");
+        return;
+      }
+    }
 
     if (currentStep < totalSteps) {
       setCurrentStep(prev => prev + 1);
@@ -275,14 +285,6 @@ Requirements:
   };
 
   const handleStart = () => {
-    // Map internal UI selections back to the strict Core API schemas
-    let mappedStyle: "technical" | "behavioral" | "hybrid" = "hybrid";
-    if (selectedStyle === "behavioral" || selectedStyle === "leadership") {
-      mappedStyle = "behavioral";
-    } else if (selectedStyle === "technical" || selectedStyle === "system_design" || selectedStyle === "coding") {
-      mappedStyle = "technical";
-    }
-
     let mappedDifficulty: "Entry" | "Mid" | "Senior" | "Expert" = "Senior";
     if (selectedDifficulty === "easy") {
       mappedDifficulty = "Entry";
@@ -309,7 +311,10 @@ Requirements:
       company: getActiveCompanyDisplay(),
       role: getActiveRoleDisplay(),
       jdText: jdText,
-      style: mappedStyle,
+      style: selectedStyle,
+      ...(selectedStyle === "custom" && customStyleFocus.trim()
+        ? { customStyleFocus: customStyleFocus.trim() }
+        : {}),
       difficulty: mappedDifficulty,
       seniorityLevel,
       persona: mappedPersona,
@@ -332,7 +337,8 @@ Requirements:
     system_design: "System Design",
     coding: "Live Coding",
     leadership: "Engineering Leadership",
-    hybrid: "Mixed Hybrid"
+    hybrid: "Mixed Hybrid",
+    custom: customStyleFocus.trim() ? `Custom · ${customStyleFocus.trim()}` : "Any / Custom Format"
   };
 
   const difficultyLabels: Record<string, string> = {
@@ -419,7 +425,7 @@ Requirements:
       </div>
 
       {/* Connected Neural Pathway Step Rail */}
-      <div className="flex items-center gap-1 w-full max-w-full min-w-0 overflow-x-auto pb-1">
+      <div className="flex flex-wrap items-center gap-1 w-full max-w-full min-w-0 pb-1">
         {stepLabels.map((label, idx) => {
           const stepNum = idx + 1;
           const isCurrent = stepNum === currentStep;
@@ -436,7 +442,7 @@ Requirements:
                     setCurrentStep(stepNum);
                   }
                 }}
-                className={`h-8 px-3 rounded-lg text-xs font-mono shrink-0 whitespace-nowrap transition-all border flex items-center gap-1.5 ${
+                className={`h-8 px-2 rounded-lg text-[11px] font-mono shrink-0 whitespace-nowrap transition-all border flex items-center gap-1.5 ${
                   isCurrent
                     ? "bg-[var(--btn-primary-bg)] border-transparent text-[var(--btn-primary-fg)] font-medium shadow-sm"
                     : canJump
@@ -459,7 +465,7 @@ Requirements:
               {idx < stepLabels.length - 1 && (
                 <span
                   aria-hidden="true"
-                  className={`h-px w-3 shrink-0 transition-colors ${
+                  className={`hidden sm:block h-px w-1.5 shrink-0 transition-colors ${
                     isCompleted
                       ? "bg-gradient-to-r from-[#3b82f6] to-[#dfb95b]"
                       : "bg-[var(--border-hairline)]"
@@ -729,7 +735,8 @@ Requirements:
                   { id: "system_design", title: "System Design", desc: "Covers databases, caching, queues, and reliability trade-offs.", icon: Layers },
                   { id: "coding", title: "Live Coding", desc: "Focuses on algorithms, data structures, and edge-case analysis.", icon: Code2 },
                   { id: "leadership", title: "Engineering Leadership", desc: "Assesses technical strategy, mentoring, and stakeholder trade-offs.", icon: Compass },
-                  { id: "hybrid", title: "Mixed Hybrid", desc: "Balances architectural deep-dives with behavioral scenarios.", icon: Target }
+                  { id: "hybrid", title: "Mixed Hybrid", desc: "Balances architectural deep-dives with behavioral scenarios.", icon: Target },
+                  { id: "custom", title: "Any / Custom Format", desc: "Case study, product sense, domain round, or your own rules.", icon: Sliders }
                 ].map((style) => {
                   const isSelected = selectedStyle === style.id;
                   const StyleIcon = style.icon;
@@ -755,6 +762,29 @@ Requirements:
                   );
                 })}
               </div>
+
+              {selectedStyle === "custom" && (
+                <div className="p-4 rounded-xl bg-[var(--bg-app)] border border-[var(--border-strong)] space-y-2">
+                  <label
+                    htmlFor="custom-style-focus"
+                    className="block text-xs font-mono text-[var(--accent-ink)]"
+                  >
+                    Custom Interview Format / Round Focus
+                  </label>
+                  <input
+                    id="custom-style-focus"
+                    type="text"
+                    value={customStyleFocus}
+                    onChange={(e) => setCustomStyleFocus(e.target.value)}
+                    placeholder="e.g., Product Case Study & GTM Strategy, Clinical Trial Design, Security Incident Tabletop..."
+                    className="w-full surface-input rounded-lg px-3.5 py-2 text-xs text-[var(--text-primary)]"
+                    maxLength={240}
+                  />
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    The AI panel will conduct this exact interview format tailored to your target role and JD.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -986,9 +1016,9 @@ Requirements:
                   <span className="text-[var(--text-primary)] font-medium">{getActiveCompanyDisplay()}</span>
                 </div>
 
-                <div className="flex justify-between">
-                  <span className="text-[var(--text-muted)]">Position title</span>
-                  <span className="text-[var(--text-primary)] font-medium truncate max-w-[220px]">
+                <div className="flex justify-between gap-4">
+                  <span className="text-[var(--text-muted)] shrink-0">Position title</span>
+                  <span className="text-[var(--text-primary)] font-medium text-right break-words">
                     {getActiveRoleDisplay()}
                   </span>
                 </div>

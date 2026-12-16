@@ -7,7 +7,7 @@ import { centralErrorHandler } from "./middleware/errorHandler";
 import { ENV } from "./config/env";
 import { getDatabase } from "./db/sqlite";
 import { getPlatformSettings } from "./db/repository";
-import { isSmtpConfigured, isEmailDeliveryConfigured, getEmailProviderStatus } from "./services/email.service";
+import { isSmtpConfigured } from "./services/email.service";
 import { createAuthRouter } from "./routes/auth.routes";
 import { profileRouter } from "./routes/profile.routes";
 import { createInterviewRouter } from "./routes/interview.routes";
@@ -16,6 +16,7 @@ import { jobsRouter } from "./routes/jobs.routes";
 import { analyticsRouter } from "./routes/analytics.routes";
 import { adminRouter } from "./routes/admin.routes";
 import { createRagRouter } from "./routes/rag.routes";
+import { createLearnRouter } from "./routes/learn.routes";
 
 // Import legacy handler bridges for 100% backward compatibility with all client components
 import {
@@ -48,6 +49,7 @@ import {
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
   generateFollowUpHandler,
+  generateStudyTopicsHandler,
   issueLiveVoiceTokenHandler,
   listInterviewsHandler,
   getInterviewByIdHandler,
@@ -61,6 +63,7 @@ import {
   generateDraftAnswerSchema,
   evaluateStarSchema,
   followUpSchema,
+  studyTopicsSchema,
   liveVoiceTokenSchema,
   saveStarSchema
 } from "./controllers/interview.controller";
@@ -95,15 +98,29 @@ import { validateBody } from "./middleware/validate";
 
 export function createExpressApp(): express.Application {
   const app = express();
+  app.disable("x-powered-by");
 
   app.set("trust proxy", ENV.TRUST_PROXY);
 
   // Request Correlation & Observability
   app.use(requestObservabilityMiddleware);
 
-  // Basic Body Parsers & Cookie Parser
-  app.use(express.json({ limit: "20mb" }));
-  app.use(express.urlencoded({ extended: true, limit: "20mb" }));
+  // Basic Body Parsers & Cookie Parser (route-scope 16MB base64 payloads strictly to resume upload/scan paths; 2MB everywhere else)
+  const resumeUploadJsonParser = express.json({ limit: "16mb" });
+  const standardJsonParser = express.json({ limit: "2mb" });
+  const resumeBase64UploadPaths = new Set([
+    "/api/scan-resume",
+    "/api/resumes",
+    "/api/resumes/scan",
+    "/api/resumes/upload"
+  ]);
+  app.use((req, res, next) => {
+    if (resumeBase64UploadPaths.has(req.path)) {
+      return resumeUploadJsonParser(req, res, next);
+    }
+    return standardJsonParser(req, res, next);
+  });
+  app.use(express.urlencoded({ extended: true, limit: "2mb" }));
   app.use(cookieParser());
 
   // Security Headers Middleware
@@ -140,6 +157,7 @@ export function createExpressApp(): express.Application {
       p.startsWith("/auth") ||
       p === "/login" ||
       p === "/logout" ||
+      p === "/verify-email" ||
       p === "/refresh-token" ||
       p === "/profile" ||
       p === "/me" ||
@@ -186,21 +204,16 @@ export function createExpressApp(): express.Application {
       !ENV.GEMINI_API_KEY.startsWith("mock_")
     );
     const smtpConfigured = isSmtpConfigured();
-    const emailConfigured = isEmailDeliveryConfigured();
-    const emailStatus = getEmailProviderStatus();
 
     const status = dbOk ? "ok" : "degraded";
     res.status(dbOk ? 200 : 503).json({
       status,
       timestamp: new Date().toISOString(),
       service: "Recruiter AI Pro Engine",
-      version: "2.0.0",
       checks: {
         database: dbOk ? "ok" : "error",
         geminiConfigured,
-        smtpConfigured,
-        emailConfigured,
-        emailProvider: emailStatus.provider
+        smtpConfigured
       }
     });
   });
@@ -216,6 +229,7 @@ export function createExpressApp(): express.Application {
   app.use("/api/analytics", analyticsRouter);
   app.use("/api/admin", adminRouter);
   app.use("/api/rag", createRagRouter(aiLimiter));
+  app.use("/api/learn", createLearnRouter(aiLimiter));
 
   // ----------------------------------------------------
   // DIRECT BACKWARD-COMPATIBLE API BRIDGES
@@ -229,7 +243,7 @@ export function createExpressApp(): express.Application {
   app.post("/api/login", authLimiter, validateBody(loginSchema), loginHandler);
   app.post("/api/auth/mfa/verify", authLimiter, validateBody(mfaVerifyLoginSchema), verifyMfaLoginHandler);
   app.post("/api/auth/accept-invitation", authLimiter, validateBody(acceptInvitationSchema), acceptAdminInvitationHandler);
-  app.post("/api/logout", requireAuth, logoutHandler);
+  app.post("/api/logout", logoutHandler);
   app.post("/api/refresh-token", authLimiter, refreshTokenHandler);
   app.get("/api/verify-email", authLimiter, verifyEmailHandler);
   app.post("/api/forgot-password", authLimiter, validateBody(forgotPasswordSchema), forgotPasswordHandler);
@@ -252,6 +266,7 @@ export function createExpressApp(): express.Application {
   app.get("/api/interviews/:id", requireAuth, getInterviewByIdHandler);
   app.delete("/api/interviews/:id", requireAuth, deleteInterviewHandler);
   app.post("/api/analyze-jd", requireAuth, aiLimiter, enforceAiQuota("analyze_jd"), validateBody(analyzeJdSchema), analyzeJdHandler);
+  app.post("/api/study-topics", requireAuth, aiLimiter, enforceAiQuota("study_plan"), validateBody(studyTopicsSchema), generateStudyTopicsHandler);
   app.post("/api/evaluate-interview", requireAuth, aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
   app.post("/api/generate-draft-answer", requireAuth, aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);
   app.post("/api/evaluate-star", requireAuth, aiLimiter, enforceAiQuota("evaluate_star"), validateBody(evaluateStarSchema), evaluateStarHandler);

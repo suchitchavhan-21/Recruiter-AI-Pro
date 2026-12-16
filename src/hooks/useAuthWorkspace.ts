@@ -1,5 +1,5 @@
-import { useState, useCallback } from "react";
-import { apiFetch } from "../lib/api";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { apiFetch, broadcastAuthEvent, type AuthSyncMessage } from "../lib/api";
 import {
   FeedbackReport,
   InterviewSession,
@@ -108,6 +108,10 @@ export function useAuthWorkspace({
   const [sessionsHistory, setSessionsHistory] = useState<InterviewSession[]>([]);
   const [savedStarStories, setSavedStarStories] = useState<SavedSTARStory[]>([]);
   const [applications, setApplications] = useState<JobApplication[]>([]);
+  const currentUserRef = useRef<UserProfile | null>(null);
+  useEffect(() => {
+    currentUserRef.current = currentUser;
+  }, [currentUser]);
 
   const loadWorkspaceData = useCallback(
     async (targetInterviewId?: string | null) => {
@@ -212,14 +216,82 @@ export function useAuthWorkspace({
     }));
   };
 
-  const resetWorkspaceClientState = () => {
+  const resetWorkspaceClientState = useCallback(() => {
     setCurrentUser(null);
     setSessionsHistory([]);
     setSavedStarStories([]);
     setApplications([]);
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i);
+        if (key && (key === "recruiter_session_scratchpad" || key.startsWith("recruiter_session_scratchpad_"))) {
+          keysToRemove.push(key);
+        }
+      }
+      for (const key of keysToRemove) {
+        window.localStorage.removeItem(key);
+      }
+    } catch {
+      // Ignore storage cleanup errors in restricted browser contexts
+    }
     onClearReplay();
     navigateHome();
-  };
+  }, [navigateHome, onClearReplay]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const handleSessionInvalidated = () => {
+      if (!currentUserRef.current) return;
+      resetWorkspaceClientState();
+      showNotification("Your session expired or was signed out. Please sign in again.", "info");
+    };
+
+    const handleSyncPayload = (payload: AuthSyncMessage | null | undefined) => {
+      if (!payload || !payload.type) return;
+      if (payload.type === "logout" || payload.type === "session_expired") {
+        if (currentUserRef.current) {
+          resetWorkspaceClientState();
+          showNotification("Signed out from another browser tab.", "info");
+        }
+        return;
+      }
+      if (payload.type === "login" && payload.userId) {
+        if (!currentUserRef.current || currentUserRef.current.id !== payload.userId) {
+          void checkActiveAuthSession(deepLinkedInterviewId);
+        }
+      }
+    };
+
+    const onStorageSync = (event: StorageEvent) => {
+      if (event.key === "recruiter_auth_sync" && event.newValue) {
+        try {
+          handleSyncPayload(JSON.parse(event.newValue) as AuthSyncMessage);
+        } catch {
+          // Ignore malformed sync payload
+        }
+      }
+    };
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if (typeof BroadcastChannel !== "undefined") {
+        channel = new BroadcastChannel("recruiter_auth_channel");
+        channel.onmessage = (e) => handleSyncPayload(e.data as AuthSyncMessage);
+      }
+    } catch {
+      channel = null;
+    }
+
+    window.addEventListener("recruiter:session-invalidated", handleSessionInvalidated);
+    window.addEventListener("storage", onStorageSync);
+    return () => {
+      window.removeEventListener("recruiter:session-invalidated", handleSessionInvalidated);
+      window.removeEventListener("storage", onStorageSync);
+      channel?.close();
+    };
+  }, [checkActiveAuthSession, deepLinkedInterviewId, resetWorkspaceClientState, showNotification]);
 
   const handleLogout = async () => {
     try {
@@ -227,12 +299,14 @@ export function useAuthWorkspace({
     } catch (err) {
       console.error("Logout failed:", err);
     } finally {
+      broadcastAuthEvent("logout");
       resetWorkspaceClientState();
       showNotification("Session logged out successfully.", "success");
     }
   };
 
   const handleAccountDeleted = () => {
+    broadcastAuthEvent("logout");
     resetWorkspaceClientState();
     showNotification("Your account and workspace data were permanently deleted.", "success");
   };

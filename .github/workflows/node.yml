@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: ai-service/requirements.txt
 
       - name: Install Python RAG dependencies
-        run: pip install -r ai-service/requirements.txt
+        run: pip install -r ai-service/requirements.txt -r ai-service/requirements-dev.txt
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
@@ -71,7 +71,7 @@ jobs:
           cache-dependency-path: ai-service/requirements.txt
 
       - name: Install Python RAG dependencies
-        run: pip install -r ai-service/requirements.txt
+        run: pip install -r ai-service/requirements.txt -r ai-service/requirements-dev.txt
 
       - name: Run Python RAG unit, isolation & auth tests
         working-directory: ai-service

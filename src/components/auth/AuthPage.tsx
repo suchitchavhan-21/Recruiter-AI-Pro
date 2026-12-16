@@ -78,9 +78,17 @@ export function AuthPage({
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const inv = params.get("invite");
+      const token = params.get("token");
       if (inv) {
         setInviteToken(inv);
         setView("invite");
+      }
+      if (inv || token) {
+        params.delete("invite");
+        params.delete("token");
+        const nextSearch = params.toString();
+        const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+        window.history.replaceState({}, document.title, nextUrl);
       }
     }
   }, []);
@@ -342,7 +350,10 @@ export function AuthPage({
                 verificationLink={unverifiedUser.verificationLink}
                 isLoading={isLoading}
                 onVerifyAndLogin={handleInstantVerifyAndLogin}
-                onDismiss={() => setUnverifiedUser(null)}
+                onDismiss={() => {
+                  setUnverifiedUser(null);
+                  setTemporaryPassword("");
+                }}
               />
             )}
 

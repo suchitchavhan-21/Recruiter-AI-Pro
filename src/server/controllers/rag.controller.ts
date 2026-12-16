@@ -36,9 +36,13 @@ export const ragIngestSchema = z.object({
 
 function sendRagProxyError(res: Response, error: unknown, fallbackMessage: string) {
   if (error instanceof PythonServiceHttpError) {
+    const safeClientMessage =
+      ENV.NODE_ENV === "production" && error.statusCode >= 500
+        ? fallbackMessage
+        : error.message;
     return res.status(error.statusCode).json({
       success: false,
-      error: error.message
+      error: safeClientMessage
     });
   }
   const safeMsg = ENV.NODE_ENV === "production" ? fallbackMessage : (error as any)?.message || fallbackMessage;
@@ -163,42 +167,78 @@ export async function ingestRAGDocumentHandler(req: AuthenticatedRequest, res: R
 }
 
 export async function uploadRAGFileHandler(req: AuthenticatedRequest, res: Response) {
+  if (!req.file) {
+    return res.status(400).json({ error: "No file uploaded." });
+  }
+
+  const safeFileName = sanitizeUploadFilename(req.file.originalname, "uploaded-doc.txt");
+  const cleanTitle = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 200) : "";
+  const cleanRole = typeof req.body?.role === "string" ? req.body.role.trim().slice(0, 100) : "";
+  const cleanTech = typeof req.body?.technology === "string" ? req.body.technology.trim().slice(0, 100) : "";
+
+  let extractedText = "";
   try {
-    if (!req.file) {
-      return res.status(400).json({ error: "No file uploaded." });
+    const extracted = await extractDocumentText(req.file.buffer, req.file.mimetype, safeFileName);
+    extractedText = extracted.text.trim();
+  } catch (parseErr: any) {
+    return res.status(400).json({
+      success: false,
+      error: parseErr?.message || "Invalid or unreadable RAG document."
+    });
+  }
+
+  if (extractedText.length < 10) {
+    return res.status(400).json({
+      success: false,
+      error: "Extracted document text is too short (minimum 10 characters)."
+    });
+  }
+
+  try {
+    const isLegacyDoc = /\.doc$/i.test(safeFileName);
+    let data: any;
+    if (isLegacyDoc) {
+      data = await callPythonRAGIngest(
+        cleanTitle || safeFileName.replace(/\.doc$/i, ""),
+        extractedText.slice(0, 100_000),
+        {
+          role: cleanRole || "General",
+          technology: cleanTech || "General",
+          source_type: "upload",
+          filename: safeFileName,
+          scope: "private"
+        },
+        req.user?.userId
+      );
+    } else {
+      const formData = new FormData();
+      const blob = new Blob([req.file.buffer], { type: req.file.mimetype || "application/octet-stream" });
+      formData.append("file", blob, safeFileName);
+      if (cleanTitle) formData.append("title", cleanTitle);
+      if (cleanRole) formData.append("role", cleanRole);
+      if (cleanTech) formData.append("technology", cleanTech);
+      if (req.user?.userId) formData.append("owner_id", req.user.userId);
+      data = await callPythonRAGUploadFile(formData);
     }
-
-    const safeFileName = sanitizeUploadFilename(req.file.originalname, "uploaded-doc.txt");
-    const formData = new FormData();
-    const blob = new Blob([req.file.buffer], { type: req.file.mimetype || "application/octet-stream" });
-    formData.append("file", blob, safeFileName);
-    if (req.body.title) formData.append("title", req.body.title);
-    if (req.body.role) formData.append("role", req.body.role);
-    if (req.body.technology) formData.append("technology", req.body.technology);
-    if (req.user?.userId) formData.append("owner_id", req.user.userId);
-
-    const data = await callPythonRAGUploadFile(formData);
     await recordAIServiceUsage(req.user?.userId, "rag_upload", "gemini-embedding-001", Math.round(req.file.size / 8));
     return res.status(201).json(data);
   } catch (error: any) {
-    if (error instanceof PythonServiceHttpError || !req.file) {
+    if (error instanceof PythonServiceHttpError) {
       return sendRagProxyError(res, error, "RAG service is currently unavailable.");
     }
     if (!req.user?.userId) {
       return res.status(401).json({ success: false, error: "Unauthorized" });
     }
     try {
-      const safeFileName = sanitizeUploadFilename(req.file.originalname, "uploaded-doc.txt");
-      const extracted = await extractDocumentText(req.file.buffer, req.file.mimetype, safeFileName);
-      const localTitle = String(req.body?.title || safeFileName).trim() || "Uploaded Document";
+      const localTitle = cleanTitle || safeFileName || "Uploaded Document";
       const localRes = ingestLocalRAGDocument({
         ownerId: req.user.userId,
         title: localTitle,
-        content: extracted.text,
+        content: extractedText.slice(0, 100_000),
         metadata: {
           filename: safeFileName,
-          role: req.body?.role || "General",
-          technology: req.body?.technology || "General",
+          role: cleanRole || "General",
+          technology: cleanTech || "General",
           source_type: "upload"
         }
       });

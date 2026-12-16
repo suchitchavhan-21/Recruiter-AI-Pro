@@ -130,14 +130,23 @@ export default function ActiveInterview({
   const [showExitModal, setShowExitModal] = useState(false);
   const [showAudioSettings, setShowAudioSettings] = useState(false);
 
-  // Scratchpad
+  // Scratchpad (scoped per signed-in user so shared browser sessions do not leak notes)
+  const scratchStorageKey = `recruiter_session_scratchpad_${currentUser?.id || "anon"}`;
   const [scratchNotes, setScratchNotes] = useState(() => {
-    return localStorage.getItem("recruiter_session_scratchpad") || "";
+    try {
+      return localStorage.getItem(scratchStorageKey) || "";
+    } catch {
+      return "";
+    }
   });
 
   const handleScratchNotesChange = (val: string) => {
     setScratchNotes(val);
-    localStorage.setItem("recruiter_session_scratchpad", val);
+    try {
+      localStorage.setItem(scratchStorageKey, val);
+    } catch {
+      // Ignore storage quota/disabled errors
+    }
   };
 
   // Candidate Video & Audio
@@ -161,12 +170,20 @@ export default function ActiveInterview({
   const speechFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const subtitleIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [voiceRate, setVoiceRate] = useState(() => {
-    const saved = localStorage.getItem("voice_calibrated_rate");
-    return saved ? parseFloat(saved) : 0.95;
+    try {
+      const saved = localStorage.getItem("voice_calibrated_rate");
+      return saved ? parseFloat(saved) : 0.95;
+    } catch {
+      return 0.95;
+    }
   });
   const [voicePitch, setVoicePitch] = useState(() => {
-    const saved = localStorage.getItem("voice_calibrated_pitch");
-    return saved ? parseFloat(saved) : 1.0;
+    try {
+      const saved = localStorage.getItem("voice_calibrated_pitch");
+      return saved ? parseFloat(saved) : 1.0;
+    } catch {
+      return 1.0;
+    }
   });
   const [voiceVolume, setVoiceVolume] = useState(1.0);
 
@@ -538,6 +555,7 @@ export default function ActiveInterview({
     const { GeminiLiveVoiceController } = await import("../lib/geminiLiveClient");
     const controller = new GeminiLiveVoiceController();
     liveVoiceRef.current = controller;
+    setVisibleSubtitle("");
 
     try {
       await controller.start(
@@ -556,18 +574,25 @@ export default function ActiveInterview({
         },
         {
           onStatusChange: (status) => setLiveVoiceStatus(status),
-          onSpeakingChange: (speaking) => setIsSpeaking(speaking),
+          onSpeakingChange: (speaking) => {
+            setIsSpeaking(speaking);
+            if (speaking) {
+              setVisibleSubtitle((prev) => (prev === currentQuestion.text ? "" : prev));
+            }
+          },
           onInputLevel: (_rms, bars) => setSoundBars(bars),
           onOutputLevel: (rms) => setOutputAudioLevel(rms),
           onInputTranscript: (chunk) => {
-            const clean = chunk.trim();
-            if (!clean) return;
-            setAnswerText((prev) => `${prev.trim()} ${clean}`.trim());
+            if (!chunk || !chunk.trim()) return;
+            setAnswerText((prev) => {
+              if (!prev) return chunk.trimStart();
+              const needsSpace = !/\s$/.test(prev) && !/^\s/.test(chunk) && !/^[,.;:!?']/.test(chunk);
+              return `${prev}${needsSpace ? " " : ""}${chunk}`;
+            });
           },
           onOutputTranscript: (chunk) => {
-            const clean = chunk.trim();
-            if (!clean) return;
-            setVisibleSubtitle((prev) => `${prev} ${clean}`.trim().slice(-240));
+            if (!chunk || !chunk.trim()) return;
+            setVisibleSubtitle((prev) => `${prev}${chunk}`.slice(-280).trimStart());
           },
           onError: (message) => {
             setDraftError(message);
@@ -732,7 +757,11 @@ export default function ActiveInterview({
       window.speechSynthesis.cancel();
     }
     if (isListening && recognition) {
-      recognition.stop();
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore already-stopped SpeechRecognition error
+      }
       setIsListening(false);
     }
     if (liveVoiceRef.current) {
@@ -814,12 +843,14 @@ export default function ActiveInterview({
   return (
     <div 
       id="active-interview-boardroom"
-      className="boardroom-stage relative min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col justify-between space-y-4 max-w-7xl mx-auto"
+      className="boardroom-stage relative min-h-screen text-[var(--text-primary)] p-3 sm:p-5 flex flex-col gap-4 max-w-7xl mx-auto"
     >
-      <NeuralPathwayCanvas
-        intensity="boardroom"
-        activityLevel={isSpeaking || isListening || liveVoiceStatus === "live" ? 0.65 : 0.1}
-      />
+      <div className="fixed inset-0 pointer-events-none z-0">
+        <NeuralPathwayCanvas
+          intensity="boardroom"
+          activityLevel={isSpeaking || isListening || liveVoiceStatus === "live" ? 0.65 : 0.1}
+        />
+      </div>
 
       {/* 1. TOP BAR */}
       <BoardroomTopBar 

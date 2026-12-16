@@ -65,13 +65,31 @@ export const ENV = {
 
   // Python RAG Microservice Integration
   AI_SERVICE_URL: process.env.AI_SERVICE_URL || "http://127.0.0.1:8000",
-  AI_SERVICE_SECRET: process.env.AI_SERVICE_SECRET || "",
+  AI_SERVICE_SECRET: (() => {
+    const raw = (process.env.AI_SERVICE_SECRET || "").trim();
+    if (process.env.NODE_ENV === "production" && raw && raw.length < 16) {
+      throw new Error("[SECURITY FATAL] AI_SERVICE_SECRET must be at least 16 characters when configured in production.");
+    }
+    return raw;
+  })(),
   START_AI_SERVICE: process.env.START_AI_SERVICE === "true",
   PYTHON_BIN: process.env.PYTHON_BIN || (process.platform === "win32" ? "python" : "python3"),
 
   // JWT & Security Secrets
   JWT_SECRET: getOrGenerateSecret("JWT_SECRET"),
-  JWT_REFRESH_SECRET: getOrGenerateSecret("JWT_REFRESH_SECRET"),
+  JWT_REFRESH_SECRET: (() => {
+    const refresh = getOrGenerateSecret("JWT_REFRESH_SECRET");
+    const access = getOrGenerateSecret("JWT_SECRET");
+    if (process.env.NODE_ENV === "production" && refresh === access) {
+      throw new Error("[SECURITY FATAL] JWT_SECRET and JWT_REFRESH_SECRET must be distinct in production.");
+    }
+    return refresh;
+  })(),
+  SESSION_IDLE_TIMEOUT_MINUTES: Math.max(0, parseInt(process.env.SESSION_IDLE_TIMEOUT_MINUTES || "60", 10) || 60),
+  ADMIN_SESSION_IDLE_TIMEOUT_MINUTES: Math.max(
+    0,
+    parseInt(process.env.ADMIN_SESSION_IDLE_TIMEOUT_MINUTES || "30", 10) || 30
+  ),
   OTP_HMAC_SECRET: (() => {
     const raw = process.env.OTP_HMAC_SECRET;
     if (raw && raw.trim().length >= 16) return raw.trim();
@@ -116,7 +134,7 @@ export const ENV = {
 
   // Rate Limiting & Per-User Quota Config
   RATE_LIMIT_WINDOW_MS: 60 * 1000,
-  RATE_LIMIT_MAX_GENERAL: 300,
+  RATE_LIMIT_MAX_GENERAL: parseInt(process.env.RATE_LIMIT_MAX_GENERAL || "300", 10),
   RATE_LIMIT_MAX_AUTH: parseInt(process.env.RATE_LIMIT_MAX_AUTH || "30", 10),
   RATE_LIMIT_MAX_AI: 50,
   AI_DAILY_USER_LIMIT: parseInt(process.env.AI_DAILY_USER_LIMIT || "100", 10),
@@ -127,6 +145,8 @@ export const ENV = {
     "application/pdf",
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     "application/msword",
+    "application/rtf",
+    "text/rtf",
     "text/plain",
     "text/markdown"
   ]

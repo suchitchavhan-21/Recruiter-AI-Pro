@@ -6,6 +6,7 @@ import { extractDocumentText } from "../services/fileParser.service";
 import {
   AIServiceUnavailableError,
   analyzeJobDescription,
+  askLessonTutor,
   buildFollowUpRequestConfig,
   buildInterviewEvalRequestConfig,
   buildJDAnalysisRequestConfig,
@@ -14,6 +15,10 @@ import {
   evaluateInterviewSession,
   extractAndParseJSON,
   generateFollowUpQuestion,
+  generateJDStudyPlan,
+  generateLearningCurriculum,
+  generateLessonModuleContent,
+  gradeLearningAttempt,
   scanResumeContent,
   setGeminiClientForTesting,
   wrapUntrustedInput
@@ -787,5 +792,271 @@ describe("AI Evaluation & Deterministic ATS Harness", () => {
     const diff = computeLineDiff("Line A\nOld Bullet\nLine C", "Line A\nNew Bullet\nLine C");
     assert.ok(diff.some((d) => d.type === "removed" && d.text === "Old Bullet"));
     assert.ok(diff.some((d) => d.type === "added" && d.text === "New Bullet"));
+  });
+
+  it("supports custom interview formats, structured benchmark modelAnswers, JD study roadmap, RTF export, and scanned-PDF OCR fallback", async () => {
+    // 1. Custom interview format passes cleanly to analyzeJobDescription without flattening
+    let capturedJdPrompt = "";
+    setGeminiClientForTesting(
+      createMockGeminiClient((args) => {
+        capturedJdPrompt = `${String(args?.config?.systemInstruction || "")}\n${String(args?.contents || "")}`;
+        return JSON.stringify({
+          difficulty: "Expert",
+          skills: ["Protocol Design", "FDA Submission"],
+          companyTrends: "Randomized multi-center trials",
+          questions: [
+            {
+              id: 1,
+              text: "Design a Phase III multi-center randomized clinical trial protocol.",
+              type: "situational",
+              expectedFocus: "Randomization & endpoint power"
+            }
+          ]
+        });
+      })
+    );
+
+    const customJdResult = await analyzeJobDescription({
+      jd: "Lead clinical trial protocol architecture, FDA documentation, and biostatistics reviews for oncology studies.",
+      role: "Clinical Trial Director",
+      companyName: "BioMed Labs",
+      style: "custom",
+      customStyleFocus: "Clinical Trial Protocol Review",
+      difficulty: "Expert",
+      persona: "product_leader",
+      interviewerCount: 2,
+      useRagContext: false
+    });
+    assert.ok(capturedJdPrompt.includes("Clinical Trial Protocol Review"));
+    assert.equal(customJdResult.questions[0].type, "situational");
+
+    // 2. Evaluation backfills empty modelAnswer from structured idealAnswers and supports 6 question types
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          score: 80,
+          verdict: "Lean Hire",
+          summary: "Solid trial design framing.",
+          strengths: ["Clear endpoint structure"],
+          improvements: ["Quantify statistical power assumptions"],
+          questionBreakdown: [
+            {
+              questionText: "Design a Phase III protocol.",
+              critique: "Covered stratification clearly.",
+              modelAnswer: "",
+              score: 82
+            }
+          ],
+          idealAnswers: [
+            "Situation: Multi-center trial.\nCore Approach: Stratified block randomization.\nTrade-offs & Evidence: 90% statistical power with interim safety gate."
+          ]
+        })
+      )
+    );
+    const structuredEval = await evaluateInterviewSession({
+      role: "Clinical Trial Director",
+      company: "BioMed Labs",
+      difficulty: "Expert",
+      qaPairs: [
+        {
+          questionId: 1,
+          questionText: "Design a Phase III protocol.",
+          type: "leadership",
+          answerText: "Used block randomization across 12 centers with DMC safety checkpoints."
+        }
+      ]
+    });
+    assert.ok(structuredEval.questionBreakdown[0].modelAnswer.includes("Core Approach:"));
+    assert.equal(structuredEval.score, 82);
+
+    // 3. Dynamic JD Study Roadmap per 2026 tech standards
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          roleTitle: "Senior Backend Engineer",
+          summary: "Focus on distributed caching, idempotent webhooks, and OpenTelemetry tracing.",
+          recommendedStudyOrder: ["Idempotent APIs", "Redis Caching", "OpenTelemetry"],
+          handsOnDrills: ["Build an outbox worker with PostgreSQL SKIP LOCKED."],
+          mustKnowTopics: [
+            {
+              id: "topic-1",
+              topic: "Idempotent Event Processing",
+              priority: "Core",
+              currentTechStandard: "2026 transactional outbox + OpenTelemetry trace propagation",
+              whyItMatters: "Prevents duplicate billing charges on webhook retries.",
+              keyConcepts: ["Idempotency Key", "Outbox Pattern", "SKIP LOCKED"],
+              studyChecklist: ["Explain at-least-once delivery vs exactly-once semantics"],
+              sampleQuestion: "How do you guarantee idempotent webhook handling under partition retry storms?",
+              structuredStudyGuide: "Core Mechanism: Persist key + payload transactionally.\nFailure Modes: Duplicate concurrent workers."
+            }
+          ]
+        })
+      )
+    );
+    const studyPlan = await generateJDStudyPlan({
+      jd: "Build fault-tolerant payment APIs in Go/TypeScript with PostgreSQL, Redis, and OpenTelemetry.",
+      role: "Senior Backend Engineer",
+      seniorityLevel: "Senior"
+    });
+    assert.equal(studyPlan.mustKnowTopics.length, 1);
+    assert.ok(studyPlan.mustKnowTopics[0].currentTechStandard.includes("2026"));
+    assert.ok(studyPlan.handsOnDrills.length >= 1);
+
+    // 4. RTF import + RTF same-format export round-trip
+    const { exportResumeDocument } = await import("../services/resumeDocument.service");
+    const sampleRtf = String.raw`{\rtf1\ansi\deff0 {\b Jordan Patel}\par Experience\par Built distributed Go APIs reducing p99 latency by 42% across 10M requests/day.\par Skills: Go, PostgreSQL, Redis, Kubernetes.\par}`;
+    const rtfBuf = Buffer.from(sampleRtf, "utf-8");
+    const extractedRtf = await extractDocumentText(rtfBuf, "application/rtf", "jordan.rtf");
+    assert.equal(extractedRtf.format, "rtf");
+    assert.ok(extractedRtf.text.includes("Jordan Patel"));
+
+    const exportedRtf = await exportResumeDocument({
+      variant: "edited",
+      requestedFormat: "same",
+      originalFormat: "rtf",
+      originalExtension: "rtf",
+      originalMimeType: "application/rtf",
+      originalFileName: "jordan.rtf",
+      originalBuffer: rtfBuf,
+      editorHtml: "<h1>Jordan Patel</h1><p>Architected Go services cutting latency 50% cleanly.</p>"
+    });
+    assert.equal(exportedRtf.format, "rtf");
+    assert.equal(exportedRtf.extension, "rtf");
+    const rtfOutStr = exportedRtf.buffer.toString("utf-8");
+    assert.ok(rtfOutStr.startsWith("{\\rtf1"));
+    assert.ok(rtfOutStr.includes("Architected Go services cutting latency 50%"));
+
+    // 5. Scanned PDF triggers Gemini OCR fallback when selectable text is empty
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        "Jordan Patel\njordan@example.com\nExperience\nSenior Backend Engineer scaling Kubernetes and PostgreSQL clusters by 3x throughput."
+      )
+    );
+    const scannedPdfStub = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n", "latin1");
+    const extractedOcrPdf = await extractDocumentText(scannedPdfStub, "application/pdf", "scanned_resume.pdf");
+    assert.equal(extractedOcrPdf.format, "pdf");
+    assert.equal(extractedOcrPdf.ocrUsed, true);
+    assert.ok(extractedOcrPdf.text.includes("Kubernetes and PostgreSQL"));
+  });
+
+  it("generates Learn-From-Scratch curricula, lazy module lessons, Socratic grading, and grounded tutor Q&A", async () => {
+    // 1. Beginner curriculum generation
+    let curriculumSys = "";
+    setGeminiClientForTesting(
+      createMockGeminiClient((args) => {
+        curriculumSys = String(args?.config?.systemInstruction || "");
+        return JSON.stringify({
+          topic: "Modern C++ From Scratch",
+          summary: "Learn memory, ownership, RAII, and templates from first principles.",
+          modules: [
+            {
+              moduleIndex: 0,
+              title: "Variables, Stack Memory & Types",
+              objective: "Understand how memory addresses and stack frames work.",
+              prerequisites: [],
+              keyConcepts: ["Stack", "Types", "Scope"],
+              estimatedMinutes: 20
+            },
+            {
+              moduleIndex: 1,
+              title: "RAII & Smart Pointers",
+              objective: "Manage ownership automatically without leaks.",
+              prerequisites: ["Variables, Stack Memory & Types"],
+              keyConcepts: ["unique_ptr", "Destructor", "RAII"],
+              estimatedMinutes: 30
+            }
+          ]
+        });
+      })
+    );
+
+    const curriculum = await generateLearningCurriculum({
+      topic: "C++ from zero",
+      startingLevel: "absolute_beginner",
+      goal: "Build systems fluency"
+    });
+    assert.ok(curriculumSys.includes("Absolute Beginner"));
+    assert.equal(curriculum.modules.length, 2);
+    assert.equal(curriculum.modules[0].title, "Variables, Stack Memory & Types");
+
+    // 2. Module lesson content with code example + practice check
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          plainIntuition: "RAII ties resource lifetime strictly to object scope.",
+          realWorldAnalogy: "Like returning a rental car key when leaving the airport.",
+          coreBlocks: [
+            {
+              heading: "std::unique_ptr Ownership",
+              explanation: "Destructor frees heap memory when leaving scope.",
+              exampleCode: "auto ptr = std::make_unique<int>(42);",
+              codeLanguage: "cpp",
+              walkthrough: "Heap allocation happens cleanly and releases automatically."
+            }
+          ],
+          commonMistakes: ["Calling delete on raw pointers instead of smart pointers"],
+          practiceChecks: [
+            {
+              prompt: "Why does RAII prevent leaks when an exception is thrown?",
+              kind: "conceptual",
+              expectedFocus: "Stack unwinding invokes destructors automatically",
+              hint: "Think about what happens to local variables during stack unwinding."
+            }
+          ]
+        })
+      )
+    );
+    const lesson = await generateLessonModuleContent({
+      topic: "Modern C++ From Scratch",
+      startingLevel: "absolute_beginner",
+      moduleTitle: "RAII & Smart Pointers",
+      objective: "Manage ownership automatically without leaks."
+    });
+    assert.ok(lesson.plainIntuition.includes("object scope"));
+    assert.equal(lesson.coreBlocks[0].codeLanguage, "cpp");
+    assert.equal(lesson.practiceChecks.length, 1);
+
+    // 3. Blank answer deterministically gated to 0; substantive answer graded with Socratic mastery threshold
+    const skippedAttempt = await gradeLearningAttempt({
+      topic: "Modern C++ From Scratch",
+      moduleTitle: "RAII & Smart Pointers",
+      promptText: "Why does RAII prevent leaks?",
+      userAnswer: "skip"
+    });
+    assert.equal(skippedAttempt.score, 0);
+    assert.equal(skippedAttempt.isCorrect, false);
+
+    setGeminiClientForTesting(
+      createMockGeminiClient(() =>
+        JSON.stringify({
+          score: 88,
+          isCorrect: true,
+          conceptGaps: [],
+          socraticHint: "Great intuition!",
+          modelExplanation: "Stack unwinding destroys local RAII guards reliably."
+        })
+      )
+    );
+    const strongAttempt = await gradeLearningAttempt({
+      topic: "Modern C++ From Scratch",
+      moduleTitle: "RAII & Smart Pointers",
+      promptText: "Why does RAII prevent leaks?",
+      userAnswer: "C++ unwinds stack objects on exception, invoking destructors deterministically.",
+      attemptNumber: 1
+    });
+    assert.equal(strongAttempt.isCorrect, true);
+    assert.equal(strongAttempt.score, 88);
+
+    // 4. Tutor Q&A
+    setGeminiClientForTesting(
+      createMockGeminiClient(() => "unique_ptr enforces single ownership with zero runtime overhead.")
+    );
+    const tutor = await askLessonTutor({
+      topic: "Modern C++ From Scratch",
+      moduleTitle: "RAII & Smart Pointers",
+      lessonSummary: "RAII binds memory lifetime to lexical scope.",
+      question: "Does unique_ptr add memory overhead?"
+    });
+    assert.ok(tutor.answer.includes("single ownership"));
   });
 });

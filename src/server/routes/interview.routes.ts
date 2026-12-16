@@ -5,6 +5,7 @@ import {
   generateDraftAnswerHandler, 
   evaluateStarHandler, 
   generateFollowUpHandler,
+  generateStudyTopicsHandler,
   issueLiveVoiceTokenHandler,
   listInterviewsHandler, 
   getInterviewByIdHandler, 
@@ -18,6 +19,7 @@ import {
   generateDraftAnswerSchema,
   evaluateStarSchema,
   followUpSchema,
+  studyTopicsSchema,
   liveVoiceTokenSchema,
   saveStarSchema
 } from "../controllers/interview.controller";
@@ -43,6 +45,7 @@ export function createInterviewRouter(sharedAiLimiter?: RequestHandler): Router 
   router.use(requireAuth);
 
   router.post("/analyze-jd", aiLimiter, enforceAiQuota("analyze_jd"), validateBody(analyzeJdSchema), analyzeJdHandler);
+  router.post("/study-topics", aiLimiter, enforceAiQuota("study_plan"), validateBody(studyTopicsSchema), generateStudyTopicsHandler);
   router.post("/evaluate", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
   router.post("/evaluate-interview", aiLimiter, enforceAiQuota("evaluate_interview"), validateBody(evaluateInterviewSchema), evaluateInterviewHandler);
   router.post("/generate-draft-answer", aiLimiter, enforceAiQuota("generate_draft"), validateBody(generateDraftAnswerSchema), generateDraftAnswerHandler);

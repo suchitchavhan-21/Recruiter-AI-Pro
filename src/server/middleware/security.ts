@@ -15,6 +15,8 @@ const CSRF_EXEMPT_PATHS = new Set([
   "/bootstrap/super-admin",
   "/forgot-password",
   "/auth/forgot-password",
+  "/verify-reset-otp",
+  "/auth/verify-reset-otp",
   "/reset-password",
   "/auth/reset-password",
   "/csrf-token"
@@ -118,7 +120,7 @@ export function ensureCsrfTokenCookie(req: Request, res: Response): string {
   res.cookie(CSRF_COOKIE_NAME, token, {
     httpOnly: false,
     secure: isHttps,
-    sameSite: isHttps ? "none" : "lax",
+    sameSite: "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
     path: "/"
   });
@@ -300,6 +302,17 @@ export function applySecurityHeaders(req: Request, res: Response, next: NextFunc
 
   // Permissions policy for camera & microphone access
   res.setHeader("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self)");
+
+  // Cross-Origin isolation / resource boundaries
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+
+  // Prevent caching of sensitive authenticated API payloads on browsers/proxies
+  if (req.path.startsWith("/api")) {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+  }
 
   // HSTS only when served over HTTPS
   if (ENV.NODE_ENV === "production" && isHttpsRequest(req)) {

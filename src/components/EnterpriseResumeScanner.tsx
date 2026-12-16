@@ -206,9 +206,9 @@ export default function EnterpriseResumeScanner({
   };
 
   const handleFileSelected = (file: File) => {
-    const allowedExt = /\.(pdf|docx|doc|txt|md)$/i.test(file.name);
+    const allowedExt = /\.(pdf|docx|doc|rtf|txt|md)$/i.test(file.name);
     if (!allowedExt) {
-      triggerToast("Unsupported file format. Please upload a PDF, DOCX, DOC, TXT, or MD resume.", "error");
+      triggerToast("Unsupported file format. Please upload a PDF, DOCX, DOC, RTF, TXT, or MD resume.", "error");
       return;
     }
     if (file.size === 0) {
@@ -719,7 +719,7 @@ export default function EnterpriseResumeScanner({
 
   const handleExportDocument = async (
     variant: "edited" | "original",
-    format: "same" | "pdf" | "docx" | "txt" | "md"
+    format: "same" | "pdf" | "docx" | "rtf" | "txt" | "md"
   ) => {
     if (!scannedResumeId) {
       triggerToast("Upload and save a resume before exporting binary documents.", "error");
@@ -998,11 +998,21 @@ export default function EnterpriseResumeScanner({
   };
 
   const handleCopyTemplate = (tmpl: any) => {
-    navigator.clipboard.writeText(tmpl.rawText);
-    setCopiedTemplateId(tmpl.id);
-    triggerToast(`"${tmpl.name}" copied to clipboard!`, "success");
-    setTimeout(() => setCopiedTemplateId(null), 2000);
-    onActivityLog?.(`Copied resume template: ${tmpl.name}`);
+    if (!navigator.clipboard?.writeText) {
+      triggerToast("Clipboard unavailable. Please download the template instead.", "error");
+      return;
+    }
+    navigator.clipboard
+      .writeText(tmpl.rawText)
+      .then(() => {
+        setCopiedTemplateId(tmpl.id);
+        triggerToast(`"${tmpl.name}" copied to clipboard!`, "success");
+        setTimeout(() => setCopiedTemplateId(null), 2000);
+        onActivityLog?.(`Copied resume template: ${tmpl.name}`);
+      })
+      .catch(() => {
+        triggerToast("Failed to copy template. Please download the template instead.", "error");
+      });
   };
 
   const handleDownloadTemplateFile = (tmpl: any) => {
@@ -1052,7 +1062,7 @@ export default function EnterpriseResumeScanner({
             ATS Resume Scanner
           </h2>
           <p className="text-[13px] text-[var(--text-secondary)] max-w-xl">
-            Parse PDF, DOCX, or TXT resumes to inspect ATS section scores, skill gaps, and structured rewrites.
+            Parse PDF, DOCX, DOC, RTF, TXT, or MD resumes to inspect ATS section scores, skill gaps, and structured rewrites.
           </p>
         </div>
 
@@ -1155,7 +1165,7 @@ export default function EnterpriseResumeScanner({
               type="file"
               id="enterprise-resume-input"
               className="hidden"
-              accept=".pdf,.docx,.doc,.txt,.md"
+              accept=".pdf,.docx,.doc,.rtf,.txt,.md"
               onChange={handleFileChange}
             />
             <label htmlFor="enterprise-resume-input" className="cursor-pointer block space-y-4">
@@ -1171,7 +1181,7 @@ export default function EnterpriseResumeScanner({
                   <span className="text-[var(--accent-ink)] underline">browse files</span>
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)] font-mono">
-                  PDF, DOCX, DOC, TXT, or MD up to 10 MB
+                  PDF (incl. scanned OCR), DOCX, DOC, RTF, TXT, or MD up to 10 MB
                 </p>
               </div>
               <div className="pt-4 border-t border-[var(--border-hairline)] max-w-md mx-auto text-xs text-[var(--text-muted)] leading-relaxed space-y-1">
@@ -1324,6 +1334,7 @@ export default function EnterpriseResumeScanner({
                   defaultExportFormat={defaultExportFormat}
                   convertedFromFormat={convertedFromFormat}
                   hasOriginalFile={hasOriginalFile}
+                  ocrUsed={Boolean(realScanData?.ocrUsed)}
                   editorHtml={editorHtml}
                   onEditorHtmlChange={handleEditorHtmlChange}
                   saveStatus={saveStatus}

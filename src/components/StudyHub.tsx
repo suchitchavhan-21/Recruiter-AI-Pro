@@ -10,10 +10,13 @@ import {
   GitBranch,
   Archive,
   Search,
+  CheckCircle2,
+  Sparkles,
   X
 } from "lucide-react";
 import { SavedSTARStory, UserProfile } from "../types";
 import { NeuralSegmentedTabs } from "./neural/NeuralPrimitives";
+import LearnFromScratchWorkspace from "./learning/LearnFromScratchWorkspace";
 
 interface StudyHubProps {
   currentUser: UserProfile | null;
@@ -27,6 +30,28 @@ interface StudyResource {
   title: string;
   description: string;
   url: string;
+}
+
+interface JDStudyTopicItem {
+  id: string;
+  topic: string;
+  priority: "Core" | "Important" | "Bonus";
+  currentTechStandard: string;
+  whyItMatters: string;
+  keyConcepts: string[];
+  studyChecklist: string[];
+  sampleQuestion: string;
+  structuredStudyGuide: string;
+}
+
+interface JDStudyPlanResult {
+  roleTitle: string;
+  seniorityLevel: string;
+  summary: string;
+  recommendedStudyOrder: string[];
+  mustKnowTopics: JDStudyTopicItem[];
+  handsOnDrills: string[];
+  modelUsed?: string;
 }
 
 interface RoleTemplate {
@@ -49,7 +74,18 @@ export default function StudyHub({
   onDeleteStarStory,
   onUseTemplate
 }: StudyHubProps) {
-  const [activeSubTab, setActiveSubTab] = useState<"star_builder" | "templates" | "system_design" | "algorithmic" | "behavioral_bank">("star_builder");
+  const [activeSubTab, setActiveSubTab] = useState<
+    "star_builder" | "learn_scratch" | "jd_prep" | "templates" | "system_design" | "algorithmic" | "behavioral_bank"
+  >("star_builder");
+
+  // JD-driven pre-interview study roadmap state
+  const [jdStudyRole, setJdStudyRole] = useState("");
+  const [jdStudySeniority, setJdStudySeniority] = useState("Senior");
+  const [jdStudyText, setJdStudyText] = useState("");
+  const [jdStudyPlan, setJdStudyPlan] = useState<JDStudyPlanResult | null>(null);
+  const [isGeneratingStudyPlan, setIsGeneratingStudyPlan] = useState(false);
+  const [studyPlanError, setStudyPlanError] = useState<string | null>(null);
+  const [studiedTopicIds, setStudiedTopicIds] = useState<string[]>([]);
 
   // Filter templates category & search selection
   const [selectedTemplateCat, setSelectedTemplateCat] = useState<string>("all");
@@ -79,6 +115,52 @@ export default function StudyHub({
   const showToast = (text: string, type: "success" | "error" | "info" = "success") => {
     setStatusNotice({ text, type });
     setTimeout(() => setStatusNotice(null), 4500);
+  };
+
+  const handleGenerateStudyPlan = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setStudyPlanError(null);
+    if (jdStudyText.trim().length < 20) {
+      setStudyPlanError("Paste a job description (at least 20 characters) to map required topics.");
+      return;
+    }
+
+    setIsGeneratingStudyPlan(true);
+    try {
+      const res = await apiFetch("/api/interviews/study-topics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jd: jdStudyText.trim(),
+          ...(jdStudyRole.trim() ? { role: jdStudyRole.trim() } : {}),
+          seniorityLevel: jdStudySeniority
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.studyPlan) {
+        const msg =
+          data?.error?.message || data?.error || "Failed to generate JD study roadmap.";
+        throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+      }
+      setJdStudyPlan(data.studyPlan);
+      setStudiedTopicIds([]);
+      showToast(
+        `Generated ${data.studyPlan.mustKnowTopics?.length || 0} current-tech study topics for ${
+          data.studyPlan.roleTitle || jdStudyRole || "your target JD"
+        }.`,
+        "success"
+      );
+    } catch (err: any) {
+      setStudyPlanError(err?.message || "Failed to generate study topics.");
+    } finally {
+      setIsGeneratingStudyPlan(false);
+    }
+  };
+
+  const toggleTopicStudied = (topicId: string) => {
+    setStudiedTopicIds((prev) =>
+      prev.includes(topicId) ? prev.filter((id) => id !== topicId) : [...prev, topicId]
+    );
   };
 
   // Curated templates matching the requested categories exactly
@@ -590,6 +672,8 @@ Requirements:
           className="max-w-full shrink-0"
           options={[
             { id: "star_builder", label: "STAR Worksheet" },
+            { id: "learn_scratch", label: "Learn From Scratch" },
+            { id: "jd_prep", label: "JD Study Roadmap" },
             { id: "templates", label: "Role Templates" },
             { id: "system_design", label: "System Design" },
             { id: "algorithmic", label: "Algorithms" },
@@ -597,6 +681,14 @@ Requirements:
           ]}
         />
       </div>
+
+      {/* SUB-TAB 1A: LEARN FROM SCRATCH WORKSPACE */}
+      {activeSubTab === "learn_scratch" && (
+        <LearnFromScratchWorkspace
+          onUseTemplate={onUseTemplate}
+          onNotify={showToast}
+        />
+      )}
 
       {/* SUB-TAB 1: STAR STORY WORKSHEET BUILDER */}
       {activeSubTab === "star_builder" && (
@@ -778,6 +870,298 @@ Requirements:
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 1B: JD TOPIC ROADMAP (PRE-INTERVIEW CURRENT TECH PREP) */}
+      {activeSubTab === "jd_prep" && (
+        <div className="space-y-6 animate-fade-in">
+          <div className="bento-card relative overflow-hidden p-6 space-y-5">
+            <div className="neural-pathway-accent-line" />
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-mono text-[var(--accent-ink)]">
+                  2026 Current Tech &amp; Domain Study Engine
+                </span>
+                <h3
+                  className="text-[var(--text-primary)] text-base font-semibold tracking-tight mt-0.5"
+                  style={{ fontFamily: "var(--font-display)" }}
+                >
+                  Study All Job Description Topics Before Interviewing
+                </h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-2xl">
+                  Paste any Job Description to break down every required skill into current 2026 standards, study checklists, deep-dive notes, and sample interview probes before launching a mock interview.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {curatedTemplates.slice(0, 3).map((tmpl) => (
+                  <button
+                    key={tmpl.id}
+                    type="button"
+                    onClick={() => {
+                      setJdStudyRole(tmpl.role);
+                      setJdStudyText(tmpl.jdText);
+                      setStudyPlanError(null);
+                    }}
+                    className="h-8 px-2.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-app)] text-[11px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition-colors cursor-pointer"
+                  >
+                    Load: {tmpl.role.split(" ")[1] || tmpl.categoryLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <form onSubmit={handleGenerateStudyPlan} className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="md:col-span-2">
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                    Target Role Title (optional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="e.g., Senior AI Platform Engineer, Staff Backend Engineer, Product Manager"
+                    value={jdStudyRole}
+                    onChange={(e) => setJdStudyRole(e.target.value)}
+                    className="w-full surface-input rounded-lg py-2 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                    Seniority Calibration
+                  </label>
+                  <select
+                    value={jdStudySeniority}
+                    onChange={(e) => setJdStudySeniority(e.target.value)}
+                    className="w-full surface-input rounded-lg py-2 px-3 text-sm"
+                  >
+                    <option value="Entry">Entry / Junior</option>
+                    <option value="Mid">Mid-Level</option>
+                    <option value="Senior">Senior</option>
+                    <option value="Staff">Staff / Lead</option>
+                    <option value="Principal">Principal / Architect</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs text-[var(--text-secondary)] mb-1.5">
+                  Paste Job Description (requirements, stack, responsibilities)
+                </label>
+                <textarea
+                  rows={5}
+                  placeholder="Paste the full job description here to generate a complete 2026 study roadmap covering every required stack, pattern, and interview topic..."
+                  value={jdStudyText}
+                  onChange={(e) => setJdStudyText(e.target.value)}
+                  className="w-full surface-input rounded-lg p-3 text-xs leading-relaxed"
+                />
+              </div>
+
+              {studyPlanError && (
+                <div className="p-3 rounded-lg bg-[var(--negative-soft)] border border-[var(--negative)]/40 text-xs text-[var(--negative)]">
+                  {studyPlanError}
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={isGeneratingStudyPlan}
+                  className="h-9 px-4 btn-primary rounded-lg text-[13px] font-medium flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles className="h-4 w-4" strokeWidth={1.6} />
+                  <span>
+                    {isGeneratingStudyPlan ? "Mapping Current Tech Topics..." : "Generate JD Study Roadmap"}
+                  </span>
+                </button>
+                {onUseTemplate && jdStudyText.trim().length >= 20 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUseTemplate(
+                        "Target Company",
+                        jdStudyPlan?.roleTitle || jdStudyRole.trim() || "Target Role",
+                        jdStudyText.trim()
+                      )
+                    }
+                    className="h-9 px-4 btn-secondary rounded-lg text-[13px] font-medium flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <span>Start Interview on This JD</span>
+                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.6} />
+                  </button>
+                )}
+              </div>
+            </form>
+          </div>
+
+          {jdStudyPlan && (
+            <div className="space-y-6">
+              <div className="bento-card p-6 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <span className="text-xs font-mono text-[var(--accent-ink)]">
+                      {jdStudyPlan.seniorityLevel} Readiness Roadmap
+                    </span>
+                    <h4
+                      className="text-lg font-semibold text-[var(--text-primary)] mt-0.5"
+                      style={{ fontFamily: "var(--font-display)" }}
+                    >
+                      {jdStudyPlan.roleTitle}
+                    </h4>
+                  </div>
+                  <div className="px-3 py-1.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] text-xs font-mono tabular-nums text-[var(--text-secondary)]">
+                    Studied {studiedTopicIds.length} / {jdStudyPlan.mustKnowTopics.length} topics
+                  </div>
+                </div>
+
+                <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                  {jdStudyPlan.summary}
+                </p>
+
+                {jdStudyPlan.recommendedStudyOrder.length > 0 && (
+                  <div className="p-3.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-2">
+                    <span className="text-[11px] font-mono text-[var(--text-muted)] block">
+                      Recommended Study Order
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {jdStudyPlan.recommendedStudyOrder.map((step, i) => (
+                        <span
+                          key={i}
+                          className="text-xs px-2.5 py-1 rounded-md bg-[var(--bg-raised)] border border-[var(--border-hairline)] text-[var(--text-primary)]"
+                        >
+                          {i + 1}. {step}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {jdStudyPlan.handsOnDrills.length > 0 && (
+                  <div className="p-3.5 rounded-lg bg-[var(--bg-app)] border border-[var(--border-hairline)] space-y-1.5">
+                    <span className="text-[11px] font-mono text-[var(--positive)] block">
+                      Practical Pre-Interview Drills
+                    </span>
+                    <ul className="space-y-1">
+                      {jdStudyPlan.handsOnDrills.map((drill, i) => (
+                        <li key={i} className="text-xs text-[var(--text-secondary)] flex items-start gap-2">
+                          <span className="text-[var(--accent-ink)] mt-0.5">•</span>
+                          <span>{drill}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {jdStudyPlan.mustKnowTopics.map((item) => {
+                  const isStudied = studiedTopicIds.includes(item.id);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`bento-card p-5 space-y-4 transition-colors ${
+                        isStudied ? "border-[var(--positive)]/60" : ""
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <span
+                            className={`inline-block text-[10px] font-mono px-2 py-0.5 rounded border ${
+                              item.priority === "Core"
+                                ? "bg-[var(--accent-soft)] text-[var(--accent-ink)] border-[var(--accent)]/40"
+                                : item.priority === "Important"
+                                ? "bg-[var(--bg-raised)] text-[var(--warning)] border-[var(--border-strong)]"
+                                : "bg-[var(--bg-app)] text-[var(--text-muted)] border-[var(--border-hairline)]"
+                            }`}
+                          >
+                            {item.priority} Priority
+                          </span>
+                          <h5
+                            className="text-base font-semibold text-[var(--text-primary)]"
+                            style={{ fontFamily: "var(--font-display)" }}
+                          >
+                            {item.topic}
+                          </h5>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleTopicStudied(item.id)}
+                          className={`h-8 px-3 rounded-lg text-xs font-mono flex items-center gap-1.5 border shrink-0 cursor-pointer ${
+                            isStudied
+                              ? "bg-[var(--positive-soft)] text-[var(--positive)] border-[var(--positive)]/40"
+                              : "bg-[var(--bg-app)] text-[var(--text-secondary)] border-[var(--border-hairline)] hover:border-[var(--border-strong)]"
+                          }`}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                          <span>{isStudied ? "Studied" : "Mark Studied"}</span>
+                        </button>
+                      </div>
+
+                      <div className="p-3 rounded-lg bg-[var(--bg-app)] border border-[var(--border-strong)] space-y-1">
+                        <span className="text-[11px] font-mono text-[var(--accent-ink)] block">
+                          2026 Current Standard
+                        </span>
+                        <p className="text-xs text-[var(--text-primary)] leading-relaxed">
+                          {item.currentTechStandard}
+                        </p>
+                      </div>
+
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        <strong className="text-[var(--text-primary)] font-medium">Why interviewers test this: </strong>
+                        {item.whyItMatters}
+                      </p>
+
+                      {item.keyConcepts.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.keyConcepts.map((c, ci) => (
+                            <span
+                              key={ci}
+                              className="text-[11px] font-mono px-2 py-0.5 rounded bg-[var(--bg-app)] border border-[var(--border-hairline)] text-[var(--text-secondary)]"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      {item.studyChecklist.length > 0 && (
+                        <div className="space-y-1">
+                          <span className="text-[11px] font-mono text-[var(--text-muted)] block">
+                            Study Checklist
+                          </span>
+                          <ul className="space-y-1">
+                            {item.studyChecklist.map((chk, ci) => (
+                              <li key={ci} className="text-xs text-[var(--text-secondary)] flex items-start gap-2">
+                                <span className="text-[var(--positive)] mt-0.5">✓</span>
+                                <span>{chk}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      <div className="p-3 rounded-lg bg-[var(--bg-card)] border border-[var(--border-hairline)] space-y-1">
+                        <span className="text-[11px] font-mono text-[var(--text-muted)] block">
+                          Structured Study Guide
+                        </span>
+                        <p className="text-xs text-[var(--text-secondary)] whitespace-pre-line leading-relaxed">
+                          {item.structuredStudyGuide}
+                        </p>
+                      </div>
+
+                      <div className="pt-2 border-t border-[var(--border-hairline)]">
+                        <span className="text-[11px] font-mono text-[var(--accent-ink)] block mb-1">
+                          Likely Interview Probe
+                        </span>
+                        <p className="text-xs text-[var(--text-primary)] italic">
+                          "{item.sampleQuestion}"
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

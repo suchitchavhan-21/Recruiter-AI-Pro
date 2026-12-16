@@ -46,6 +46,7 @@ interface ResumeDocumentEditorProps {
   defaultExportFormat: string;
   convertedFromFormat?: string;
   hasOriginalFile: boolean;
+  ocrUsed?: boolean;
   editorHtml: string;
   onEditorHtmlChange: (nextHtml: string) => void;
   saveStatus: "idle" | "dirty" | "saving" | "saved" | "error";
@@ -56,7 +57,7 @@ interface ResumeDocumentEditorProps {
   isRestoringRevision: boolean;
   onReanalyzeDocument: () => void;
   isRescanning: boolean;
-  onExportDocument: (variant: "edited" | "original", format: "same" | "pdf" | "docx" | "txt" | "md") => void;
+  onExportDocument: (variant: "edited" | "original", format: "same" | "pdf" | "docx" | "rtf" | "txt" | "md") => void;
   isExporting: boolean;
   suggestions: UnifiedSuggestionItem[];
   suggestionStates: Record<string, SuggestionStateEntry>;
@@ -74,6 +75,7 @@ export default function ResumeDocumentEditor({
   defaultExportFormat,
   convertedFromFormat,
   hasOriginalFile,
+  ocrUsed,
   editorHtml,
   onEditorHtmlChange,
   saveStatus,
@@ -254,7 +256,14 @@ export default function ResumeDocumentEditor({
       )}
       {originalFormat === "pdf" && (
         <div className="p-3 rounded-lg border border-[var(--accent)]/35 bg-[var(--bg-card)] text-xs text-[var(--text-secondary)]">
-          <strong>PDF Format Handling:</strong> Your original uploaded PDF is preserved separately untouched. Because PDF files position text with fixed coordinates, your edited version exports as a cleanly reflowed multi-page ATS PDF without overlapping lines or clipping.
+          <strong>PDF Format Handling:</strong> Your original uploaded PDF is preserved separately untouched.{" "}
+          {ocrUsed ? "Text was extracted via Gemini multimodal OCR from a scanned/image PDF. " : ""}
+          Because PDF files position text with fixed coordinates, your edited version exports as a cleanly reflowed multi-page ATS PDF without overlapping lines or clipping.
+        </div>
+      )}
+      {originalFormat === "rtf" && (
+        <div className="p-3 rounded-lg border border-[var(--accent)]/35 bg-[var(--bg-card)] text-xs text-[var(--text-secondary)]">
+          <strong>RTF Preservation Active:</strong> Your original <code>.rtf</code> file is stored separately. Edited changes export directly as a clean <code>.rtf</code> rich text document preserving headings, bullets, bold emphasis, and structure.
         </div>
       )}
       {originalFormat === "docx" && (

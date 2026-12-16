@@ -7,11 +7,40 @@ import {
   findUserById,
   getPlatformSettings,
   getPermissionsForRole,
-  insertAuditLog
+  insertAuditLog,
+  revokeSessionById,
+  updateSessionLastActivity
 } from "../db/repository";
 import { isHttpsRequest, resolveClientIp } from "./security";
 import { isAdminRole, PermissionKey, UserRole } from "../security/rbac";
 import { ObservedRequest } from "./observability";
+
+const JWT_ISSUER = "recruiter-ai-pro";
+const JWT_AUD_ACCESS = "recruiter-ai-pro:access";
+const JWT_AUD_REFRESH = "recruiter-ai-pro:refresh";
+const JWT_AUD_MFA_LOGIN = "recruiter-ai-pro:mfa_login";
+const JWT_AUD_STEP_UP = "recruiter-ai-pro:admin_step_up";
+
+export function resolveSessionIdleTimeoutMinutes(role: UserRole): number {
+  const rawOverride = isAdminRole(role)
+    ? process.env.ADMIN_SESSION_IDLE_TIMEOUT_MINUTES
+    : process.env.SESSION_IDLE_TIMEOUT_MINUTES;
+  if (rawOverride !== undefined && rawOverride.trim() !== "") {
+    const parsed = Number(rawOverride);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return isAdminRole(role) ? ENV.ADMIN_SESSION_IDLE_TIMEOUT_MINUTES : ENV.SESSION_IDLE_TIMEOUT_MINUTES;
+}
+
+export function isSessionIdleExpired(lastActivityAt: string | undefined, loginTime: string, role: UserRole): boolean {
+  const idleMinutes = resolveSessionIdleTimeoutMinutes(role);
+  if (idleMinutes <= 0) return false;
+  const anchorMs = Date.parse(lastActivityAt || loginTime);
+  if (!Number.isFinite(anchorMs)) return false;
+  return Date.now() - anchorMs > idleMinutes * 60 * 1000;
+}
 
 /**
  * Constant-time SHA-256 digest comparison for one-time initial Super Admin bootstrap tokens.
@@ -74,23 +103,38 @@ export function signAccessToken(payload: {
       purpose: "access"
     },
     ENV.JWT_SECRET,
-    { expiresIn: "15m" }
+    {
+      algorithm: "HS256",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_ACCESS,
+      expiresIn: "15m"
+    }
   );
 }
 
-export function signMfaChallengeToken(userId: string): string {
+export function signMfaChallengeToken(userId: string, rememberMe: boolean = true): string {
   return jwt.sign(
-    { userId, purpose: "mfa_login" },
+    { userId, rememberMe, purpose: "mfa_login" },
     ENV.JWT_SECRET,
-    { expiresIn: "5m", jwtid: crypto.randomUUID() }
+    {
+      algorithm: "HS256",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_MFA_LOGIN,
+      expiresIn: "5m",
+      jwtid: crypto.randomUUID()
+    }
   );
 }
 
-export function verifyMfaChallengeToken(token: string): { userId: string } | null {
+export function verifyMfaChallengeToken(token: string): { userId: string; rememberMe: boolean } | null {
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET) as { userId?: string; purpose?: string };
+    const payload = jwt.verify(token, ENV.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_MFA_LOGIN
+    }) as { userId?: string; rememberMe?: boolean; purpose?: string };
     if (payload?.purpose !== "mfa_login" || !payload.userId) return null;
-    return { userId: payload.userId };
+    return { userId: payload.userId, rememberMe: payload.rememberMe !== false };
   } catch {
     return null;
   }
@@ -100,27 +144,57 @@ export function signStepUpToken(userId: string, sessionId?: string): string {
   return jwt.sign(
     { userId, sid: sessionId || "", purpose: "admin_step_up" },
     ENV.JWT_SECRET,
-    { expiresIn: "10m", jwtid: crypto.randomUUID() }
+    {
+      algorithm: "HS256",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_STEP_UP,
+      expiresIn: "10m",
+      jwtid: crypto.randomUUID()
+    }
   );
 }
 
-export function verifyStepUpToken(token: string, expectedUserId: string): boolean {
+export function verifyStepUpToken(token: string, expectedUserId: string, expectedSessionId?: string): boolean {
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET) as {
+    const payload = jwt.verify(token, ENV.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_STEP_UP
+    }) as {
       userId?: string;
+      sid?: string;
       purpose?: string;
     };
-    return payload?.purpose === "admin_step_up" && payload.userId === expectedUserId;
+    if (payload?.purpose !== "admin_step_up" || payload.userId !== expectedUserId) {
+      return false;
+    }
+    if (
+      typeof payload.sid !== "string" ||
+      payload.sid.length === 0 ||
+      typeof expectedSessionId !== "string" ||
+      expectedSessionId.length === 0 ||
+      payload.sid !== expectedSessionId
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }
 }
 
-export function signRefreshToken(payload: { userId: string }): string {
-  return jwt.sign(payload, ENV.JWT_REFRESH_SECRET, {
-    expiresIn: "7d",
-    jwtid: crypto.randomUUID()
-  });
+export function signRefreshToken(payload: { userId: string; rememberMe?: boolean }): string {
+  return jwt.sign(
+    { userId: payload.userId, purpose: "refresh" },
+    ENV.JWT_REFRESH_SECRET,
+    {
+      algorithm: "HS256",
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_REFRESH,
+      expiresIn: payload.rememberMe === false ? "24h" : "7d",
+      jwtid: crypto.randomUUID()
+    }
+  );
 }
 
 export type VerifyTokenResult =
@@ -129,8 +203,12 @@ export type VerifyTokenResult =
 
 export function verifyAccessTokenDetailed(token: string): VerifyTokenResult {
   try {
-    const payload = jwt.verify(token, ENV.JWT_SECRET) as AccessTokenPayload & { purpose?: string };
-    if (payload.purpose && payload.purpose !== "access") {
+    const payload = jwt.verify(token, ENV.JWT_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_ACCESS
+    }) as AccessTokenPayload & { purpose?: string };
+    if (payload.purpose !== "access" || typeof payload.userId !== "string" || !payload.userId) {
       return { ok: false, reason: "invalid" };
     }
     return { ok: true, payload };
@@ -149,7 +227,15 @@ export function verifyAccessToken(token: string): AccessTokenPayload | null {
 
 export function verifyRefreshToken(token: string): { userId: string } | null {
   try {
-    return jwt.verify(token, ENV.JWT_REFRESH_SECRET) as { userId: string };
+    const payload = jwt.verify(token, ENV.JWT_REFRESH_SECRET, {
+      algorithms: ["HS256"],
+      issuer: JWT_ISSUER,
+      audience: JWT_AUD_REFRESH
+    }) as { userId?: string; purpose?: string };
+    if (payload?.purpose !== "refresh" || typeof payload.userId !== "string" || !payload.userId) {
+      return null;
+    }
+    return { userId: payload.userId };
   } catch {
     return null;
   }
@@ -254,6 +340,16 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       });
     }
 
+    if (user.passwordResetRequired) {
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "PASSWORD_RESET_REQUIRED",
+          message: "A security password reset is required before accessing workspace resources."
+        }
+      });
+    }
+
     if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
       return res.status(401).json({
         success: false,
@@ -264,17 +360,57 @@ export async function requireAuth(req: AuthenticatedRequest, res: Response, next
       });
     }
 
-    if (payload.sid) {
-      const session = await findSessionById(payload.sid);
-      if (!session || !session.isActive) {
-        return res.status(401).json({
-          success: false,
-          error: {
-            code: "SESSION_REVOKED",
-            message: "This session has been signed out. Please sign in again."
-          }
-        });
-      }
+    if (!payload.sid || typeof payload.sid !== "string") {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "INVALID_TOKEN",
+          message: "Authentication session identifier missing."
+        }
+      });
+    }
+
+    const session = await findSessionById(payload.sid);
+    if (!session || !session.isActive || session.userId !== user.id) {
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "SESSION_REVOKED",
+          message: "This session has been signed out. Please sign in again."
+        }
+      });
+    }
+
+    const nowIso = new Date().toISOString();
+    if (session.expiresAt <= nowIso) {
+      await revokeSessionById(session.id, "SESSION_EXPIRED");
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "SESSION_EXPIRED",
+          message: "Your session has expired. Please sign in again."
+        }
+      });
+    }
+
+    if (isSessionIdleExpired(session.lastActivityAt, session.loginTime, user.role)) {
+      await revokeSessionById(session.id, "IDLE_TIMEOUT");
+      return res.status(401).json({
+        success: false,
+        error: {
+          code: "SESSION_IDLE_TIMEOUT",
+          message: "Your session timed out due to inactivity. Please sign in again."
+        }
+      });
+    }
+
+    // Throttle SQLite activity heartbeat updates to once every 30 seconds (or 1/4 idle window for short windows)
+    const idleMinutes = resolveSessionIdleTimeoutMinutes(user.role);
+    const heartbeatIntervalMs =
+      idleMinutes > 0 ? Math.min(30_000, Math.max(1000, Math.floor((idleMinutes * 60_000) / 4))) : 30_000;
+    const lastSeenMs = Date.parse(session.lastActivityAt || session.loginTime);
+    if (!Number.isFinite(lastSeenMs) || Date.now() - lastSeenMs >= heartbeatIntervalMs) {
+      await updateSessionLastActivity(session.id, nowIso);
     }
 
     // Load live permissions from SQLite RBAC role_permissions (deny by default for candidates)
@@ -399,7 +535,7 @@ export async function requireFreshAdminAuth(req: AuthenticatedRequest, res: Resp
   }
 
   const stepUpHeader = req.get("x-admin-step-up") || "";
-  if (stepUpHeader && verifyStepUpToken(stepUpHeader, req.user.userId)) {
+  if (stepUpHeader && verifyStepUpToken(stepUpHeader, req.user.userId, req.user.sessionId)) {
     return next();
   }
 

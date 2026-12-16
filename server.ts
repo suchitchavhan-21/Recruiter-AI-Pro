@@ -42,11 +42,18 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     let finalDistPath = path.join(process.cwd(), "dist");
-    if (__dirname.endsWith("dist") || fs.existsSync(path.join(__dirname, "index.html"))) {
-      finalDistPath = __dirname;
+    if (!fs.existsSync(path.join(finalDistPath, "index.html")) && fs.existsSync(path.join(__dirname, "../dist/index.html"))) {
+      finalDistPath = path.resolve(__dirname, "../dist");
     }
 
     console.log(`🚀 Starting server in PRODUCTION mode serving static assets from: ${finalDistPath}`);
+    app.use((req, res, next) => {
+      const lowerPath = req.path.toLowerCase();
+      if (lowerPath.endsWith(".map") || lowerPath.endsWith(".cjs") || lowerPath.includes("server.cjs")) {
+        return res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "Not found." } });
+      }
+      return next();
+    });
     app.use(express.static(finalDistPath));
     app.all("/api/*", (_req, res) => {
       res.status(404).json({
@@ -59,8 +66,9 @@ async function startServer() {
     });
   }
 
-  const server = app.listen(PORT, "0.0.0.0", () => {
-    console.log(`✅ Recruiter AI Pro Server is actively running on http://localhost:${PORT} (bound to 0.0.0.0:${PORT})`);
+  const bindHost = process.env.HOST || (ENV.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
+  const server = app.listen(PORT, bindHost, () => {
+    console.log(`✅ Recruiter AI Pro Server is actively running on http://localhost:${PORT} (bound to ${bindHost}:${PORT})`);
   });
 
   server.on("error", async (err: NodeJS.ErrnoException) => {

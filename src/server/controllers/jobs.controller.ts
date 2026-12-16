@@ -14,16 +14,16 @@ import { AuthenticatedRequest } from "../middleware/auth";
 import { parsePaginationQuery } from "../middleware/validate";
 
 export const applyJobSchema = z.object({
-  company: z.string().min(1, "Company name is required."),
-  role: z.string().min(1, "Role title is required."),
-  roleCategory: z.string().optional(),
-  applicantName: z.string().min(1, "Applicant name is required."),
-  applicantEmail: z.string().email("Valid applicant email is required."),
+  company: z.string().min(1, "Company name is required.").max(150),
+  role: z.string().min(1, "Role title is required.").max(180),
+  roleCategory: z.string().max(80).optional(),
+  applicantName: z.string().min(1, "Applicant name is required.").max(150),
+  applicantEmail: z.string().email("Valid applicant email is required.").max(254),
   status: z.enum(["Screening", "Interview Scheduled", "Rejected", "Offer Extended", "Submitted", "Offered", "Closed"]).optional(),
-  coverLetter: z.string().optional(),
+  coverLetter: z.string().max(10000).optional(),
   matchScore: z.number().min(0).max(100).optional(),
-  notes: z.string().optional(),
-  interviewDate: z.string().optional()
+  notes: z.string().max(5000).optional(),
+  interviewDate: z.string().max(64).optional()
 });
 
 export const updateStatusSchema = z.object({

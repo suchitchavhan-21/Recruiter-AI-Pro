@@ -91,14 +91,20 @@ function floatTo16BitPCMBase64(float32: Float32Array): string {
   return btoa(binary);
 }
 
-function base64PCM24kToAudioBuffer(ctx: AudioContext, base64: string): AudioBuffer {
-  const binary = atob(base64);
+function base64PCM24kToAudioBuffer(ctx: AudioContext, base64: string): AudioBuffer | null {
+  let binary = "";
+  try {
+    binary = atob(base64);
+  } catch {
+    return null;
+  }
   const len = binary.length;
   const bytes = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
   const sampleCount = Math.floor(bytes.length / 2);
+  if (sampleCount === 0) return null;
   const audioBuffer = ctx.createBuffer(1, sampleCount, 24000);
   const channelData = audioBuffer.getChannelData(0);
   const view = new DataView(bytes.buffer);
@@ -156,6 +162,11 @@ export class GeminiLiveVoiceController {
     }
     if (muted) {
       this.callbacksRef.onInputLevel?.(0, Array(15).fill(8));
+      try {
+        this.session?.sendRealtimeInput?.({ audioStreamEnd: true });
+      } catch {
+        // Ignore stream flush errors if socket closing
+      }
     }
   }
 
@@ -171,6 +182,11 @@ export class GeminiLiveVoiceController {
       this.callbacksRef.onSpeakingChange?.(false);
       this.callbacksRef.onInputLevel?.(0, Array(15).fill(8));
       this.callbacksRef.onOutputLevel?.(0);
+      try {
+        this.session?.sendRealtimeInput?.({ audioStreamEnd: true });
+      } catch {
+        // Ignore stream flush errors if socket closing
+      }
     }
   }
 
@@ -180,20 +196,17 @@ export class GeminiLiveVoiceController {
     speakerRole?: string;
     expectedFocus?: string;
   }) {
-    if (this.stopped || !this.session?.sendClientContent) return;
+    if (this.stopped || !this.session?.sendRealtimeInput) return;
     try {
       const promptNote = [
-        `Transitioned to next interview stage.`,
+        "Transitioned to next interview stage.",
         params.speakerName ? `Active interviewer: ${params.speakerName} (${params.speakerRole || "Interviewer"}).` : "",
         params.expectedFocus ? `Focus rubric: ${params.expectedFocus}.` : "",
-        `Active question: ${params.questionText}`
+        `Please briefly acknowledge and ask the candidate this next question aloud: ${params.questionText}`
       ]
         .filter(Boolean)
         .join(" ");
-      this.session.sendClientContent({
-        turns: [{ role: "user", parts: [{ text: promptNote }] }],
-        turnComplete: false
-      });
+      this.session.sendRealtimeInput({ text: promptNote });
     } catch {
       // Ignore context update errors on closing sockets
     }
@@ -234,8 +247,10 @@ export class GeminiLiveVoiceController {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params)
     });
+    if (this.stopped) return;
 
     const tokenData = await tokenRes.json().catch(() => ({}));
+    if (this.stopped) return;
     if (!tokenRes.ok || !tokenData?.token) {
       const msg =
         tokenData?.error?.message ||
@@ -286,7 +301,9 @@ export class GeminiLiveVoiceController {
       },
       callbacks: {
         onopen: () => {
-          callbacks.onStatusChange("live");
+          if (!this.stopped) {
+            callbacks.onStatusChange("live");
+          }
         },
         onmessage: (msg: any) => {
           const content = msg?.serverContent;
@@ -330,6 +347,20 @@ export class GeminiLiveVoiceController {
         }
       }
     });
+    if (this.stopped) {
+      this.stop(callbacks);
+      return;
+    }
+
+    if (params.questionText && this.session?.sendRealtimeInput) {
+      try {
+        this.session.sendRealtimeInput({
+          text: `Please greet the candidate briefly as ${params.speakerName || "the interviewer"} and ask the opening question aloud: ${params.questionText}`
+        });
+      } catch {
+        // Ignore initial prompt error if closing
+      }
+    }
 
     const inputCtx: AudioContext = new AudioCtx();
     this.inputAudioCtx = inputCtx;
@@ -381,6 +412,14 @@ export class GeminiLiveVoiceController {
         workletReady = true;
       } catch {
         workletReady = false;
+        if (this.workletBlobUrl) {
+          URL.revokeObjectURL(this.workletBlobUrl);
+          this.workletBlobUrl = null;
+        }
+      }
+      if (this.stopped) {
+        this.stop(callbacks);
+        return;
       }
     }
 
@@ -424,6 +463,7 @@ export class GeminiLiveVoiceController {
       void this.outputAudioCtx.resume().catch(() => {});
     }
     const buffer = base64PCM24kToAudioBuffer(this.outputAudioCtx, base64Pcm);
+    if (!buffer) return;
     const src = this.outputAudioCtx.createBufferSource();
     src.buffer = buffer;
     if (this.outputAnalyser) {
