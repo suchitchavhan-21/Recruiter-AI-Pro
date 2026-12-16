@@ -132,6 +132,7 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
   const { jd, role, companyName, style, customStyleFocus, difficulty, seniorityLevel, persona, interviewerCount, useRagContext, resumeContext, resumeGaps } = req.body;
   const count = parseInt(String(interviewerCount || "1"), 10);
 
+  const startedAt = Date.now();
   try {
     const analysis = await analyzeJobDescription({
       jd,
@@ -150,7 +151,13 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
     });
 
     if (req.user?.userId) {
-      await recordAIServiceUsage(req.user.userId, "analyze_jd", analysis.modelUsed || "rag-pipeline", Math.round(jd.length / 4));
+      await recordAIServiceUsage(
+        req.user.userId,
+        "analyze_jd",
+        analysis.modelUsed || "rag-pipeline",
+        Math.round(jd.length / 4),
+        { status: "success", latencyMs: Date.now() - startedAt, inputTokens: Math.round(jd.length / 4) }
+      );
       await insertActivity({
         userId: req.user.userId,
         activityType: "JD_ANALYZED",
@@ -162,6 +169,13 @@ export async function analyzeJdHandler(req: AuthenticatedRequest, res: Response)
 
     return res.status(200).json(analysis);
   } catch (err: any) {
+    if (req.user?.userId) {
+      await recordAIServiceUsage(req.user.userId, "analyze_jd", "gemini-pipeline", 0, {
+        status: "failure",
+        latencyMs: Date.now() - startedAt,
+        errorCode: err?.code || "AI_GENERATION_ERROR"
+      });
+    }
     console.error("[INTERVIEW ERROR] analyzeJdHandler failed:", err);
     const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
     return res.status(status).json({
@@ -256,6 +270,7 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     };
   });
 
+  const startedAt = Date.now();
   try {
     const evaluation = await evaluateInterviewSession({
       role: targetRole,
@@ -269,7 +284,13 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
     // Authoritative Interview Record Persistence
     let interviewRecord: InterviewSessionRecord | undefined;
     if (req.user?.userId) {
-      await recordAIServiceUsage(req.user.userId, "evaluate_interview", evaluation.modelUsed || "gemini-2.5-flash", 1500);
+      await recordAIServiceUsage(
+        req.user.userId,
+        "evaluate_interview",
+        evaluation.modelUsed || "gemini-3.5-flash-lite",
+        1500,
+        { status: "success", latencyMs: Date.now() - startedAt, inputTokens: 900, outputTokens: 600 }
+      );
       const recordToSave: InterviewSessionRecord = {
         id: generateUUID(),
         userId: req.user.userId,
@@ -310,6 +331,13 @@ export async function evaluateInterviewHandler(req: AuthenticatedRequest, res: R
       interview: interviewRecord
     });
   } catch (err: any) {
+    if (req.user?.userId) {
+      await recordAIServiceUsage(req.user.userId, "evaluate_interview", "gemini-pipeline", 0, {
+        status: "failure",
+        latencyMs: Date.now() - startedAt,
+        errorCode: err?.code || "EVALUATION_FAILED"
+      });
+    }
     console.error("[INTERVIEW ERROR] evaluateInterviewHandler failed:", err);
     const status = typeof err?.statusCode === "number" ? err.statusCode : 500;
     return res.status(status).json({

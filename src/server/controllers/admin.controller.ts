@@ -1,10 +1,12 @@
 import fs from "fs";
+import path from "path";
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
 import { Response } from "express";
 import { z } from "zod";
 import {
   listUsersAdmin,
+  getUserDetailAdmin,
   findUserById,
   findUserByEmail,
   findSessionById,
@@ -47,6 +49,7 @@ import { AuthenticatedRequest, signStepUpToken, verifyStepUpToken } from "../mid
 import { ENV } from "../config/env";
 import { parsePaginationQuery } from "../middleware/validate";
 import { resolveClientIp } from "../middleware/security";
+import { getRuntimeApiMetrics } from "../middleware/observability";
 import {
   ALL_PERMISSION_KEYS,
   ALL_USER_ROLES,
@@ -56,8 +59,11 @@ import {
   PermissionKey,
   UserRole,
   canActorManageTargetRole,
+  canActorGrantPermission,
+  isCriticalPermission,
   getRoleRank
 } from "../security/rbac";
+import { AI_MODEL_CATALOG, isAllowedAiModel } from "../config/aiModels";
 import {
   buildOtpAuthUri,
   decryptMfaSecret,
@@ -75,8 +81,22 @@ import {
   getEmailProviderStatus
 } from "../services/email.service";
 import { getDatabase } from "../db/sqlite";
-import { checkPythonServiceHealth, callPythonRAGIngest, callPythonRAGDeleteDocument } from "../services/pythonService";
-import { ingestLocalRAGDocument, deleteLocalRAGDocumentAdmin } from "../services/ragLocal.service";
+import { getAuditSinkStatus } from "../services/auditSink.service";
+import {
+  checkPythonServiceHealth,
+  callPythonRAGIngest,
+  callPythonRAGDeleteDocument,
+  callPythonRAGListDocuments,
+  callPythonRAGSearch,
+  callPythonRAGStats,
+  callPythonRAGReindex
+} from "../services/pythonService";
+import {
+  ingestLocalRAGDocument,
+  deleteLocalRAGDocumentAdmin,
+  searchLocalRAG
+} from "../services/ragLocal.service";
+import { getResumeStorageRoot } from "../services/resumeStorage.service";
 import { User } from "../db/schema";
 
 export const updateUserStatusSchema = z.object({
@@ -150,6 +170,12 @@ export const adminRagIngestSchema = z.object({
   title: z.string().trim().min(2).max(200),
   content: z.string().trim().min(10).max(100000),
   category: z.string().trim().max(80).optional()
+});
+
+export const adminRagTestRetrievalSchema = z.object({
+  query: z.string().trim().min(2, "Test query must be at least 2 characters.").max(1000),
+  topK: z.number().int().min(1).max(20).optional().default(5),
+  ownerId: z.string().trim().max(128).optional()
 });
 
 function maskPhone(phone: string): string {
@@ -474,10 +500,23 @@ export async function adminStepUpHandler(req: AuthenticatedRequest, res: Respons
 // ----------------------------------------------------
 
 export async function adminOverviewHandler(_req: AuthenticatedRequest, res: Response) {
-  const [overview, security] = await Promise.all([
+  let databaseOk = false;
+  try {
+    const checkRow = getDatabase().prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+    databaseOk = checkRow?.ok === 1;
+  } catch {
+    databaseOk = false;
+  }
+
+  const [overview, security, pythonHealth] = await Promise.all([
     getAdminOverviewStats(),
-    getSecurityPostureSummary()
+    getSecurityPostureSummary(),
+    checkPythonServiceHealth()
   ]);
+
+  const geminiConfigured = Boolean(
+    ENV.GEMINI_API_KEY && ENV.GEMINI_API_KEY.trim().length > 10 && !ENV.GEMINI_API_KEY.startsWith("mock_")
+  );
 
   return res.status(200).json({
     success: true,
@@ -486,10 +525,17 @@ export async function adminOverviewHandler(_req: AuthenticatedRequest, res: Resp
       lockedAccounts: security.lockedAccounts,
       deniedAuthz24h: security.deniedAuthz24h,
       tokenReuseAlerts7d: security.tokenReuseAlerts7d,
+      failedLogins24h: security.failedLogins24h,
       mfaAdoption: {
         enabled: security.adminsWithMfa,
         totalAdmins: security.totalAdmins
       }
+    },
+    platformHealth: {
+      databaseOk,
+      geminiConfigured,
+      pythonRagReady: pythonHealth.ready,
+      emailConfigured: isEmailDeliveryConfigured()
     }
   });
 }
@@ -503,9 +549,26 @@ export async function adminListUsersHandler(req: AuthenticatedRequest, res: Resp
   const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
   const role = typeof req.query.role === "string" ? req.query.role.trim() : undefined;
   const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+  const adminsOnly = req.query.adminsOnly === "true";
+  const createdAfter = typeof req.query.createdAfter === "string" ? req.query.createdAfter.trim() : undefined;
+  const lastActiveDaysRaw = Number(req.query.lastActiveDays);
+  const lastActiveDays = Number.isFinite(lastActiveDaysRaw) && lastActiveDaysRaw > 0 ? lastActiveDaysRaw : undefined;
+  const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy.trim() : undefined;
+  const sortDir = typeof req.query.sortDir === "string" ? req.query.sortDir.trim() : undefined;
 
   const includePii = Boolean(req.user?.permissions.includes("users:pii_read"));
-  const { users, total } = await listUsersAdmin({ limit, offset, search, role, status });
+  const { users, total } = await listUsersAdmin({
+    limit,
+    offset,
+    search,
+    role,
+    status,
+    adminsOnly,
+    createdAfter,
+    lastActiveDays,
+    sortBy,
+    sortDir
+  });
 
   return res.status(200).json({
     success: true,
@@ -514,6 +577,137 @@ export async function adminListUsersHandler(req: AuthenticatedRequest, res: Resp
     offset,
     piiUnmasked: includePii,
     users: users.map((u) => sanitizeUserForAdmin(u, includePii))
+  });
+}
+
+export async function adminExportUsersHandler(req: AuthenticatedRequest, res: Response) {
+  const actor = req.user!;
+  const includePiiRequested = req.query.includePii === "true";
+  const actorHasPii = Boolean(actor.permissions.includes("users:pii_read"));
+
+  if (includePiiRequested && !actorHasPii) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "user_export",
+      result: "DENIED",
+      reason: "Attempted unmasked user PII export without users:pii_read permission",
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked unmasked user PII export for ${actor.email}.`
+    });
+    return res.status(403).json({
+      success: false,
+      error: {
+        code: "INSUFFICIENT_PERMISSIONS",
+        message: "Access denied. Exporting unmasked user PII requires users:pii_read permission."
+      }
+    });
+  }
+
+  const reason =
+    typeof req.query.reason === "string" && req.query.reason.trim()
+      ? req.query.reason.trim()
+      : "Administrative user directory export";
+  const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
+  const role = typeof req.query.role === "string" ? req.query.role.trim() : undefined;
+  const status = typeof req.query.status === "string" ? req.query.status.trim() : undefined;
+  const adminsOnly = req.query.adminsOnly === "true";
+  const createdAfter = typeof req.query.createdAfter === "string" ? req.query.createdAfter.trim() : undefined;
+  const lastActiveDaysRaw = Number(req.query.lastActiveDays);
+  const lastActiveDays = Number.isFinite(lastActiveDaysRaw) && lastActiveDaysRaw > 0 ? lastActiveDaysRaw : undefined;
+  const sortBy = typeof req.query.sortBy === "string" ? req.query.sortBy.trim() : undefined;
+  const sortDir = typeof req.query.sortDir === "string" ? req.query.sortDir.trim() : undefined;
+
+  const exportedWithPii = includePiiRequested && actorHasPii;
+  const { users } = await listUsersAdmin({
+    limit: 5000,
+    offset: 0,
+    search,
+    role,
+    status,
+    adminsOnly,
+    createdAfter,
+    lastActiveDays,
+    sortBy,
+    sortDir
+  });
+
+  await insertAuditLog({
+    actorId: actor.userId,
+    actorEmail: actor.email,
+    actorRole: actor.role,
+    action: "ADMIN_USERS_EXPORTED",
+    targetType: "user_export",
+    result: "SUCCESS",
+    reason,
+    requestId: req.requestId || "",
+    ipAddress: resolveClientIp(req),
+    details: `Exported ${users.length} user records as CSV (unmaskedPii=${exportedWithPii}).`,
+    metadata: {
+      count: users.length,
+      includePii: exportedWithPii,
+      filters: { search, role, status, adminsOnly, createdAfter, lastActiveDays }
+    }
+  });
+
+  const header = [
+    "id",
+    "fullName",
+    "email",
+    "phoneNumber",
+    "role",
+    "accountStatus",
+    "emailVerified",
+    "mfaEnabled",
+    "createdAt",
+    "lastLogin"
+  ].join(",");
+
+  const lines = users.map((u) => {
+    const row = sanitizeUserForAdmin(u, exportedWithPii);
+    return [
+      row.id,
+      row.fullName,
+      row.email,
+      row.phoneNumber || "",
+      row.role,
+      row.accountStatus,
+      String(row.emailVerified),
+      String(row.mfaEnabled),
+      row.createdAt,
+      row.lastLogin || ""
+    ]
+      .map(escapeCsvCell)
+      .join(",");
+  });
+
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="admin_users_${exportedWithPii ? "full_pii" : "masked"}.csv"`
+  );
+  return res.status(200).send([header, ...lines].join("\n"));
+}
+
+export async function adminGetUserDetailHandler(req: AuthenticatedRequest, res: Response) {
+  const id = String(req.params.id);
+  const detail = await getUserDetailAdmin(id);
+  if (!detail) {
+    return res.status(404).json({
+      success: false,
+      error: { code: "USER_NOT_FOUND", message: "User not found." }
+    });
+  }
+  const includePii = Boolean(req.user?.permissions.includes("users:pii_read"));
+  return res.status(200).json({
+    success: true,
+    piiUnmasked: includePii,
+    user: sanitizeUserForAdmin(detail.user, includePii),
+    stats: detail.stats,
+    recentActivities: detail.recentActivities
   });
 }
 
@@ -748,12 +942,23 @@ export async function adminDeleteUserHandler(req: AuthenticatedRequest, res: Res
 // 4. ROLES, PERMISSIONS & ADMIN INVITATIONS
 // ----------------------------------------------------
 
-export async function adminListRolesHandler(_req: AuthenticatedRequest, res: Response) {
+export async function adminListRolesHandler(req: AuthenticatedRequest, res: Response) {
+  const actor = req.user!;
   const roles = await listRolesWithPermissions();
+  const permissionMatrix = PERMISSION_CATALOG.map((perm) => ({
+    key: perm.key,
+    module: perm.module,
+    description: perm.description,
+    critical: Boolean(perm.critical),
+    restrictedToSuperAdmin: isCriticalPermission(perm.key),
+    actorCanGrant: canActorGrantPermission(actor.role, actor.permissions, perm.key),
+    grantedRoles: roles.filter((r) => r.permissions.includes(perm.key)).map((r) => r.key)
+  }));
   return res.status(200).json({
     success: true,
     roles,
-    permissionCatalog: PERMISSION_CATALOG
+    permissionCatalog: PERMISSION_CATALOG,
+    permissionMatrix
   });
 }
 
@@ -770,18 +975,68 @@ export async function adminUpdateRolePermissionsHandler(req: AuthenticatedReques
   }
 
   if (roleKey === actor.role || !canActorManageTargetRole(actor.role, roleKey)) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "role",
+      targetId: roleKey,
+      result: "DENIED",
+      reason: `Hierarchy violation: ${actor.role} cannot modify ${roleKey} permissions`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked role permission update on ${roleKey} by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
       error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to modify permissions for this role." }
     });
   }
 
-  if (actor.role !== "super_admin") {
-    const criticalKeys = new Set(PERMISSION_CATALOG.filter((p) => p.critical).map((p) => p.key));
-    if (Array.isArray(permissions) && permissions.some((p: string) => criticalKeys.has(p as PermissionKey))) {
+  if (actor.role !== "super_admin" && Array.isArray(permissions)) {
+    const blockedCritical = permissions.filter((p: string) => isCriticalPermission(p as PermissionKey));
+    if (blockedCritical.length > 0) {
+      await insertAuditLog({
+        actorId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: "AUTHZ_DENIED",
+        targetType: "role",
+        targetId: roleKey,
+        result: "DENIED",
+        reason: `Blocked critical permission grant: ${blockedCritical.join(", ")}`,
+        requestId: req.requestId || "",
+        ipAddress: resolveClientIp(req),
+        details: `Blocked critical permission escalation on ${roleKey} by ${actor.email}.`
+      });
       return res.status(403).json({
         success: false,
         error: { code: "ESCALATION_BLOCKED", message: "Only Super Admins can grant critical administrative permissions." }
+      });
+    }
+    const actorPermSet = new Set(actor.permissions || []);
+    const unheld = permissions.filter((p: string) => !actorPermSet.has(p as PermissionKey));
+    if (unheld.length > 0) {
+      await insertAuditLog({
+        actorId: actor.userId,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: "AUTHZ_DENIED",
+        targetType: "role",
+        targetId: roleKey,
+        result: "DENIED",
+        reason: `Blocked grant of unheld permission(s): ${unheld.join(", ")}`,
+        requestId: req.requestId || "",
+        ipAddress: resolveClientIp(req),
+        details: `Blocked granting unpossessed permission(s) (${unheld.join(", ")}) to ${roleKey} by ${actor.email}.`
+      });
+      return res.status(403).json({
+        success: false,
+        error: {
+          code: "ESCALATION_BLOCKED",
+          message: `Administrators cannot grant permissions they do not possess (${unheld[0]}).`
+        }
       });
     }
   }
@@ -853,6 +1108,19 @@ export async function adminAssignUserRoleHandler(req: AuthenticatedRequest, res:
     (role === "super_admin" && actor.role !== "super_admin") ||
     (actor.role !== "super_admin" && getRoleRank(role) >= getRoleRank(actor.role))
   ) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "user",
+      targetId: targetUser.id,
+      result: "DENIED",
+      reason: `Escalation blocked: ${actor.role} attempted to assign ${role}`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked role escalation on ${targetUser.email} to ${role} by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
       error: { code: "ESCALATION_BLOCKED", message: "Insufficient rank to assign peer or higher administrative roles." }
@@ -914,6 +1182,18 @@ export async function adminCreateInvitationHandler(req: AuthenticatedRequest, re
     actor.role !== "super_admin" &&
     (targetRole === "super_admin" || getRoleRank(targetRole) >= getRoleRank(actor.role))
   ) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "invitation",
+      result: "DENIED",
+      reason: `Escalation blocked: ${actor.role} attempted to invite ${targetRole}`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked invitation for ${email} as ${targetRole} by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
       error: { code: "ESCALATION_BLOCKED", message: "Insufficient authority to invite an administrator of that rank." }
@@ -921,10 +1201,27 @@ export async function adminCreateInvitationHandler(req: AuthenticatedRequest, re
   }
   const cleanEmail = email.toLowerCase().trim();
   const existingAccount = await findUserByEmail(cleanEmail);
-  if (existingAccount && existingAccount.role === "super_admin" && actor.role !== "super_admin") {
+  if (
+    existingAccount &&
+    existingAccount.role !== "candidate" &&
+    !canActorManageTargetRole(actor.role, existingAccount.role)
+  ) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "invitation",
+      targetId: existingAccount.id,
+      result: "DENIED",
+      reason: `Cannot invite existing ${existingAccount.role} account without authority`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked admin invitation targeting existing ${existingAccount.role} (${cleanEmail}) by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
-      error: { code: "ESCALATION_BLOCKED", message: "Only Super Admins can invite existing Super Admin accounts." }
+      error: { code: "ESCALATION_BLOCKED", message: "Insufficient authority to invite or reassign an existing administrator of this rank." }
     });
   }
 
@@ -975,12 +1272,26 @@ export async function adminCreateInvitationHandler(req: AuthenticatedRequest, re
 export async function adminRevokeInvitationHandler(req: AuthenticatedRequest, res: Response) {
   const id = String(req.params.id);
   const actor = req.user!;
+  const reason = (req.body?.reason || req.get("x-action-reason") || "Administrator revoked pending invitation").trim();
   const existingInvite = await findInvitationById(id);
   if (
     existingInvite &&
     actor.role !== "super_admin" &&
     (existingInvite.targetRole === "super_admin" || getRoleRank(existingInvite.targetRole) >= getRoleRank(actor.role))
   ) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "invitation",
+      targetId: id,
+      result: "DENIED",
+      reason: `Hierarchy violation revoking ${existingInvite.targetRole} invitation`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked revocation of invitation ${id} (${existingInvite.targetRole}) by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
       error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to revoke an invitation of that rank." }
@@ -1003,9 +1314,10 @@ export async function adminRevokeInvitationHandler(req: AuthenticatedRequest, re
     targetType: "invitation",
     targetId: id,
     result: "SUCCESS",
+    reason,
     requestId: req.requestId || "",
     ipAddress: resolveClientIp(req),
-    details: `Revoked pending admin invitation ${id}.`
+    details: `Revoked pending admin invitation ${id}${existingInvite ? ` (${existingInvite.email})` : ""}.`
   });
 
   return res.status(200).json({
@@ -1022,8 +1334,9 @@ export async function adminListSessionsHandler(req: AuthenticatedRequest, res: R
   const { limit, offset } = parsePaginationQuery(req.query, 50, 200);
   const activeOnly = req.query.activeOnly === "true";
   const userId = typeof req.query.userId === "string" ? req.query.userId.trim() : undefined;
+  const search = typeof req.query.search === "string" ? req.query.search.trim() : undefined;
 
-  const { sessions, total } = await listSessionsAdmin({ limit, offset, activeOnly, userId });
+  const { sessions, total } = await listSessionsAdmin({ limit, offset, activeOnly, userId, search });
   return res.status(200).json({
     success: true,
     total,
@@ -1103,6 +1416,19 @@ export async function adminRevokeAllUserSessionsHandler(req: AuthenticatedReques
   }
 
   if (userId !== actor.userId && !canActorManageTargetRole(actor.role, targetUser.role)) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AUTHZ_DENIED",
+      targetType: "user",
+      targetId: userId,
+      result: "DENIED",
+      reason: `Role ${actor.role} cannot revoke all sessions of ${targetUser.role}`,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Blocked bulk session revocation on ${targetUser.email} by ${actor.email}.`
+    });
     return res.status(403).json({
       success: false,
       error: { code: "HIERARCHY_VIOLATION", message: "Insufficient authority to revoke all sessions for this user." }
@@ -1232,9 +1558,18 @@ function escapeCsvCell(val: unknown): string {
 export async function adminExportAuditLogsHandler(req: AuthenticatedRequest, res: Response) {
   const actor = req.user!;
   const format = req.query.format === "csv" ? "csv" : "json";
-  const reason = typeof req.query.reason === "string" ? req.query.reason.trim() : "Compliance audit export";
+  const reason = typeof req.query.reason === "string" && req.query.reason.trim()
+    ? req.query.reason.trim()
+    : "Compliance audit export";
+  const action = typeof req.query.action === "string" && req.query.action.trim() ? req.query.action.trim() : undefined;
+  const actorId = typeof req.query.actorId === "string" && req.query.actorId.trim() ? req.query.actorId.trim() : undefined;
+  const targetType = typeof req.query.targetType === "string" && req.query.targetType.trim() ? req.query.targetType.trim() : undefined;
+  const resultRaw = typeof req.query.result === "string" ? req.query.result.trim().toUpperCase() : undefined;
+  const result: "SUCCESS" | "DENIED" | "FAILURE" | undefined =
+    resultRaw === "SUCCESS" || resultRaw === "DENIED" || resultRaw === "FAILURE" ? resultRaw : undefined;
+  const search = typeof req.query.search === "string" && req.query.search.trim() ? req.query.search.trim() : undefined;
 
-  const logs = await listAuditLogs({ limit: 500, offset: 0 });
+  const logs = await listAuditLogs({ action, actorId, targetType, result, search, limit: 5000, offset: 0 });
   await insertAuditLog({
     actorId: actor.userId,
     actorEmail: actor.email,
@@ -1245,7 +1580,8 @@ export async function adminExportAuditLogsHandler(req: AuthenticatedRequest, res
     reason,
     requestId: req.requestId || "",
     ipAddress: resolveClientIp(req),
-    details: `Exported ${logs.length} audit log records in ${format.toUpperCase()} format.`
+    details: `Exported ${logs.length} audit log records in ${format.toUpperCase()} format.`,
+    metadata: { format, count: logs.length, filters: { action, actorId, targetType, result, search } }
   });
 
   if (format === "csv") {
@@ -1301,6 +1637,7 @@ export async function adminAiUsageHandler(req: AuthenticatedRequest, res: Respon
   return res.status(200).json({
     success: true,
     geminiConfigured,
+    allowedModels: AI_MODEL_CATALOG,
     config: {
       ai_daily_user_limit: settings.ai_daily_user_limit,
       default_ai_model: settings.default_ai_model
@@ -1313,10 +1650,34 @@ export async function adminUpdateAiConfigHandler(req: AuthenticatedRequest, res:
   const { ai_daily_user_limit, default_ai_model, reason } = req.body;
   const actor = req.user!;
 
+  if (default_ai_model !== undefined && !isAllowedAiModel(default_ai_model)) {
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "AI_CONFIG_UPDATE_FAILED",
+      targetType: "ai_config",
+      result: "FAILURE",
+      reason,
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Rejected unsupported AI model identifier "${default_ai_model}".`
+    });
+    return res.status(400).json({
+      success: false,
+      error: {
+        code: "UNSUPPORTED_AI_MODEL",
+        message: `Model "${default_ai_model}" is not in the server-side supported Gemini model allowlist.`,
+        allowedModels: AI_MODEL_CATALOG.map((m) => m.id)
+      }
+    });
+  }
+
+  const previous = await getPlatformSettings();
   const updated = await updatePlatformSettings(
     {
       ...(ai_daily_user_limit !== undefined ? { ai_daily_user_limit } : {}),
-      ...(default_ai_model !== undefined ? { default_ai_model } : {})
+      ...(default_ai_model !== undefined ? { default_ai_model: default_ai_model.trim() } : {})
     },
     actor.userId
   );
@@ -1331,7 +1692,17 @@ export async function adminUpdateAiConfigHandler(req: AuthenticatedRequest, res:
     reason,
     requestId: req.requestId || "",
     ipAddress: resolveClientIp(req),
-    details: `Updated AI operational config (dailyLimit=${updated.ai_daily_user_limit}, model=${updated.default_ai_model}).`
+    details: `Updated AI operational config (dailyLimit=${updated.ai_daily_user_limit}, model=${updated.default_ai_model}).`,
+    metadata: {
+      previous: {
+        ai_daily_user_limit: previous.ai_daily_user_limit,
+        default_ai_model: previous.default_ai_model
+      },
+      next: {
+        ai_daily_user_limit: updated.ai_daily_user_limit,
+        default_ai_model: updated.default_ai_model
+      }
+    }
   });
 
   return res.status(200).json({
@@ -1345,15 +1716,93 @@ export async function adminUpdateAiConfigHandler(req: AuthenticatedRequest, res:
 
 export async function adminListRagHandler(req: AuthenticatedRequest, res: Response) {
   const { limit, offset } = parsePaginationQuery(req.query, 50, 200);
-  const [corpus, pythonHealth] = await Promise.all([
+  const [localCorpus, pythonHealth] = await Promise.all([
     listRagDocumentsAdmin({ limit, offset }),
     checkPythonServiceHealth()
   ]);
 
+  let pythonStats: any = null;
+  let pythonDocs: any[] = [];
+  if (pythonHealth.ready) {
+    try {
+      const [statsRes, docsRes] = await Promise.all([
+        callPythonRAGStats().catch(() => null),
+        callPythonRAGListDocuments(undefined, true).catch(() => null)
+      ]);
+      pythonStats = statsRes;
+      pythonDocs = Array.isArray(docsRes?.documents) ? docsRes.documents : [];
+    } catch {
+      // Ignore partial Python stats failure
+    }
+  }
+
+  const pyById = new Map<string, any>();
+  const pyByTitle = new Map<string, any>();
+  for (const pd of pythonDocs) {
+    if (pd?.document_id) pyById.set(String(pd.document_id), pd);
+    if (pd?.title) pyByTitle.set(String(pd.title).toLowerCase().trim(), pd);
+  }
+
+  const seenIds = new Set<string>();
+  const mergedDocs = localCorpus.documents.map((doc) => {
+    seenIds.add(doc.id);
+    const pyMatch = pyById.get(doc.id) || pyByTitle.get(doc.title.toLowerCase().trim());
+    return {
+      ...doc,
+      storageEngine: pyMatch ? "sqlite+faiss" : "sqlite-lexical-fallback",
+      vectorIndexed: Boolean(pyMatch),
+      indexingStatus: pyMatch ? "indexed_vector_and_lexical" : "indexed_lexical_only"
+    };
+  });
+
+  if (offset === 0) {
+    for (const pd of pythonDocs) {
+      const pid = String(pd.document_id || "");
+      const ptitle = String(pd.title || "");
+      const alreadyMerged =
+        seenIds.has(pid) ||
+        mergedDocs.some((d) => d.title.toLowerCase().trim() === ptitle.toLowerCase().trim());
+      if (!alreadyMerged && pid) {
+        const meta = pd.metadata || {};
+        mergedDocs.push({
+          id: pid,
+          ownerId: meta.owner_id || "global",
+          ownerEmail: meta.owner_id || "global",
+          title: ptitle,
+          characterCount: Number(pd.character_count || 0),
+          chunkCount: Number(pd.chunk_count || 0),
+          metadata: meta,
+          createdAt: pd.created_at || meta.created_at || new Date().toISOString(),
+          storageEngine: "python-faiss",
+          vectorIndexed: true,
+          indexingStatus: "indexed_vector_only"
+        });
+      }
+    }
+  }
+
+  const titleCounts = new Map<string, number>();
+  for (const d of mergedDocs) {
+    const key = d.title.toLowerCase().trim();
+    titleCounts.set(key, (titleCounts.get(key) || 0) + 1);
+  }
+  const duplicateTitles = Array.from(titleCounts.entries())
+    .filter(([, count]) => count > 1)
+    .map(([title]) => title);
+
   return res.status(200).json({
     success: true,
-    pythonService: pythonHealth,
-    corpus
+    pythonService: {
+      ...pythonHealth,
+      ...(pythonStats ? { stats: pythonStats } : {})
+    },
+    retrievalMode: pythonHealth.ready ? "python-faiss-hybrid" : "sqlite-lexical-fallback",
+    duplicateTitles,
+    corpus: {
+      ...localCorpus,
+      totalDocuments: Math.max(localCorpus.totalDocuments, pythonDocs.length, mergedDocs.length),
+      documents: mergedDocs
+    }
   });
 }
 
@@ -1369,9 +1818,17 @@ export async function adminIngestGlobalRagHandler(req: AuthenticatedRequest, res
     metadata: { category: category || "Global Guide", addedBy: actor.email }
   });
 
-  // Also forward to Python FAISS service when online (best-effort)
+  // Also forward to Python FAISS service with the same deterministic document_id when online
+  let pythonSynced = false;
   try {
-    await callPythonRAGIngest(title, content, { scope: "global", category: category || "Global Guide" }, actor.userId);
+    await callPythonRAGIngest(
+      title,
+      content,
+      { scope: "global", category: category || "Global Guide" },
+      actor.userId,
+      localResult.document_id
+    );
+    pythonSynced = true;
   } catch {
     // SQLite fallback remains persisted
   }
@@ -1386,11 +1843,12 @@ export async function adminIngestGlobalRagHandler(req: AuthenticatedRequest, res
     result: "SUCCESS",
     requestId: req.requestId || "",
     ipAddress: resolveClientIp(req),
-    details: `Ingested global RAG document "${title}" (${localResult.chunks_created} chunks).`
+    details: `Ingested global RAG document "${title}" (${localResult.chunks_created} chunks, pythonSynced=${pythonSynced}).`
   });
 
   return res.status(201).json({
     success: true,
+    pythonSynced,
     document: localResult
   });
 }
@@ -1398,15 +1856,18 @@ export async function adminIngestGlobalRagHandler(req: AuthenticatedRequest, res
 export async function adminDeleteRagHandler(req: AuthenticatedRequest, res: Response) {
   const docId = String(req.params.id);
   const actor = req.user!;
+  const reason = (req.body?.reason || req.get("x-action-reason") || "Administrator RAG document removal").trim();
   const localDel = deleteLocalRAGDocumentAdmin(docId);
 
+  let pythonDeleted = false;
   try {
-    await callPythonRAGDeleteDocument(docId, undefined);
+    const pyRes = await callPythonRAGDeleteDocument(docId, undefined, true);
+    pythonDeleted = Boolean(pyRes?.success);
   } catch {
     // Ignore if absent from Python FAISS
   }
 
-  if (localDel.status === 404) {
+  if (localDel.status === 404 && !pythonDeleted) {
     return res.status(404).json({
       success: false,
       error: { code: "DOCUMENT_NOT_FOUND", message: localDel.message }
@@ -1421,15 +1882,87 @@ export async function adminDeleteRagHandler(req: AuthenticatedRequest, res: Resp
     targetType: "rag_document",
     targetId: docId,
     result: "SUCCESS",
+    reason,
     requestId: req.requestId || "",
     ipAddress: resolveClientIp(req),
-    details: `Deleted RAG document ${docId}.`
+    details: `Deleted RAG document ${docId} (sqlite=${localDel.status === 200}, python=${pythonDeleted}).`
   });
 
   return res.status(200).json({
     success: true,
-    message: localDel.message
+    message: localDel.status === 200 ? localDel.message : "Document removed from vector index."
   });
+}
+
+export async function adminTestRagRetrievalHandler(req: AuthenticatedRequest, res: Response) {
+  const { query, topK, ownerId } = req.body as { query: string; topK: number; ownerId?: string };
+  const actor = req.user!;
+  const targetOwnerId = ownerId || actor.userId;
+
+  const startedAt = Date.now();
+  try {
+    const pyRes = await callPythonRAGSearch(query, topK, targetOwnerId);
+    return res.status(200).json({
+      success: true,
+      engine: "python-faiss-hybrid",
+      semanticVectorUsed: true,
+      query,
+      latencyMs: Math.max(1, Date.now() - startedAt),
+      results: Array.isArray(pyRes?.results) ? pyRes.results : []
+    });
+  } catch (err: any) {
+    const localRes = searchLocalRAG(query, topK, targetOwnerId);
+    return res.status(200).json({
+      success: true,
+      engine: "sqlite-lexical-fallback",
+      semanticVectorUsed: false,
+      fallbackReason: err?.message || "Python vector service offline; executed SQLite keyword/lexical matching.",
+      query,
+      latencyMs: localRes.latency_ms,
+      results: localRes.results
+    });
+  }
+}
+
+export async function adminReindexRagHandler(req: AuthenticatedRequest, res: Response) {
+  const actor = req.user!;
+  const pythonHealth = await checkPythonServiceHealth();
+  if (!pythonHealth.ready) {
+    return res.status(503).json({
+      success: false,
+      error: {
+        code: "PYTHON_RAG_OFFLINE",
+        message: "Python FAISS vector service is offline. Local SQLite lexical store does not require vector reindexing."
+      }
+    });
+  }
+
+  try {
+    const reindexResult = await callPythonRAGReindex();
+    await insertAuditLog({
+      actorId: actor.userId,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: "RAG_CORPUS_REINDEXED",
+      targetType: "rag_corpus",
+      result: "SUCCESS",
+      requestId: req.requestId || "",
+      ipAddress: resolveClientIp(req),
+      details: `Triggered Python FAISS vector reindex (${reindexResult?.reindexed_chunks ?? 0} chunks).`
+    });
+    return res.status(200).json({
+      success: true,
+      ...reindexResult
+    });
+  } catch (err: any) {
+    return res.status(502).json({
+      success: false,
+      error: {
+        code: "RAG_REINDEX_FAILED",
+        message: err?.message || "Failed to reindex Python FAISS vector store."
+      }
+    });
+  }
 }
 
 // ----------------------------------------------------
@@ -1439,7 +1972,8 @@ export async function adminDeleteRagHandler(req: AuthenticatedRequest, res: Resp
 export async function adminListInterviewsHandler(req: AuthenticatedRequest, res: Response) {
   const { limit, offset } = parsePaginationQuery(req.query, 50, 200);
   const search = typeof req.query.search === "string" ? req.query.search : undefined;
-  const data = await listInterviewsMetadataAdmin({ limit, offset, search });
+  const state = typeof req.query.state === "string" ? req.query.state : undefined;
+  const data = await listInterviewsMetadataAdmin({ limit, offset, search, state });
   return res.status(200).json({ success: true, ...data });
 }
 
@@ -1485,7 +2019,8 @@ export async function adminGetInterviewContentHandler(req: AuthenticatedRequest,
 export async function adminListResumesHandler(req: AuthenticatedRequest, res: Response) {
   const { limit, offset } = parsePaginationQuery(req.query, 50, 200);
   const search = typeof req.query.search === "string" ? req.query.search : undefined;
-  const data = await listResumesMetadataAdmin({ limit, offset, search });
+  const format = typeof req.query.format === "string" ? req.query.format : undefined;
+  const data = await listResumesMetadataAdmin({ limit, offset, search, format });
   return res.status(200).json({ success: true, ...data });
 }
 
@@ -1532,14 +2067,54 @@ export async function adminGetResumeContentHandler(req: AuthenticatedRequest, re
 // 9. SYSTEM HEALTH & PLATFORM SETTINGS
 // ----------------------------------------------------
 
+function getDirectoryStatsSafe(targetDir: string): { exists: boolean; fileCount: number; totalBytes: number } {
+  try {
+    if (!fs.existsSync(targetDir)) return { exists: false, fileCount: 0, totalBytes: 0 };
+    let fileCount = 0;
+    let totalBytes = 0;
+    const stack = [targetDir];
+    while (stack.length > 0) {
+      const current = stack.pop()!;
+      const entries = fs.readdirSync(current, { withFileTypes: true });
+      for (const entry of entries) {
+        const full = path.join(current, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (entry.isFile()) {
+          fileCount += 1;
+          totalBytes += fs.statSync(full).size;
+        }
+      }
+    }
+    return { exists: true, fileCount, totalBytes };
+  } catch {
+    return { exists: false, fileCount: 0, totalBytes: 0 };
+  }
+}
+
 export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: Response) {
   const mem = process.memoryUsage();
   let dbSizeBytes: number | null = null;
   let databaseOk = false;
+  let incompleteResumesCount = 0;
+  let incompleteInterviewsCount = 0;
   const dbPath = process.env.DATABASE_PATH || ENV.DATABASE_PATH;
   try {
-    const checkRow = getDatabase().prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
+    const db = getDatabase();
+    const checkRow = db.prepare("SELECT 1 AS ok").get() as { ok?: number } | undefined;
     databaseOk = checkRow?.ok === 1;
+    incompleteResumesCount = (
+      db
+        .prepare("SELECT COUNT(*) AS count FROM resumes WHERE length(COALESCE(parsed_content, '')) < 50")
+        .get() as { count: number }
+    ).count;
+    incompleteInterviewsCount = (
+      db
+        .prepare(
+          "SELECT COUNT(*) AS count FROM interviews WHERE state = 'COMPLETED' AND (evaluation_json IS NULL OR evaluation_json = '{}' OR length(evaluation_json) < 10)"
+        )
+        .get() as { count: number }
+    ).count;
   } catch {
     databaseOk = false;
   }
@@ -1551,19 +2126,41 @@ export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: 
     }
   }
 
-  const pythonHealth = await checkPythonServiceHealth();
+  const resumeStorageRoot = getResumeStorageRoot();
+  const resumeStorageStats = getDirectoryStatsSafe(resumeStorageRoot);
+  const isCloudRun = Boolean(process.env.K_SERVICE || process.env.CLOUD_RUN_JOB);
+
+  const [pythonHealth, overview] = await Promise.all([checkPythonServiceHealth(), getAdminOverviewStats()]);
   const emailStatus = getEmailProviderStatus();
+
   return res.status(200).json({
     success: true,
     health: {
       nodeVersion: process.version,
       environment: ENV.NODE_ENV,
+      deploymentPlatform: isCloudRun ? "google-cloud-run" : "self-hosted-node",
+      serviceRevision: process.env.K_REVISION || process.env.npm_package_version || "local",
       uptimeSeconds: Math.round(process.uptime()),
       memoryRssMb: Math.round((mem.rss / 1024 / 1024) * 10) / 10,
       heapUsedMb: Math.round((mem.heapUsed / 1024 / 1024) * 10) / 10,
       databaseOk,
       databasePathMode: dbPath === ":memory:" ? "in-memory" : "file",
       databaseSizeBytes: dbSizeBytes,
+      resumeStorage: {
+        pathMode: dbPath === ":memory:" ? "ephemeral-tmp" : "local-filesystem",
+        fileCount: resumeStorageStats.fileCount,
+        totalBytes: resumeStorageStats.totalBytes
+      },
+      persistenceAdvisory:
+        dbPath === ":memory:"
+          ? "SQLite is running in :memory: mode; all state resets on process exit."
+          : "SQLite, uploaded resume originals, and Python FAISS indexes use local container filesystem paths. On multi-instance or restarting Cloud Run deployments without a persistent network volume or external database/object storage, local files are ephemeral per instance.",
+      apiMetrics: getRuntimeApiMetrics(),
+      processingHealth: {
+        incompleteResumesCount,
+        incompleteInterviewsCount,
+        failedAiCalls24h: overview.failedAiCalls24h ?? 0
+      },
       smtpConfigured: isSmtpConfigured(),
       emailConfigured: isEmailDeliveryConfigured(),
       emailProvider: emailStatus.provider,
@@ -1571,7 +2168,9 @@ export async function adminSystemHealthHandler(_req: AuthenticatedRequest, res: 
       geminiConfigured: Boolean(
         ENV.GEMINI_API_KEY && ENV.GEMINI_API_KEY.trim().length > 10 && !ENV.GEMINI_API_KEY.startsWith("mock_")
       ),
-      pythonRagReady: pythonHealth.ready
+      pythonRagReady: pythonHealth.ready,
+      pythonStats: pythonHealth.stats || null,
+      auditSink: getAuditSinkStatus()
     }
   });
 }

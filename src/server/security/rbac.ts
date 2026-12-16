@@ -211,17 +211,39 @@ export function getRoleRank(role: UserRole): number {
 
 /**
  * Prevents privilege escalation and horizontal/vertical attacks on peer or higher roles:
- * - Only super_admin may manage other admin accounts (status, session revocation, password recovery, deletion).
- * - Non-super-admin admins may only act on "candidate" accounts.
- * - No admin may act on a peer/higher role without outranking them (except super_admin managing lower admins).
+ * - Only super_admin may manage other admin accounts (status, session revocation, password recovery, role change).
+ *   Self-modification and last-Super-Admin suspension/demotion/deletion remain strictly blocked by handlers.
+ * - Non-super-admin admins (platform_admin, support_admin) may only act on "candidate" accounts.
  */
 export function canActorManageTargetRole(actorRole: UserRole, targetRole: UserRole): boolean {
   if (!isAdminRole(actorRole)) return false;
   if (actorRole === "super_admin") {
-    return targetRole !== "super_admin";
+    return true;
   }
   if (actorRole === "platform_admin" || actorRole === "support_admin") {
     return targetRole === "candidate";
   }
   return false;
+}
+
+const CRITICAL_PERMISSION_SET = new Set<PermissionKey>(
+  PERMISSION_CATALOG.filter((p) => p.critical).map((p) => p.key)
+);
+
+export function isCriticalPermission(permissionKey: PermissionKey): boolean {
+  return CRITICAL_PERMISSION_SET.has(permissionKey);
+}
+
+/**
+ * Enforces that non-Super-Admins cannot grant critical permissions or any permission
+ * they do not personally possess.
+ */
+export function canActorGrantPermission(
+  actorRole: UserRole,
+  actorPermissions: readonly PermissionKey[],
+  permissionKey: PermissionKey
+): boolean {
+  if (actorRole === "super_admin") return true;
+  if (isCriticalPermission(permissionKey)) return false;
+  return actorPermissions.includes(permissionKey);
 }

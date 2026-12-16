@@ -94,12 +94,13 @@ class RAGPipeline:
         content: str,
         metadata: Dict[str, Any] = None,
         chunk_size: int = None,
-        chunk_overlap: int = None
+        chunk_overlap: int = None,
+        document_id: Optional[str] = None
     ) -> IngestResponse:
         """
         Ingests a raw text document into the RAG knowledge base.
         """
-        document_id = str(uuid.uuid4())
+        document_id = (document_id or "").strip() or str(uuid.uuid4())
         doc_metadata = metadata or {}
         doc_metadata["created_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -143,6 +144,20 @@ class RAGPipeline:
             chunks_created=len(chunks),
             message=f"Successfully indexed document with {len(chunks)} knowledge chunks into FAISS vector store."
         )
+
+    def reindex_all(self) -> Dict[str, Any]:
+        """Re-embeds all persisted chunks with the active embedding generator and rebuilds the FAISS index."""
+        total_chunks = len(self.vector_store.chunks_metadata)
+        if total_chunks == 0:
+            return {"success": True, "reindexed_chunks": 0, "vector_space_mode": self.embedder.vector_space_mode}
+        texts = [c["text"] for c in self.vector_store.chunks_metadata]
+        embeddings = self.embedder.embed_batch(texts)
+        self.vector_store.rebuild_vectors(embeddings, vector_space_mode=self.embedder.vector_space_mode)
+        return {
+            "success": True,
+            "reindexed_chunks": total_chunks,
+            "vector_space_mode": self.embedder.vector_space_mode
+        }
 
     def search(
         self,

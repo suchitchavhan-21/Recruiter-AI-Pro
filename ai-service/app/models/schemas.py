@@ -22,6 +22,7 @@ class DocumentMetadata(BaseModel):
     tags: Optional[List[str]] = Field(default=[], max_length=25)
 
 class DocumentIngestRequest(BaseModel):
+    document_id: Optional[str] = Field(default=None, max_length=128, description="Optional deterministic document identifier")
     title: str = Field(..., min_length=2, max_length=200, description="Name or title of the knowledge document")
     content: str = Field(..., min_length=10, max_length=100000, description="Raw text content of the document")
     metadata: Optional[DocumentMetadata] = Field(default_factory=DocumentMetadata)

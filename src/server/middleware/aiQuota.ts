@@ -60,11 +60,20 @@ export function enforceAiQuota(actionName: string) {
   };
 }
 
+export interface RecordAIUsageOptions {
+  status?: "success" | "failure";
+  latencyMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  errorCode?: string;
+}
+
 export async function recordAIServiceUsage(
   userId: string | undefined,
   action: string,
   model: string,
-  estimatedTokens: number = 0
+  estimatedTokens: number = 0,
+  options: RecordAIUsageOptions = {}
 ): Promise<void> {
   if (!userId) return;
   try {
@@ -72,7 +81,12 @@ export async function recordAIServiceUsage(
       userId,
       action,
       model,
-      estimatedTokens: Math.max(0, Math.round(estimatedTokens))
+      estimatedTokens: Math.max(0, Math.round(estimatedTokens)),
+      status: options.status === "failure" ? "failure" : "success",
+      latencyMs: Math.max(0, Math.round(options.latencyMs || 0)),
+      inputTokens: Math.max(0, Math.round(options.inputTokens || 0)),
+      outputTokens: Math.max(0, Math.round(options.outputTokens || 0)),
+      ...(options.errorCode ? { errorCode: options.errorCode } : {})
     });
   } catch (err) {
     logServerEvent("warn", "ai_usage_telemetry_failed", {

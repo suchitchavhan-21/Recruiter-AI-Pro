@@ -1020,8 +1020,11 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Suspend/i }));
+    const suspendReasonBox = await waitFor(() => screen.getByLabelText(/Audit Justification Reason/i));
+    fireEvent.change(suspendReasonBox, { target: { value: "Suspicious activity review" } });
+    fireEvent.click(screen.getByRole("button", { name: /Suspend Account/i }));
     await waitFor(() => {
-      assert.deepEqual(statusPayload, { status: "blocked" });
+      assert.deepEqual(statusPayload, { status: "blocked", reason: "Suspicious activity review" });
       assert.ok(screen.getByText("blocked"));
     });
 
@@ -2515,5 +2518,553 @@ describe("Frontend Component Behavior Tests (jsdom + @testing-library/react)", (
     } finally {
       dom.window.removeEventListener("recruiter:session-invalidated", listener);
     }
+  });
+
+  it("AdminPanel displays explicit error states with retry recovery and permission-denied alerts", async () => {
+    let overviewAttempts = 0;
+
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/admin/me/security")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            security: {
+              userId: "u-admin-1",
+              email: "admin@example.com",
+              role: "platform_admin",
+              roleTitle: "Platform Admin",
+              permissions: ["admin:access", "overview:read", "users:read"],
+              mfaEnabled: true,
+              recoveryCodesRemaining: 4,
+              freshAuthRemainingSeconds: 600
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/overview")) {
+        overviewAttempts += 1;
+        if (overviewAttempts === 1) {
+          return new Response(
+            JSON.stringify({ error: { code: "DB_UNAVAILABLE", message: "Telemetry store temporarily unavailable." } }),
+            { status: 503 }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            overview: {
+              totalUsers: 42,
+              activeUsers: 40,
+              activeAdmins: 3,
+              suspendedUsers: 2,
+              activeSessions: 12,
+              interviewsCount: 9,
+              resumesCount: 15,
+              aiCalls24h: 11,
+              ragDocsCount: 4,
+              deniedOrFailed24h: 0,
+              roleBreakdown: [{ role: "candidate", count: 39 }]
+            },
+            securityHighlights: {
+              lockedAccounts: 0,
+              deniedAuthz24h: 0,
+              tokenReuseAlerts7d: 0,
+              mfaAdoption: { enabled: 3, totalAdmins: 3 }
+            },
+            platformHealth: { databaseOk: true, geminiConfigured: true, pythonRagReady: true, emailConfigured: false }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/activities?")) {
+        return new Response(JSON.stringify({ success: true, activities: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/admin/users?")) {
+        return new Response(
+          JSON.stringify({ error: { code: "FORBIDDEN", message: "Missing scope users:read on server." } }),
+          { status: 403 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(AdminPanel, {
+        currentUser: {
+          id: "u-admin-1",
+          name: "Platform Ops",
+          email: "admin@example.com",
+          roleTitle: "Platform Admin",
+          joinedAt: new Date().toISOString(),
+          avatarEmoji: "🛡️",
+          role: "platform_admin",
+          isAdmin: true,
+          permissions: ["admin:access", "overview:read", "users:read"]
+        }
+      })
+    );
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Failed to Load Administrative Data/i));
+      assert.ok(screen.getByText(/Telemetry store temporarily unavailable/i));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Retry$/i }));
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Total Users/i));
+      assert.ok(screen.getByText("42"));
+    });
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^User Management$/i })[0]);
+    await waitFor(() => {
+      assert.ok(screen.getByText(/Permission Denied/i));
+      assert.ok(screen.getByText(/Missing scope users:read on server/i));
+    });
+  });
+
+  it("AdminPanel supports server-side user pagination, user details inspection, AI allowlist, and RAG retrieval diagnostics", async () => {
+    const requestedOffsets: string[] = [];
+    let retrievalTestPayload: any = null;
+
+    setMockFetch((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/admin/me/security")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            security: {
+              userId: "u-admin-1",
+              email: "admin@example.com",
+              role: "super_admin",
+              roleTitle: "Super Admin",
+              permissions: ["admin:access", "overview:read", "users:read", "ai:read", "ai:configure", "rag:read", "rag:manage", "roles:read", "roles:assign"],
+              mfaEnabled: true,
+              recoveryCodesRemaining: 5,
+              freshAuthRemainingSeconds: 600
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/overview")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            overview: {
+              totalUsers: 30,
+              activeAdmins: 1,
+              suspendedUsers: 0,
+              activeSessions: 1,
+              interviewsCount: 3,
+              resumesCount: 2,
+              aiCalls24h: 4,
+              ragDocsCount: 2,
+              deniedOrFailed24h: 0,
+              roleBreakdown: [{ role: "candidate", count: 29 }]
+            },
+            securityHighlights: { lockedAccounts: 0, deniedAuthz24h: 0, tokenReuseAlerts7d: 0, mfaAdoption: { enabled: 1, totalAdmins: 1 } }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/activities?")) {
+        return new Response(JSON.stringify({ success: true, activities: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/admin/users?")) {
+        const parsed = new URL(url, "http://localhost");
+        const offset = parsed.searchParams.get("offset") || "0";
+        requestedOffsets.push(offset);
+        return new Response(
+          JSON.stringify({
+            success: true,
+            total: 30,
+            piiUnmasked: true,
+            users: [
+              {
+                id: offset === "25" ? "u-page2-1" : "u-page1-1",
+                fullName: offset === "25" ? "Second Page Candidate" : "First Page Candidate",
+                email: offset === "25" ? "page2@example.com" : "page1@example.com",
+                role: "candidate",
+                accountStatus: "active",
+                emailVerified: true,
+                createdAt: new Date().toISOString()
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/users/u-page1-1")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            user: {
+              id: "u-page1-1",
+              fullName: "First Page Candidate",
+              email: "page1@example.com",
+              role: "candidate",
+              accountStatus: "active",
+              emailVerified: true,
+              mfaEnabled: false,
+              createdAt: new Date().toISOString()
+            },
+            stats: {
+              interviewsTotal: 4,
+              completedInterviews: 3,
+              avgInterviewScore: 84,
+              resumesCount: 2,
+              applicationsCount: 5,
+              starStoriesCount: 3,
+              activeSessionsCount: 1
+            },
+            recentActivities: []
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/ai-usage?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            geminiConfigured: true,
+            allowedModels: [
+              { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", tier: "standard", status: "active", notes: "Balanced" },
+              { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", tier: "reasoning", status: "active", notes: "Deep reasoning" }
+            ],
+            config: { ai_daily_user_limit: 40, default_ai_model: "gemini-2.5-flash" },
+            summary: {
+              windowDays: 7,
+              totalCalls: 10,
+              failedCalls: 1,
+              errorRate: 10,
+              avgLatencyMs: 320,
+              totalTokens: 12000,
+              inputTokens: 7000,
+              outputTokens: 5000,
+              byAction: [],
+              byModel: [{ model: "gemini-2.5-flash", calls: 10, failedCalls: 1, tokens: 12000, avgLatencyMs: 320 }],
+              dailySeries: [],
+              topUsers: []
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/rag?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            pythonService: { ready: false },
+            retrievalMode: "SQLite Lexical Fallback",
+            duplicateTitles: [],
+            corpus: { totalDocuments: 1, totalChunks: 2, documents: [] }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/rag/test-retrieval") && init?.method === "POST") {
+        retrievalTestPayload = JSON.parse(String(init.body || "{}"));
+        return new Response(
+          JSON.stringify({
+            success: true,
+            engine: "sqlite_lexical_fallback",
+            semanticVectorUsed: false,
+            fallbackReason: "Python semantic FAISS service unreachable",
+            query: retrievalTestPayload.query,
+            latencyMs: 9,
+            results: [
+              {
+                chunk_id: "c-1",
+                document_id: "d-1",
+                document_title: "Payment Systems Guide",
+                chunk_index: 0,
+                text: "Use idempotency keys for ledger retries.",
+                score: 0.72
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/roles")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            roles: [
+              { key: "super_admin", name: "Super Admin", description: "Root", rank: 100, permissions: ["admin:access", "roles:assign"] },
+              { key: "support_admin", name: "Support Admin", description: "Support", rank: 20, permissions: ["admin:access", "users:read"] }
+            ],
+            permissionCatalog: [
+              { key: "admin:access", module: "core", description: "Access console", critical: false },
+              { key: "roles:assign", module: "rbac", description: "Assign roles", critical: true }
+            ],
+            permissionMatrix: [
+              {
+                key: "roles:assign",
+                module: "rbac",
+                description: "Assign roles",
+                critical: true,
+                restrictedToSuperAdmin: true,
+                actorCanGrant: true,
+                grantedRoles: ["super_admin"]
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(AdminPanel, {
+        currentUser: {
+          id: "u-admin-1",
+          name: "Root Admin",
+          email: "admin@example.com",
+          roleTitle: "Super Admin",
+          joinedAt: new Date().toISOString(),
+          avatarEmoji: "🛡️",
+          role: "super_admin",
+          isAdmin: true,
+          permissions: ["admin:access", "overview:read", "users:read", "ai:read", "ai:configure", "rag:read", "rag:manage", "roles:read", "roles:assign"]
+        }
+      })
+    );
+
+    // Navigate to User Management & verify details + server-side pagination
+    await waitFor(() => assert.ok(screen.getAllByRole("button", { name: /^User Management$/i }).length > 0));
+    fireEvent.click(screen.getAllByRole("button", { name: /^User Management$/i })[0]);
+    await waitFor(() => {
+      assert.ok(screen.getByText("First Page Candidate"));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /View details for page1@example\.com/i }));
+    await waitFor(() => {
+      assert.ok(screen.getByText(/ID: u-page1-1 · page1@example\.com/i));
+      assert.ok(screen.getByText(/3\/4 \(84% avg\)/i));
+      assert.ok(screen.getByText(/Private resume text and interview transcripts are withheld/i));
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Close user details/i }));
+
+    fireEvent.click(screen.getByRole("button", { name: /Next page/i }));
+    await waitFor(() => {
+      assert.ok(requestedOffsets.includes("25"));
+      assert.ok(screen.getByText("Second Page Candidate"));
+    });
+
+    // AI Management allowlist verification
+    fireEvent.click(screen.getAllByRole("button", { name: /^AI Management$/i })[0]);
+    await waitFor(() => {
+      const modelSelect = screen.getByLabelText(/Default Gemini Model Tier/i) as HTMLSelectElement;
+      assert.ok(Array.from(modelSelect.options).some((o) => o.value === "gemini-2.5-pro"));
+      assert.ok(screen.getByText(/Error Rate/i));
+    });
+
+    // RAG Retrieval Diagnostics verification
+    fireEvent.click(screen.getAllByRole("button", { name: /^RAG Management$/i })[0]);
+    const diagInput = await waitFor(() => screen.getByPlaceholderText(/Enter test query/i));
+    fireEvent.change(diagInput, { target: { value: "idempotent ledger" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Test Retrieval$/i }));
+    await waitFor(() => {
+      assert.equal(retrievalTestPayload?.query, "idempotent ledger");
+      assert.ok(screen.getByText(/sqlite_lexical_fallback \(lexical keyword match\)/i));
+      assert.ok(screen.getByText(/Payment Systems Guide/i));
+    });
+
+    // RBAC Permission Matrix view verification
+    fireEvent.click(screen.getAllByRole("button", { name: /^Roles & Permissions$/i })[0]);
+    await waitFor(() => assert.ok(screen.getByRole("button", { name: /Full Matrix/i })));
+    fireEvent.click(screen.getByRole("button", { name: /Full Matrix/i }));
+    await waitFor(() => {
+      assert.ok(screen.getAllByText(/Super Admin Only/i).length > 0);
+    });
+  });
+
+  it("AdminPanel renders PII-gated user CSV export buttons and structured resume diff preview in inspector", async () => {
+    let userExportUrl = "";
+
+    setMockFetch((async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.endsWith("/api/admin/me/security")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            security: {
+              userId: "u-sec-1",
+              email: "auditor@example.com",
+              role: "security_auditor",
+              roleTitle: "Security Auditor",
+              permissions: [
+                "admin:access",
+                "overview:read",
+                "users:read",
+                "audit:export",
+                "candidates:metadata_read",
+                "candidates:content_read"
+              ],
+              mfaEnabled: true,
+              recoveryCodesRemaining: 2,
+              freshAuthRemainingSeconds: 600
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/admin/overview")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            overview: {
+              totalUsers: 2,
+              activeAdmins: 1,
+              suspendedUsers: 0,
+              activeSessions: 1,
+              interviewsCount: 0,
+              resumesCount: 1,
+              aiCalls24h: 0,
+              ragDocsCount: 0,
+              deniedOrFailed24h: 0,
+              roleBreakdown: []
+            },
+            securityHighlights: { lockedAccounts: 0, deniedAuthz24h: 0, tokenReuseAlerts7d: 0, mfaAdoption: { enabled: 1, totalAdmins: 1 } }
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/activities?")) {
+        return new Response(JSON.stringify({ success: true, activities: [] }), { status: 200 });
+      }
+      if (url.startsWith("/api/admin/users/export")) {
+        userExportUrl = url;
+        return new Response("id,fullName\nu-1,Jane", { status: 200, headers: { "content-type": "text/csv" } });
+      }
+      if (url.startsWith("/api/admin/users?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            total: 1,
+            piiUnmasked: false,
+            users: [
+              {
+                id: "u-1",
+                fullName: "Jane Candidate",
+                email: "jane@example.com",
+                phoneNumber: "****1234",
+                role: "candidate",
+                accountStatus: "active",
+                emailVerified: true,
+                createdAt: new Date().toISOString()
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.startsWith("/api/admin/resumes?")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            total: 1,
+            summary: { totalCount: 1, avgAtsScore: 91, incompleteParseCount: 0, editedOrExportedCount: 1 },
+            resumes: [
+              {
+                id: "res-1",
+                userEmail: "jane@example.com",
+                resumeName: "jane-resume.docx",
+                originalFormat: "docx",
+                hasOriginalStorage: true,
+                hasEditedStorage: true,
+                parsingStatus: "parsed",
+                atsScore: 91,
+                targetRole: "Backend Engineer",
+                fileSize: 12000,
+                createdAt: new Date().toISOString()
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/admin/resumes/res-1/content")) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            resume: {
+              id: "res-1",
+              resumeName: "jane-resume.docx",
+              targetRole: "Backend Engineer",
+              originalFormat: "docx",
+              originalStorageKey: "orig/res-1.docx",
+              editedStorageKey: "edited/res-1.docx",
+              lastExportFormat: "docx",
+              baselineAtsScore: 72,
+              atsScore: 91,
+              parsedContent: "Legacy bullet\nCore: Go",
+              editorText: "Improved bullet with 35% SLA gain\nCore: Go",
+              suggestionStates: { s1: "accepted", s2: "rejected" }
+            }
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("{}", { status: 404 });
+    }) as typeof fetch);
+
+    render(
+      React.createElement(AdminPanel, {
+        currentUser: {
+          id: "u-sec-1",
+          name: "Auditor",
+          email: "auditor@example.com",
+          roleTitle: "Security Auditor",
+          joinedAt: new Date().toISOString(),
+          avatarEmoji: "🔍",
+          role: "security_auditor",
+          isAdmin: true,
+          permissions: [
+            "admin:access",
+            "overview:read",
+            "users:read",
+            "audit:export",
+            "candidates:metadata_read",
+            "candidates:content_read"
+          ]
+        }
+      })
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: /^User Management$/i })[0]);
+    await waitFor(() => {
+      assert.ok(screen.getByRole("button", { name: /^Export CSV$/i }));
+      assert.equal(screen.queryByRole("button", { name: /Export CSV \(PII\)/i }), null);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Export CSV$/i }));
+    const exportReason = await waitFor(() => screen.getByLabelText(/Audit Justification Reason/i));
+    fireEvent.change(exportReason, { target: { value: "Compliance directory export" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /^Export CSV$/i }).slice(-1)[0]);
+    await waitFor(() => {
+      assert.ok(userExportUrl.includes("/api/admin/users/export?"));
+      assert.ok(userExportUrl.includes("includePii=false"));
+    });
+
+    // Structured Resume Diff Viewer
+    fireEvent.click(screen.getAllByRole("button", { name: /^Resume Management$/i })[0]);
+    await waitFor(() => assert.ok(screen.getByRole("button", { name: /^Inspect$/i })));
+    fireEvent.click(screen.getByRole("button", { name: /^Inspect$/i }));
+    const inspectReason = await waitFor(() => screen.getByLabelText(/Audit Justification Reason/i));
+    fireEvent.change(inspectReason, { target: { value: "Investigating ATS delta accuracy" } });
+    fireEvent.click(screen.getByRole("button", { name: /View & Log Access/i }));
+
+    await waitFor(() => {
+      assert.ok(screen.getByText(/72% → 91% \(\+19\)/i));
+      assert.ok(screen.getByText(/1 applied · 1 rejected/i));
+      assert.ok(screen.getByText(/\+1 added lines/i));
+      assert.ok(screen.getByText(/-1 removed lines/i));
+      assert.ok(screen.getByText(/Improved bullet with 35% SLA gain/i));
+    });
   });
 });

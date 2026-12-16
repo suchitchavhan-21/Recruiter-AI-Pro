@@ -265,6 +265,11 @@ export interface AIUsageRecord {
   action: string;
   model: string;
   estimatedTokens: number;
+  status?: "success" | "failure";
+  latencyMs?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  errorCode?: string;
   createdAt: string;
 }
 

@@ -286,6 +286,7 @@ export interface AlertSummaryItem {
 export function AdminNeuralTopbar({
   currentUser,
   pageTitle,
+  pageGroup,
   globalSearch,
   onGlobalSearchChange,
   loading,
@@ -299,6 +300,7 @@ export function AdminNeuralTopbar({
 }: {
   currentUser: UserProfile;
   pageTitle: string;
+  pageGroup?: string;
   globalSearch: string;
   onGlobalSearchChange: (val: string) => void;
   loading: boolean;
@@ -343,6 +345,12 @@ export function AdminNeuralTopbar({
         <div className="min-w-0 space-y-0.5">
           <div className="hidden sm:flex items-center gap-1.5 text-[11.5px] text-[#8494B0]">
             <span>Admin Console</span>
+            {pageGroup && (
+              <>
+                <ChevronRight className="h-3 w-3 opacity-60" />
+                <span>{pageGroup}</span>
+              </>
+            )}
             <ChevronRight className="h-3 w-3 opacity-60" />
             <span className="text-[#A6B4CB] truncate">{pageTitle}</span>
           </div>
@@ -417,9 +425,14 @@ export function AdminNeuralTopbar({
               ) : (
                 <div className="space-y-2.5 max-h-64 overflow-y-auto">
                   {alerts.map((a) => (
-                    <div
+                    <button
                       key={a.id}
-                      className="p-3 rounded-xl bg-[rgba(5,9,20,0.68)] border border-[rgba(186,206,240,0.10)] space-y-1"
+                      type="button"
+                      onClick={() => {
+                        onSelectSection(a.id === "mfa" ? "my_security" : "security");
+                        setNotifOpen(false);
+                      }}
+                      className="w-full text-left p-3 rounded-xl bg-[rgba(5,9,20,0.68)] border border-[rgba(186,206,240,0.10)] hover:border-[rgba(123,176,255,0.34)] space-y-1 cursor-pointer transition-colors"
                     >
                       <span
                         className={`text-xs font-medium block ${
@@ -433,7 +446,7 @@ export function AdminNeuralTopbar({
                         {a.label}
                       </span>
                       <p className="text-xs text-[#A6B4CB] leading-relaxed">{a.detail}</p>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}

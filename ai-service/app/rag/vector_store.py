@@ -289,7 +289,11 @@ class VectorStore:
             candidates: List[Tuple[float, Dict[str, Any]]] = []
 
             if FAISS_AVAILABLE and self.faiss_index is not None and self.faiss_index.ntotal > 0:
-                filtered_cap = min(max(top_k * 20, 500), self.faiss_index.ntotal)
+                filtered_cap = (
+                    self.faiss_index.ntotal
+                    if self.faiss_index.ntotal <= 5000
+                    else min(max(top_k * 50, 2000), self.faiss_index.ntotal)
+                )
                 search_k = filtered_cap if (role_filter or tech_filter or owner_id or query_text) else min(top_k, self.faiss_index.ntotal)
                 distances, indices = self.faiss_index.search(q_vec, search_k)
 
@@ -338,7 +342,7 @@ class VectorStore:
                 for sc, cm in candidates[:top_k]
             ]
 
-    def delete_document(self, document_id: str, owner_id: Optional[str] = None) -> bool:
+    def delete_document(self, document_id: str, owner_id: Optional[str] = None, admin_override: bool = False) -> bool:
         """
         Thread-safe removal of a document and its chunks, cleanly rebuilding vectors and FAISS index.
         """
@@ -349,11 +353,12 @@ class VectorStore:
 
             meta = doc_entry.get("metadata", {})
             doc_scope = meta.get("scope", "global")
-            if doc_scope == "private" and (not owner_id or meta.get("owner_id") != owner_id):
-                raise PermissionError("Cannot delete another user's private document without matching owner credentials.")
-            if owner_id:
-                if doc_scope == "global" or meta.get("owner_id") != owner_id:
-                    raise PermissionError("Cannot delete a shared curriculum guide or another user's private document.")
+            if not admin_override:
+                if doc_scope == "private" and (not owner_id or meta.get("owner_id") != owner_id):
+                    raise PermissionError("Cannot delete another user's private document without matching owner credentials.")
+                if owner_id:
+                    if doc_scope == "global" or meta.get("owner_id") != owner_id:
+                        raise PermissionError("Cannot delete a shared curriculum guide or another user's private document.")
 
             del self.documents_registry[document_id]
 
@@ -386,10 +391,12 @@ class VectorStore:
             self.save()
             return True
 
-    def list_documents(self, owner_id: Optional[str] = None) -> List[Dict[str, Any]]:
-        """Returns indexed documents filtered for visibility (global curriculum + caller private docs)."""
+    def list_documents(self, owner_id: Optional[str] = None, include_private: bool = False) -> List[Dict[str, Any]]:
+        """Returns indexed documents filtered for visibility (global curriculum + caller private docs, or all when include_private=True for internal admin)."""
         with self._lock:
             docs = list(self.documents_registry.values())
+            if include_private:
+                return docs
             return [
                 d for d in docs
                 if d.get("metadata", {}).get("scope", "global") != "private"

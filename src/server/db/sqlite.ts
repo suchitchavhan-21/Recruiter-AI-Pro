@@ -486,6 +486,11 @@ CREATE TABLE IF NOT EXISTS ai_usage_logs (
   action TEXT NOT NULL,
   model TEXT NOT NULL,
   estimated_tokens INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'success',
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  error_code TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -886,6 +891,12 @@ export function getDatabase(): DatabaseSync {
   ensureColumnExists(db, "resumes", "last_saved_at", "TEXT");
   ensureColumnExists(db, "resumes", "last_export_format", "TEXT");
   ensureColumnExists(db, "resumes", "last_exported_at", "TEXT");
+
+  ensureColumnExists(db, "ai_usage_logs", "status", "TEXT NOT NULL DEFAULT 'success'");
+  ensureColumnExists(db, "ai_usage_logs", "latency_ms", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "ai_usage_logs", "input_tokens", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "ai_usage_logs", "output_tokens", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumnExists(db, "ai_usage_logs", "error_code", "TEXT");
 
   if (resolvedPath !== ":memory:") {
     importLegacyJsonIfEmpty(db);

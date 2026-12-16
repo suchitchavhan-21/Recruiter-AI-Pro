@@ -10,9 +10,81 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertCircle,
+  ShieldAlert,
+  RefreshCw,
   Loader2
 } from "lucide-react";
 import { UserProfile } from "../../types";
+
+export interface SectionFetchState {
+  loading: boolean;
+  error: string;
+  errorKind?: "forbidden" | "network" | "api" | null;
+  loaded: boolean;
+}
+
+export function SectionStateGate({
+  state,
+  hasData,
+  loadingLabel = "Loading section telemetry…",
+  onRetry,
+  children
+}: {
+  state?: SectionFetchState;
+  hasData: boolean;
+  loadingLabel?: string;
+  onRetry?: () => void;
+  children: React.ReactNode;
+}) {
+  if (state?.error && !hasData) {
+    const isForbidden = state.errorKind === "forbidden";
+    return (
+      <div
+        role="alert"
+        className="neural-glass-card rounded-2xl p-7 border border-[rgba(248,113,113,0.32)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+      >
+        <div className="flex items-start gap-3">
+          {isForbidden ? (
+            <ShieldAlert className="h-5 w-5 text-[#DFB95B] shrink-0 mt-0.5" />
+          ) : (
+            <AlertCircle className="h-5 w-5 text-[#F87171] shrink-0 mt-0.5" />
+          )}
+          <div className="space-y-1">
+            <h3 className="text-[15px] font-semibold text-[#F5F7FB]">
+              {isForbidden
+                ? "Permission Denied"
+                : state.errorKind === "network"
+                  ? "Network Connection Failed"
+                  : "Failed to Load Administrative Data"}
+            </h3>
+            <p className="text-[13px] text-[#A6B4CB]">{state.error}</p>
+          </div>
+        </div>
+        {onRetry && !isForbidden && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="h-10 px-4 rounded-xl neural-btn-secondary text-[13px] font-medium inline-flex items-center gap-2 cursor-pointer shrink-0"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-[#7BB0FF]" />
+            <span>Retry</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (!hasData && (!state || state.loading)) {
+    return (
+      <div className="neural-data-surface rounded-2xl p-8 flex items-center gap-3 text-[13px] text-[#A6B4CB]">
+        <Loader2 className="h-4 w-4 animate-spin text-[#7BB0FF] shrink-0" />
+        <span>{loadingLabel}</span>
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
 
 export function hasAdminPermission(user: UserProfile, permission: string): boolean {
   const perms = user.permissions || [];
@@ -28,6 +100,7 @@ export interface NeuralStatCardProps {
   icon: React.ComponentType<{ className?: string; strokeWidth?: number }>;
   tone?: "blue" | "gold" | "emerald" | "rose";
   badge?: string;
+  onClick?: () => void;
 }
 
 export function NeuralStatCard({
@@ -36,7 +109,8 @@ export function NeuralStatCard({
   sub,
   icon: Icon,
   tone = "blue",
-  badge
+  badge,
+  onClick
 }: NeuralStatCardProps) {
   const iconColors: Record<string, string> = {
     blue: "text-[#7BB0FF]",
@@ -45,8 +119,8 @@ export function NeuralStatCard({
     rose: "text-[#F87171]"
   };
 
-  return (
-    <div className="neural-glass-card neural-glass-card-interactive rounded-2xl p-6 flex flex-col justify-between gap-4">
+  const inner = (
+    <>
       <div className="flex items-center justify-between gap-3">
         <span className="text-[13px] font-medium text-[#A6B4CB] truncate">
           {label}
@@ -69,6 +143,24 @@ export function NeuralStatCard({
           </span>
         )}
       </div>
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className="neural-glass-card neural-glass-card-interactive rounded-2xl p-6 flex flex-col justify-between gap-4 text-left w-full cursor-pointer hover:border-[rgba(123,176,255,0.38)]"
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <div className="neural-glass-card neural-glass-card-interactive rounded-2xl p-6 flex flex-col justify-between gap-4">
+      {inner}
     </div>
   );
 }
@@ -92,6 +184,7 @@ export function NeuralDataTable<T>({
   rowKey,
   loading,
   error,
+  errorKind,
   emptyMessage = "No matching records found.",
   searchValue,
   onSearchChange,
@@ -103,7 +196,8 @@ export function NeuralDataTable<T>({
   pageSize = 10,
   totalOverride,
   pageOverride,
-  onPageChange
+  onPageChange,
+  onRetry
 }: {
   title: string;
   subtitle?: string;
@@ -113,6 +207,7 @@ export function NeuralDataTable<T>({
   rowKey: (row: T) => string;
   loading?: boolean;
   error?: string;
+  errorKind?: SectionFetchState["errorKind"];
   emptyMessage?: string;
   searchValue?: string;
   onSearchChange?: (val: string) => void;
@@ -125,12 +220,13 @@ export function NeuralDataTable<T>({
   totalOverride?: number;
   pageOverride?: number;
   onPageChange?: (nextPage: number) => void;
+  onRetry?: () => void;
 }) {
   const [sortKey, setSortKey] = useState<string>(defaultSortKey || "");
   const [sortDir, setSortDir] = useState<"asc" | "desc">(defaultSortDir);
   const [localPage, setLocalPage] = useState(0);
 
-  const currentPage = pageOverride ?? localPage;
+  const currentPage = typeof pageOverride === "number" ? Math.max(0, pageOverride - 1) : localPage;
 
   useEffect(() => {
     setLocalPage(0);
@@ -150,8 +246,8 @@ export function NeuralDataTable<T>({
     });
   }, [rows, columns, sortKey, sortDir]);
 
-  const isServerPaginated = typeof onPageChange === "function" && typeof totalOverride === "number";
-  const effectiveTotal = isServerPaginated ? totalOverride! : sortedRows.length;
+  const isServerPaginated = typeof onPageChange === "function";
+  const effectiveTotal = typeof totalOverride === "number" ? totalOverride : sortedRows.length;
   const totalPages = Math.max(1, Math.ceil(effectiveTotal / pageSize));
   const safePage = Math.min(currentPage, totalPages - 1);
 
@@ -172,7 +268,7 @@ export function NeuralDataTable<T>({
 
   const changePage = (next: number) => {
     const clamped = Math.max(0, Math.min(totalPages - 1, next));
-    if (onPageChange) onPageChange(clamped);
+    if (onPageChange) onPageChange(clamped + 1);
     else setLocalPage(clamped);
   };
 
@@ -220,9 +316,37 @@ export function NeuralDataTable<T>({
 
       {/* Error State */}
       {error && (
-        <div className="mx-6 mt-5 p-3.5 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-[13px] text-[#F87171] flex items-center gap-2.5">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          <span>{error}</span>
+        <div
+          role="alert"
+          className="mx-6 my-5 p-4 rounded-xl bg-[rgba(248,113,113,0.10)] border border-[rgba(248,113,113,0.32)] text-[13px] flex items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            {errorKind === "forbidden" ? (
+              <ShieldAlert className="h-4 w-4 text-[#DFB95B] shrink-0 mt-0.5" />
+            ) : (
+              <AlertCircle className="h-4 w-4 text-[#F87171] shrink-0 mt-0.5" />
+            )}
+            <div className="space-y-0.5">
+              <p className="font-semibold text-[#F5F7FB]">
+                {errorKind === "forbidden"
+                  ? "Permission Denied"
+                  : errorKind === "network"
+                    ? "Network Connection Failed"
+                    : "Failed to Load Administrative Data"}
+              </p>
+              <p className="text-[#F87171]">{error}</p>
+            </div>
+          </div>
+          {onRetry && errorKind !== "forbidden" && (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="h-8 px-3 rounded-lg neural-btn-secondary text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <RefreshCw className="h-3 w-3 text-[#7BB0FF]" />
+              <span>Retry</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -278,11 +402,13 @@ export function NeuralDataTable<T>({
                 </td>
               </tr>
             ) : visibleRows.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="py-12 text-center text-[13px] text-[#8494B0]">
-                  {emptyMessage}
-                </td>
-              </tr>
+              error ? null : (
+                <tr>
+                  <td colSpan={columns.length} className="py-12 text-center text-[13px] text-[#8494B0]">
+                    {emptyMessage}
+                  </td>
+                </tr>
+              )
             ) : (
               visibleRows.map((row) => (
                 <tr

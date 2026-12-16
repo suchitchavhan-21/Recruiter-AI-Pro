@@ -245,7 +245,8 @@ export async function callPythonRAGIngest(
   title: string,
   content: string,
   metadata: any = {},
-  ownerId?: string
+  ownerId?: string,
+  documentId?: string
 ): Promise<any> {
   return fetchPythonJson(
     `${getAiServiceUrl()}/api/v1/documents/ingest`,
@@ -253,6 +254,7 @@ export async function callPythonRAGIngest(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        ...(documentId ? { document_id: documentId } : {}),
         title,
         content,
         metadata: {
@@ -286,21 +288,43 @@ export async function callPythonRAGUploadFile(formData: FormData): Promise<any> 
 /**
  * Lists all indexed documents visible to the caller in the RAG knowledge base.
  */
-export async function callPythonRAGListDocuments(ownerId?: string): Promise<any> {
-  const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
+export async function callPythonRAGListDocuments(ownerId?: string, includePrivate = false): Promise<any> {
+  const params = new URLSearchParams();
+  if (ownerId) params.set("owner_id", ownerId);
+  if (includePrivate) params.set("include_private", "true");
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return fetchPythonJson(`${getAiServiceUrl()}/api/v1/documents${qs}`, undefined, "RAG list documents", 5000);
 }
 
 /**
  * Deletes a document from the RAG knowledge base.
  */
-export async function callPythonRAGDeleteDocument(documentId: string, ownerId?: string): Promise<any> {
-  const qs = ownerId ? `?owner_id=${encodeURIComponent(ownerId)}` : "";
+export async function callPythonRAGDeleteDocument(
+  documentId: string,
+  ownerId?: string,
+  adminOverride = false
+): Promise<any> {
+  const params = new URLSearchParams();
+  if (ownerId) params.set("owner_id", ownerId);
+  if (adminOverride) params.set("admin_override", "true");
+  const qs = params.toString() ? `?${params.toString()}` : "";
   return fetchPythonJson(
     `${getAiServiceUrl()}/api/v1/documents/${encodeURIComponent(documentId)}${qs}`,
     { method: "DELETE" },
     "RAG delete document",
     5000
+  );
+}
+
+/**
+ * Triggers vector store re-embedding / FAISS index rebuild on Python service.
+ */
+export async function callPythonRAGReindex(): Promise<any> {
+  return fetchPythonJson(
+    `${getAiServiceUrl()}/api/v1/rag/reindex`,
+    { method: "POST" },
+    "RAG reindex",
+    20000
   );
 }
 

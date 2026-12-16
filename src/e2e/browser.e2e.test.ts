@@ -12,6 +12,7 @@ process.env.DATABASE_PATH = ":memory:";
 process.env.JWT_SECRET = "e2e-jwt-secret-key-at-least-32-chars-long";
 process.env.JWT_REFRESH_SECRET = "e2e-refresh-secret-key-at-least-32-chars";
 process.env.GEMINI_API_KEY = "";
+process.env.INITIAL_SUPER_ADMIN_TOKEN = "E2E-Super-Admin-Token-2026!";
 
 function findChromiumBinary(): string | null {
   const envBin = (process.env.CHROME_BIN || process.env.CHROMIUM_PATH || "").trim();
@@ -893,5 +894,170 @@ describe("Real Chromium Browser E2E Suite (CDP + Live Express/SQLite)", () => {
     } finally {
       setGeminiClientForTesting(null);
     }
+  });
+
+  it("authenticates as super_admin and completes User, Audit, AI Model, and RAG Retrieval admin workflows in Chromium", async (t) => {
+    if (!browserBinary || !cdp) {
+      t.skip("Chromium CDP session unavailable");
+      return;
+    }
+
+    cdp.runtimeExceptions.length = 0;
+    cdp.consoleErrors.length = 0;
+
+    // 1. Clear browser cookies/storage & seed super_admin + candidate
+    await cdp.send("Network.enable");
+    await cdp.send("Network.clearBrowserCookies");
+    await cdp.evaluate(`localStorage.clear(); sessionStorage.clear();`);
+
+    const adminEmail = "e2e-super-" + Date.now() + "@example.com";
+    const adminPassword = "SuperE2EPass!2026";
+    const bootRes = await fetch(`${baseUrl}/api/bootstrap/super-admin`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        bootstrapToken: process.env.INITIAL_SUPER_ADMIN_TOKEN!,
+        fullName: "E2E Super Admin",
+        email: adminEmail,
+        phoneNumber: "+1 555-888-0001",
+        password: adminPassword,
+        confirmPassword: adminPassword
+      })
+    });
+    assert.equal(bootRes.status, 201);
+
+    const candEmail = "e2e-cand-" + Date.now() + "@example.com";
+    const regCand = await fetch(`${baseUrl}/api/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fullName: "Target E2E Candidate",
+        email: candEmail,
+        phoneNumber: "+1 555-888-0002",
+        password: "CandE2EPass!2026",
+        confirmPassword: "CandE2EPass!2026",
+        agreeTerms: true
+      })
+    });
+    assert.equal(regCand.status, 201);
+    const candJson = (await regCand.json()) as any;
+    const candVerify = new URL(candJson.verificationLink);
+    await fetch(`${baseUrl}${candVerify.pathname}${candVerify.search}`, { redirect: "manual" });
+
+    // 2. Sign in as Super Admin via real UI
+    await cdp.send("Page.navigate", { url: `${baseUrl}/` });
+    await cdp.waitFor('document.querySelector("#login-email") !== null');
+    await cdp.evaluate(`(() => {
+      const setVal = (sel, v) => {
+        const el = document.querySelector(sel);
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+        setter.call(el, v);
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      setVal("#login-email", ${JSON.stringify(adminEmail)});
+      setVal("#login-password", ${JSON.stringify(adminPassword)});
+      const btn = Array.from(document.querySelectorAll("button[type='submit']")).find(b => b.textContent.includes("Sign in"));
+      btn.click();
+    })()`);
+
+    await cdp.waitFor('document.body.innerText.includes("Total Users") && document.body.innerText.includes("SQLite:")', 12000);
+
+    // 3. User Management: search candidate, inspect Details modal, Suspend & Reactivate
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "User Management").click()`);
+    await cdp.waitFor('document.querySelector(\'input[placeholder*="Search name or email"]\') !== null');
+    await cdp.evaluate(`(() => {
+      const el = document.querySelector('input[placeholder*="Search name or email"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      setter.call(el, ${JSON.stringify(candEmail)});
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await cdp.waitFor(`document.body.innerText.includes(${JSON.stringify(candEmail)})`, 8000);
+
+    await cdp.evaluate(`document.querySelector(${JSON.stringify('button[aria-label="View details for ' + candEmail + '"]')}).click()`);
+    await cdp.waitFor('document.body.innerText.includes("Private resume text and interview transcripts are withheld")');
+    await cdp.evaluate(`document.querySelector('button[aria-label="Close user details"]').click()`);
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Suspend").click()`);
+    await cdp.waitFor('document.querySelector(\'textarea\') !== null');
+    await cdp.evaluate(`(() => {
+      const ta = document.querySelector("textarea");
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(ta, "E2E temporary suspension check");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("change", { bubbles: true }));
+      Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Suspend Account")).click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("blocked")', 8000);
+
+    await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Activate").click()`);
+    await cdp.waitFor('document.querySelector(\'textarea\') !== null');
+    await cdp.evaluate(`(() => {
+      const ta = document.querySelector("textarea");
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(ta, "E2E reactivation completed");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("change", { bubbles: true }));
+      Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Activate Account")).click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("updated to active.")', 8000);
+
+    // 4. Audit Logs verification
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "Audit Logs").click()`);
+    await cdp.waitFor('document.body.innerText.includes("ADMIN_USER_ACTIVATED") && document.body.innerText.includes("ADMIN_USER_SUSPENDED")', 8000);
+
+    // 5. AI Management: update allowlisted model & save
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "AI Management").click()`);
+    await cdp.waitFor('document.querySelector("#ai-default-model") !== null');
+    await cdp.evaluate(`(() => {
+      const sel = document.querySelector("#ai-default-model");
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+      setter.call(sel, "gemini-4-hydrogen");
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await cdp.waitFor('document.querySelector("#ai-default-model").value === "gemini-4-hydrogen"');
+    await cdp.evaluate(`Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Save AI Configuration").click()`);
+    await cdp.waitFor('document.querySelector("textarea") !== null');
+    await cdp.evaluate(`(() => {
+      const ta = document.querySelector("textarea");
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      setter.call(ta, "Switch default model for E2E reasoning quality");
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("change", { bubbles: true }));
+      Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Save AI Config").click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("AI operational settings updated")', 8000);
+
+    // 6. RAG Management: ingest global doc + run retrieval diagnostic
+    await cdp.evaluate(`Array.from(document.querySelectorAll("aside button")).find(b => b.textContent.trim() === "RAG Management").click()`);
+    await cdp.waitFor('document.querySelector(\'input[placeholder*="Document title"]\') !== null');
+    await cdp.evaluate(`(() => {
+      const titleInput = document.querySelector('input[placeholder*="Document title"]');
+      const titleSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      titleSetter.call(titleInput, "E2E Architecture Spec");
+      titleInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+      const bodyInput = document.querySelector('textarea[placeholder*="authoritative technical interview guidance"]');
+      const bodySetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+      bodySetter.call(bodyInput, "Idempotent queue workers ensure safe retries across Cloud Run instances.");
+      bodyInput.dispatchEvent(new Event("input", { bubbles: true }));
+
+      Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Index Global Document")).click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("E2E Architecture Spec")', 8000);
+
+    await cdp.evaluate(`(() => {
+      const qInput = document.querySelector('input[placeholder*="Enter test query"]');
+      const qSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+      qSetter.call(qInput, "idempotent queue workers");
+      qInput.dispatchEvent(new Event("input", { bubbles: true }));
+      Array.from(document.querySelectorAll("button")).find(b => b.textContent.trim() === "Test Retrieval").click();
+    })()`);
+    await cdp.waitFor('document.body.innerText.includes("sqlite-lexical-fallback") && document.body.innerText.includes("E2E Architecture Spec")', 8000);
+
+    assert.equal(cdp.runtimeExceptions.length, 0, `Unexpected browser exceptions: ${cdp.runtimeExceptions.join(" | ")}`);
+    assert.equal(cdp.consoleErrors.length, 0, `Unexpected browser console errors: ${cdp.consoleErrors.join(" | ")}`);
   });
 });

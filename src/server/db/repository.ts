@@ -29,6 +29,7 @@ import {
 } from "./schema";
 import { getDatabase, runInTransaction } from "./sqlite";
 import { deletePrivateResumeDirectory, deleteUserResumeStorage } from "../services/resumeStorage.service";
+import { forwardAuditEventToSink } from "../services/auditSink.service";
 import { ENV } from "../config/env";
 import {
   ALL_USER_ROLES,
@@ -1172,6 +1173,8 @@ export async function insertAuditLog(log: InsertAdminAuditInput): Promise<AdminA
     entry.timestamp
   );
 
+  await forwardAuditEventToSink(entry);
+
   return entry;
 }
 
@@ -1259,13 +1262,31 @@ export async function insertAIUsageLog(entry: Omit<AIUsageRecord, "id" | "create
   const record: AIUsageRecord = {
     id: generateUUID(),
     ...entry,
+    status: entry.status === "failure" ? "failure" : "success",
+    latencyMs: entry.latencyMs ?? 0,
+    inputTokens: entry.inputTokens ?? 0,
+    outputTokens: entry.outputTokens ?? 0,
     createdAt: new Date().toISOString()
   };
 
   db.prepare(`
-    INSERT INTO ai_usage_logs (id, user_id, action, model, estimated_tokens, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(record.id, record.userId, record.action, record.model, record.estimatedTokens, record.createdAt);
+    INSERT INTO ai_usage_logs (
+      id, user_id, action, model, estimated_tokens,
+      status, latency_ms, input_tokens, output_tokens, error_code, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    record.id,
+    record.userId,
+    record.action,
+    record.model,
+    record.estimatedTokens,
+    record.status ?? "success",
+    record.latencyMs ?? 0,
+    record.inputTokens ?? 0,
+    record.outputTokens ?? 0,
+    record.errorCode ?? null,
+    record.createdAt
+  );
 
   return record;
 }
@@ -1613,6 +1634,11 @@ export async function listUsersAdmin(options: {
   search?: string;
   role?: string;
   status?: string;
+  adminsOnly?: boolean;
+  createdAfter?: string;
+  lastActiveDays?: number;
+  sortBy?: string;
+  sortDir?: string;
 }): Promise<{ users: User[]; total: number }> {
   const db = getDatabase();
   const conditions: string[] = [];
@@ -1622,6 +1648,9 @@ export async function listUsersAdmin(options: {
     const like = `%${options.search.trim()}%`;
     params.push(like, like);
   }
+  if (options.adminsOnly) {
+    conditions.push("role != 'candidate'");
+  }
   if (options.role && ALL_USER_ROLES.includes(options.role as UserRole)) {
     conditions.push("role = ?");
     params.push(options.role);
@@ -1630,15 +1659,84 @@ export async function listUsersAdmin(options: {
     conditions.push("account_status = ?");
     params.push(options.status);
   }
+  if (options.createdAfter) {
+    conditions.push("created_at >= ?");
+    params.push(options.createdAfter);
+  }
+  if (typeof options.lastActiveDays === "number" && options.lastActiveDays > 0) {
+    const cutoff = new Date(Date.now() - options.lastActiveDays * 24 * 60 * 60 * 1000).toISOString();
+    conditions.push("last_login IS NOT NULL AND last_login >= ?");
+    params.push(cutoff);
+  }
+  const sortColumns: Record<string, string> = {
+    createdAt: "created_at",
+    lastLogin: "COALESCE(last_login, '')",
+    fullName: "full_name COLLATE NOCASE",
+    email: "email COLLATE NOCASE",
+    role: "role",
+    accountStatus: "account_status"
+  };
+  const orderCol = sortColumns[options.sortBy || ""] || "created_at";
+  const orderDir = options.sortDir === "asc" ? "ASC" : "DESC";
+
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const limit = Math.max(1, Math.min(200, Math.floor(options.limit ?? 50)));
   const offset = Math.max(0, Math.floor(options.offset ?? 0));
 
   const rows = db
-    .prepare(`SELECT * FROM users ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`)
+    .prepare(`SELECT * FROM users ${whereSql} ORDER BY ${orderCol} ${orderDir} LIMIT ? OFFSET ?`)
     .all(...params, limit, offset);
   const countRow = db.prepare(`SELECT COUNT(*) AS count FROM users ${whereSql}`).get(...params) as { count: number };
   return { users: rows.map(mapUserRow), total: countRow.count };
+}
+
+export async function getUserDetailAdmin(userId: string) {
+  const db = getDatabase();
+  const user = await findUserById(userId);
+  if (!user) return null;
+
+  const interviewsTotal = (
+    db.prepare("SELECT COUNT(*) AS count FROM interviews WHERE user_id = ?").get(userId) as { count: number }
+  ).count;
+  const completedInterviews = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM interviews WHERE user_id = ? AND state = 'COMPLETED'")
+      .get(userId) as { count: number }
+  ).count;
+  const avgInterviewScoreRow = db
+    .prepare("SELECT AVG(score) AS avgScore FROM interviews WHERE user_id = ? AND state = 'COMPLETED'")
+    .get(userId) as { avgScore: number | null };
+  const resumesCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM resumes WHERE user_id = ?").get(userId) as { count: number }
+  ).count;
+  const applicationsCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM applications WHERE user_id = ?").get(userId) as { count: number }
+  ).count;
+  const starStoriesCount = (
+    db.prepare("SELECT COUNT(*) AS count FROM star_stories WHERE user_id = ?").get(userId) as { count: number }
+  ).count;
+  const nowIso = new Date().toISOString();
+  const activeSessionsCount = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM sessions WHERE user_id = ? AND is_active = 1 AND expires_at > ?")
+      .get(userId, nowIso) as { count: number }
+  ).count;
+  const recentActivities = await listActivitiesByUserId(userId, { limit: 15, offset: 0 });
+
+  return {
+    user,
+    stats: {
+      interviewsTotal,
+      completedInterviews,
+      avgInterviewScore:
+        typeof avgInterviewScoreRow?.avgScore === "number" ? Math.round(avgInterviewScoreRow.avgScore) : null,
+      resumesCount,
+      applicationsCount,
+      starStoriesCount,
+      activeSessionsCount
+    },
+    recentActivities
+  };
 }
 
 export async function listSessionsAdmin(options?: {
@@ -1646,6 +1744,7 @@ export async function listSessionsAdmin(options?: {
   offset?: number;
   activeOnly?: boolean;
   userId?: string;
+  search?: string;
 }): Promise<{
   sessions: Array<UserSession & { userEmail: string; userRole: UserRole; userName: string }>;
   total: number;
@@ -1661,6 +1760,11 @@ export async function listSessionsAdmin(options?: {
     conditions.push("s.user_id = ?");
     params.push(options.userId);
   }
+  if (options?.search && options.search.trim()) {
+    conditions.push("(u.email LIKE ? OR u.role LIKE ? OR s.ip_address LIKE ? OR s.browser LIKE ?)");
+    const like = `%${options.search.trim()}%`;
+    params.push(like, like, like, like);
+  }
   const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
   const offset = Math.max(0, Math.floor(options?.offset ?? 0));
@@ -1675,7 +1779,7 @@ export async function listSessionsAdmin(options?: {
     )
     .all(...params, limit, offset) as any[];
   const countRow = db
-    .prepare(`SELECT COUNT(*) AS count FROM sessions s ${whereSql}`)
+    .prepare(`SELECT COUNT(*) AS count FROM sessions s JOIN users u ON u.id = s.user_id ${whereSql}`)
     .get(...params) as { count: number };
 
   return {
@@ -1732,6 +1836,19 @@ export async function getAdminOverviewStats() {
   const aiCalls24h = (
     db.prepare("SELECT COUNT(*) AS count FROM ai_usage_logs WHERE created_at > ?").get(dayAgoIso) as { count: number }
   ).count;
+  const aiFailures24hRow = db
+    .prepare(
+      "SELECT COUNT(*) AS failedCalls, COALESCE(AVG(NULLIF(latency_ms, 0)), 0) AS avgLatency FROM ai_usage_logs WHERE created_at > ?"
+    )
+    .get(dayAgoIso) as { failedCalls: number; avgLatency: number };
+  const failedAiCalls24h = (
+    db
+      .prepare("SELECT COUNT(*) AS count FROM ai_usage_logs WHERE status = 'failure' AND created_at > ?")
+      .get(dayAgoIso) as { count: number }
+  ).count;
+  const avgInterviewScoreRow = db
+    .prepare("SELECT AVG(score) AS avgScore FROM interviews WHERE state = 'COMPLETED'")
+    .get() as { avgScore: number | null };
   const aiUsage7d = db
     .prepare(
       "SELECT COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ?"
@@ -1769,8 +1886,12 @@ export async function getAdminOverviewStats() {
     interviewsCount,
     activeInterviewsCount,
     completedInterviewsCount,
+    avgInterviewScore:
+      typeof avgInterviewScoreRow?.avgScore === "number" ? Math.round(avgInterviewScoreRow.avgScore) : null,
     resumesCount,
     aiCalls24h,
+    failedAiCalls24h,
+    avgAiLatencyMs24h: Math.round(aiFailures24hRow?.avgLatency || 0),
     aiCalls7d: aiUsage7d.calls,
     aiTokens7d: aiUsage7d.tokens,
     aiDailySeries: aiDailyRows,
@@ -1842,40 +1963,113 @@ export async function getAIUsageSummary(days = 7) {
 
   const totals = db
     .prepare(
-      "SELECT COUNT(*) AS totalCalls, COALESCE(SUM(estimated_tokens), 0) AS totalTokens FROM ai_usage_logs WHERE created_at > ?"
+      `SELECT COUNT(*) AS totalCalls,
+              SUM(CASE WHEN status = 'failure' THEN 1 ELSE 0 END) AS failedCalls,
+              COALESCE(SUM(estimated_tokens), 0) AS totalTokens,
+              COALESCE(SUM(input_tokens), 0) AS inputTokens,
+              COALESCE(SUM(output_tokens), 0) AS outputTokens,
+              COALESCE(AVG(NULLIF(latency_ms, 0)), 0) AS avgLatencyMs
+       FROM ai_usage_logs WHERE created_at > ?`
     )
-    .get(cutoffIso) as { totalCalls: number; totalTokens: number };
+    .get(cutoffIso) as {
+      totalCalls: number;
+      failedCalls: number | null;
+      totalTokens: number;
+      inputTokens: number;
+      outputTokens: number;
+      avgLatencyMs: number;
+    };
 
   const byAction = db
     .prepare(
-      "SELECT action, COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ? GROUP BY action ORDER BY calls DESC"
+      `SELECT action,
+              COUNT(*) AS calls,
+              SUM(CASE WHEN status = 'failure' THEN 1 ELSE 0 END) AS failedCalls,
+              COALESCE(SUM(estimated_tokens), 0) AS tokens,
+              COALESCE(AVG(NULLIF(latency_ms, 0)), 0) AS avgLatencyMs
+       FROM ai_usage_logs WHERE created_at > ? GROUP BY action ORDER BY calls DESC`
     )
-    .all(cutoffIso) as Array<{ action: string; calls: number; tokens: number }>;
+    .all(cutoffIso) as Array<{ action: string; calls: number; failedCalls: number | null; tokens: number; avgLatencyMs: number }>;
 
   const byModel = db
     .prepare(
-      "SELECT model, COUNT(*) AS calls, COALESCE(SUM(estimated_tokens), 0) AS tokens FROM ai_usage_logs WHERE created_at > ? GROUP BY model ORDER BY calls DESC"
+      `SELECT model,
+              COUNT(*) AS calls,
+              SUM(CASE WHEN status = 'failure' THEN 1 ELSE 0 END) AS failedCalls,
+              COALESCE(SUM(estimated_tokens), 0) AS tokens,
+              COALESCE(AVG(NULLIF(latency_ms, 0)), 0) AS avgLatencyMs
+       FROM ai_usage_logs WHERE created_at > ? GROUP BY model ORDER BY calls DESC`
     )
-    .all(cutoffIso) as Array<{ model: string; calls: number; tokens: number }>;
+    .all(cutoffIso) as Array<{ model: string; calls: number; failedCalls: number | null; tokens: number; avgLatencyMs: number }>;
+
+  const dailySeries = db
+    .prepare(
+      `SELECT substr(created_at, 1, 10) AS day,
+              COUNT(*) AS calls,
+              SUM(CASE WHEN status = 'failure' THEN 1 ELSE 0 END) AS failedCalls,
+              COALESCE(SUM(estimated_tokens), 0) AS tokens
+       FROM ai_usage_logs
+       WHERE created_at > ?
+       GROUP BY substr(created_at, 1, 10)
+       ORDER BY day ASC`
+    )
+    .all(cutoffIso) as Array<{ day: string; calls: number; failedCalls: number | null; tokens: number }>;
 
   const topUsers = db
     .prepare(
-      `SELECT l.user_id AS userId, u.email AS email, COUNT(*) AS calls, COALESCE(SUM(l.estimated_tokens), 0) AS tokens
+      `SELECT l.user_id AS userId,
+              u.email AS email,
+              COUNT(*) AS calls,
+              SUM(CASE WHEN l.status = 'failure' THEN 1 ELSE 0 END) AS failedCalls,
+              COALESCE(SUM(l.estimated_tokens), 0) AS tokens
        FROM ai_usage_logs l
        JOIN users u ON u.id = l.user_id
        WHERE l.created_at > ?
        GROUP BY l.user_id
        ORDER BY calls DESC LIMIT 10`
     )
-    .all(cutoffIso) as Array<{ userId: string; email: string; calls: number; tokens: number }>;
+    .all(cutoffIso) as Array<{ userId: string; email: string; calls: number; failedCalls: number | null; tokens: number }>;
+
+  const totalCalls = totals.totalCalls || 0;
+  const failedCalls = Number(totals.failedCalls || 0);
+  const errorRate = totalCalls > 0 ? Math.round((failedCalls / totalCalls) * 10000) / 100 : 0;
 
   return {
     windowDays: clampedDays,
-    totalCalls: totals.totalCalls,
+    totalCalls,
+    failedCalls,
+    errorRate,
+    avgLatencyMs: Math.round(totals.avgLatencyMs || 0),
     totalTokens: totals.totalTokens,
-    byAction,
-    byModel,
-    topUsers
+    inputTokens: totals.inputTokens,
+    outputTokens: totals.outputTokens,
+    byAction: byAction.map((a) => ({
+      action: a.action,
+      calls: a.calls,
+      failedCalls: Number(a.failedCalls || 0),
+      tokens: a.tokens,
+      avgLatencyMs: Math.round(a.avgLatencyMs || 0)
+    })),
+    byModel: byModel.map((m) => ({
+      model: m.model,
+      calls: m.calls,
+      failedCalls: Number(m.failedCalls || 0),
+      tokens: m.tokens,
+      avgLatencyMs: Math.round(m.avgLatencyMs || 0)
+    })),
+    dailySeries: dailySeries.map((d) => ({
+      day: d.day,
+      calls: d.calls,
+      failedCalls: Number(d.failedCalls || 0),
+      tokens: d.tokens
+    })),
+    topUsers: topUsers.map((u) => ({
+      userId: u.userId,
+      email: u.email,
+      calls: u.calls,
+      failedCalls: Number(u.failedCalls || 0),
+      tokens: u.tokens
+    }))
   };
 }
 
@@ -1915,20 +2109,32 @@ export async function listRagDocumentsAdmin(options?: { limit?: number; offset?:
   };
 }
 
-export async function listInterviewsMetadataAdmin(options?: { limit?: number; offset?: number; search?: string }) {
+export async function listInterviewsMetadataAdmin(options?: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  state?: string;
+}) {
   const db = getDatabase();
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
   const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const conditions: string[] = [];
   const params: SQLInputValue[] = [];
-  let whereSql = "";
-  if (options?.search) {
-    whereSql = "WHERE i.company LIKE ? OR i.role LIKE ? OR u.email LIKE ?";
+  if (options?.search && options.search.trim()) {
+    conditions.push("(i.company LIKE ? OR i.role LIKE ? OR u.email LIKE ?)");
     const like = `%${options.search.trim()}%`;
     params.push(like, like, like);
   }
+  if (options?.state && options.state.trim()) {
+    conditions.push("i.state = ?");
+    params.push(options.state.trim().toUpperCase());
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
   const rows = db
     .prepare(
-      `SELECT i.id, i.user_id, u.email AS user_email, i.company, i.role, i.difficulty, i.persona, i.state, i.score, i.time_taken, i.created_at
+      `SELECT i.id, i.user_id, u.email AS user_email, i.company, i.role, i.difficulty, i.persona,
+              i.state, i.score, i.time_taken, i.questions_json, i.answers_json, i.evaluation_json, i.created_at
        FROM interviews i
        JOIN users u ON u.id = i.user_id
        ${whereSql}
@@ -1941,38 +2147,99 @@ export async function listInterviewsMetadataAdmin(options?: { limit?: number; of
       .get(...params) as { count: number }
   ).count;
 
+  const summaryRow = db
+    .prepare(
+      `SELECT COUNT(*) AS totalCount,
+              SUM(CASE WHEN state = 'COMPLETED' THEN 1 ELSE 0 END) AS completedCount,
+              SUM(CASE WHEN state NOT IN ('COMPLETED', 'CANCELLED') THEN 1 ELSE 0 END) AS activeCount,
+              SUM(CASE WHEN state = 'CANCELLED' THEN 1 ELSE 0 END) AS cancelledCount,
+              SUM(CASE WHEN state = 'COMPLETED' AND (evaluation_json IS NULL OR evaluation_json = '{}' OR length(evaluation_json) < 10) THEN 1 ELSE 0 END) AS incompleteEvalCount,
+              AVG(CASE WHEN state = 'COMPLETED' THEN score ELSE NULL END) AS avgScore
+       FROM interviews`
+    )
+    .get() as {
+      totalCount: number;
+      completedCount: number | null;
+      activeCount: number | null;
+      cancelledCount: number | null;
+      incompleteEvalCount: number | null;
+      avgScore: number | null;
+    };
+
+  const totalCount = summaryRow.totalCount || 0;
+  const completedCount = Number(summaryRow.completedCount || 0);
+
   return {
-    interviews: rows.map((r) => ({
-      id: r.id,
-      userId: r.user_id,
-      userEmail: r.user_email,
-      company: r.company,
-      role: r.role,
-      difficulty: r.difficulty,
-      persona: r.persona,
-      state: r.state,
-      score: r.score,
-      timeTaken: r.time_taken,
-      createdAt: r.created_at
-    })),
-    total
+    interviews: rows.map((r) => {
+      const qs = parseJsonSafe<any[]>(r.questions_json, []);
+      const ans = parseJsonSafe<any[]>(r.answers_json, []);
+      const ev = parseJsonSafe<Record<string, any>>(r.evaluation_json, {});
+      const hasEvaluation = Boolean(ev && typeof ev.overallRating === "string" && ev.overallRating.length > 0);
+      const evaluationIssue =
+        r.state === "COMPLETED" && !hasEvaluation
+          ? "Missing evaluation payload"
+          : r.state === "COMPLETED" && ans.length === 0
+          ? "Completed with 0 recorded answers"
+          : undefined;
+      return {
+        id: r.id,
+        userId: r.user_id,
+        userEmail: r.user_email,
+        company: r.company,
+        role: r.role,
+        difficulty: r.difficulty,
+        persona: r.persona,
+        state: r.state,
+        score: r.score,
+        timeTaken: r.time_taken,
+        questionsCount: qs.length,
+        answersCount: ans.length,
+        hasEvaluation,
+        evaluationRating: ev?.overallRating || null,
+        evaluationIssue,
+        createdAt: r.created_at
+      };
+    }),
+    total,
+    summary: {
+      totalCount,
+      completedCount,
+      activeCount: Number(summaryRow.activeCount || 0),
+      cancelledCount: Number(summaryRow.cancelledCount || 0),
+      incompleteEvalCount: Number(summaryRow.incompleteEvalCount || 0),
+      completionRate: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0,
+      avgScore: typeof summaryRow.avgScore === "number" ? Math.round(summaryRow.avgScore) : null
+    }
   };
 }
 
-export async function listResumesMetadataAdmin(options?: { limit?: number; offset?: number; search?: string }) {
+export async function listResumesMetadataAdmin(options?: {
+  limit?: number;
+  offset?: number;
+  search?: string;
+  format?: string;
+}) {
   const db = getDatabase();
   const limit = Math.max(1, Math.min(200, Math.floor(options?.limit ?? 50)));
   const offset = Math.max(0, Math.floor(options?.offset ?? 0));
+  const conditions: string[] = [];
   const params: SQLInputValue[] = [];
-  let whereSql = "";
-  if (options?.search) {
-    whereSql = "WHERE r.resume_name LIKE ? OR r.target_role LIKE ? OR u.email LIKE ?";
+  if (options?.search && options.search.trim()) {
+    conditions.push("(r.resume_name LIKE ? OR r.target_role LIKE ? OR u.email LIKE ?)");
     const like = `%${options.search.trim()}%`;
     params.push(like, like, like);
   }
+  if (options?.format && options.format.trim()) {
+    conditions.push("r.original_format = ?");
+    params.push(options.format.trim().toLowerCase());
+  }
+  const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
   const rows = db
     .prepare(
-      `SELECT r.id, r.user_id, u.email AS user_email, r.resume_name, r.file_size, r.file_mime_type, r.ats_score, r.match_score, r.target_role, r.created_at
+      `SELECT r.id, r.user_id, u.email AS user_email, r.resume_name, r.file_size, r.file_mime_type,
+              r.original_format, r.original_storage_key, r.edited_storage_key, r.last_export_format, r.last_exported_at,
+              r.ats_score, r.match_score, r.target_role, length(COALESCE(r.parsed_content, '')) AS parsed_len, r.created_at
        FROM resumes r
        JOIN users u ON u.id = r.user_id
        ${whereSql}
@@ -1985,6 +2252,21 @@ export async function listResumesMetadataAdmin(options?: { limit?: number; offse
       .get(...params) as { count: number }
   ).count;
 
+  const summaryRow = db
+    .prepare(
+      `SELECT COUNT(*) AS totalCount,
+              AVG(ats_score) AS avgAtsScore,
+              SUM(CASE WHEN length(COALESCE(parsed_content, '')) < 50 THEN 1 ELSE 0 END) AS incompleteParseCount,
+              SUM(CASE WHEN edited_storage_key IS NOT NULL OR last_exported_at IS NOT NULL THEN 1 ELSE 0 END) AS editedOrExportedCount
+       FROM resumes`
+    )
+    .get() as {
+      totalCount: number;
+      avgAtsScore: number | null;
+      incompleteParseCount: number | null;
+      editedOrExportedCount: number | null;
+    };
+
   return {
     resumes: rows.map((r) => ({
       id: r.id,
@@ -1993,12 +2275,24 @@ export async function listResumesMetadataAdmin(options?: { limit?: number; offse
       resumeName: r.resume_name,
       fileSize: r.file_size,
       fileMimeType: r.file_mime_type,
+      originalFormat: r.original_format || null,
+      hasOriginalStorage: Boolean(r.original_storage_key),
+      hasEditedStorage: Boolean(r.edited_storage_key),
+      lastExportFormat: r.last_export_format || null,
+      lastExportedAt: r.last_exported_at || null,
+      parsingStatus: Number(r.parsed_len || 0) >= 50 ? "parsed" : "incomplete",
       atsScore: r.ats_score,
       matchScore: r.match_score ?? undefined,
       targetRole: r.target_role ?? undefined,
       createdAt: r.created_at
     })),
-    total
+    total,
+    summary: {
+      totalCount: summaryRow.totalCount || 0,
+      avgAtsScore: typeof summaryRow.avgAtsScore === "number" ? Math.round(summaryRow.avgAtsScore) : null,
+      incompleteParseCount: Number(summaryRow.incompleteParseCount || 0),
+      editedOrExportedCount: Number(summaryRow.editedOrExportedCount || 0)
+    }
   };
 }
 

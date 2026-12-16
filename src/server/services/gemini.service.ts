@@ -121,9 +121,9 @@ async function executeWithModelFallback<T>(
         err?.message?.includes("UNAVAILABLE") ||
         err?.message?.includes("NOT_FOUND");
 
-      if (isTransient && i < models.length - 1) {
+      if (isTransient && i < orderedModels.length - 1) {
         console.warn(
-          `[GEMINI RETRY] ${actionName} on '${model}' failed (${status || err?.message}). Switching to '${models[i + 1]}'...`
+          `[GEMINI RETRY] ${actionName} on '${model}' failed (${status || err?.message}). Switching to '${orderedModels[i + 1]}'...`
         );
         await new Promise((res) => setTimeout(res, 250 * (i + 1)));
         continue;

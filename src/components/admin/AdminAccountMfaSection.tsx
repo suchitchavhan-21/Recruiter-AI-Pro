@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ShieldCheck, KeyRound } from "lucide-react";
+import { SectionFetchState, SectionStateGate } from "./AdminShared";
 
 export interface MyAdminSecurityUI {
   userId: string;
@@ -15,6 +16,8 @@ export interface MyAdminSecurityUI {
 export function AdminAccountMfaSection({
   security,
   stepUpActive,
+  fetchState,
+  onRetry,
   onInitializeMfa,
   onConfirmMfa,
   onDisableMfa,
@@ -22,6 +25,8 @@ export function AdminAccountMfaSection({
 }: {
   security: MyAdminSecurityUI | null;
   stepUpActive: boolean;
+  fetchState?: SectionFetchState;
+  onRetry?: () => void;
   onInitializeMfa: () => Promise<{ secret: string; otpauthUri: string; recoveryCodes: string[] } | null>;
   onConfirmMfa: (code: string) => Promise<void>;
   onDisableMfa: (password: string, code: string) => Promise<void>;
@@ -38,9 +43,14 @@ export function AdminAccountMfaSection({
 
   if (!security) {
     return (
-      <div className="neural-glass-card rounded-2xl p-7 text-[13px] text-[#A6B4CB]">
-        Loading administrator security profile…
-      </div>
+      <SectionStateGate
+        state={fetchState}
+        hasData={false}
+        loadingLabel="Loading administrator security profile…"
+        onRetry={onRetry}
+      >
+        <></>
+      </SectionStateGate>
     );
   }
 

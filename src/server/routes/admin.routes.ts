@@ -7,6 +7,8 @@ import {
   adminStepUpHandler,
   adminOverviewHandler,
   adminListUsersHandler,
+  adminExportUsersHandler,
+  adminGetUserDetailHandler,
   adminToggleUserStatusHandler,
   adminResetUserPasswordHandler,
   adminDeleteUserHandler,
@@ -29,6 +31,8 @@ import {
   adminListRagHandler,
   adminIngestGlobalRagHandler,
   adminDeleteRagHandler,
+  adminTestRagRetrievalHandler,
+  adminReindexRagHandler,
   adminListInterviewsHandler,
   adminGetInterviewContentHandler,
   adminListResumesHandler,
@@ -49,7 +53,8 @@ import {
   updateSecurityConfigSchema,
   updateAiConfigSchema,
   updatePlatformSettingsSchema,
-  adminRagIngestSchema
+  adminRagIngestSchema,
+  adminRagTestRetrievalSchema
 } from "../controllers/admin.controller";
 import {
   requireAuth,
@@ -77,15 +82,24 @@ adminRouter.get("/activities", requirePermission("overview:read"), adminListActi
 
 // User management
 adminRouter.get("/users", requirePermission("users:read"), adminListUsersHandler);
+adminRouter.get(
+  "/users/export",
+  requirePermission("users:read", "audit:export"),
+  requireFreshAdminAuth,
+  adminExportUsersHandler
+);
+adminRouter.get("/users/:id", requirePermission("users:read"), adminGetUserDetailHandler);
 adminRouter.post(
   "/users/:id/status",
   requirePermission("users:suspend"),
+  requireFreshAdminAuth,
   validateBody(updateUserStatusSchema),
   adminToggleUserStatusHandler
 );
 adminRouter.post(
   "/users/:id/reset-password",
   requirePermission("users:reset_password"),
+  requireFreshAdminAuth,
   validateBody(adminForcePasswordResetSchema),
   adminResetUserPasswordHandler
 );
@@ -105,6 +119,7 @@ adminRouter.patch(
 adminRouter.post(
   "/users/:id/revoke-sessions",
   requirePermission("sessions:revoke"),
+  requireFreshAdminAuth,
   adminRevokeAllUserSessionsHandler
 );
 
@@ -134,7 +149,12 @@ adminRouter.delete(
 
 // Sessions & Security Centre
 adminRouter.get("/sessions", requirePermission("sessions:read"), adminListSessionsHandler);
-adminRouter.delete("/sessions/:id", requirePermission("sessions:revoke"), adminRevokeSessionHandler);
+adminRouter.delete(
+  "/sessions/:id",
+  requirePermission("sessions:revoke"),
+  requireFreshAdminAuth,
+  adminRevokeSessionHandler
+);
 adminRouter.get("/security", requirePermission("security:read"), adminGetSecurityHandler);
 adminRouter.patch(
   "/security",
@@ -158,17 +178,36 @@ adminRouter.get("/ai-usage", requirePermission("ai:read"), adminAiUsageHandler);
 adminRouter.patch(
   "/ai-config",
   requirePermission("ai:configure"),
+  requireFreshAdminAuth,
   validateBody(updateAiConfigSchema),
   adminUpdateAiConfigHandler
 );
 adminRouter.get("/rag", requirePermission("rag:read"), adminListRagHandler);
 adminRouter.post(
+  "/rag/test-retrieval",
+  requirePermission("rag:read"),
+  validateBody(adminRagTestRetrievalSchema),
+  adminTestRagRetrievalHandler
+);
+adminRouter.post(
+  "/rag/reindex",
+  requirePermission("rag:manage"),
+  requireFreshAdminAuth,
+  adminReindexRagHandler
+);
+adminRouter.post(
   "/rag/global",
   requirePermission("rag:manage"),
+  requireFreshAdminAuth,
   validateBody(adminRagIngestSchema),
   adminIngestGlobalRagHandler
 );
-adminRouter.delete("/rag/:id", requirePermission("rag:manage"), adminDeleteRagHandler);
+adminRouter.delete(
+  "/rag/:id",
+  requirePermission("rag:manage"),
+  requireFreshAdminAuth,
+  adminDeleteRagHandler
+);
 
 // Candidate Interviews & Resumes Metadata + Audited Content Access
 adminRouter.get("/interviews", requirePermission("candidates:metadata_read"), adminListInterviewsHandler);

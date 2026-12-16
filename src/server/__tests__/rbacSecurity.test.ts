@@ -426,7 +426,7 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${mfaSession.accessToken}`,
-        "X-Step-Up-Token": superStepUpToken
+        "X-Admin-Step-Up": superStepUpToken
       },
       body: JSON.stringify({
         permissions: [
@@ -557,5 +557,326 @@ describe("RBAC Multi-Role Security & Hardening Suite", () => {
       })
     });
     assert.equal(pwdWithMfa.status, 200);
+
+    // M. P0 Security: Step-up enforcement on PATCH /ai-config, RAG, user status & sessions + AI model allowlist + unheld permission guard
+    const { signAccessToken } = await import("../middleware/auth");
+    const staleAuthTime = Math.floor(Date.now() / 1000) - 25 * 60;
+    const superSessionRow = getDatabase()
+      .prepare("SELECT s.id AS sid, u.token_version FROM users u JOIN sessions s ON s.user_id = u.id WHERE u.email = 'super@example.com' AND s.is_active = 1 LIMIT 1")
+      .get() as { sid: string; token_version: number };
+    const staleSuperToken = signAccessToken({
+      userId: superLogin.body.user.id,
+      email: "super@example.com",
+      role: "super_admin",
+      sid: superSessionRow.sid,
+      tokenVersion: superSessionRow.token_version,
+      mfaVerified: true,
+      authTime: staleAuthTime
+    });
+
+    // Stale authTime without X-Admin-Step-Up must be rejected with 403 STEP_UP_REQUIRED
+    const aiConfigNoStepUp = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${staleSuperToken}` },
+      body: JSON.stringify({ default_ai_model: "gemini-4-hydrogen", reason: "Model upgrade test" })
+    });
+    assert.equal(aiConfigNoStepUp.status, 403);
+    assert.equal(((await aiConfigNoStepUp.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+    const ragNoStepUp = await fetch(`${baseUrl}/api/admin/rag/global`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${staleSuperToken}` },
+      body: JSON.stringify({ title: "Stale Check", content: "Content long enough for schema." })
+    });
+    assert.equal(ragNoStepUp.status, 403);
+    assert.equal(((await ragNoStepUp.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+    const statusNoStepUp = await fetch(`${baseUrl}/api/admin/users/${cand1.body.user.id}/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${staleSuperToken}` },
+      body: JSON.stringify({ status: "blocked" })
+    });
+    assert.equal(statusNoStepUp.status, 403);
+    assert.equal(((await statusNoStepUp.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+    // Fresh X-Admin-Step-Up succeeds, rejects unsupported model, and accepts allowlisted model
+    const freshStepUp2 = await fetch(`${baseUrl}/api/admin/me/step-up`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${staleSuperToken}` },
+      body: JSON.stringify({
+        password: "SuperPassword!2027",
+        mfaCode: generateTotpCode(mfaSetupJson.secret)
+      })
+    });
+    assert.equal(freshStepUp2.status, 200);
+    const stepUpToken2 = ((await freshStepUp2.json()) as any).stepUpToken as string;
+
+    const badModelRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${staleSuperToken}`,
+        "X-Admin-Step-Up": stepUpToken2
+      },
+      body: JSON.stringify({ default_ai_model: "arbitrary-invalid-model", reason: "Invalid model check" })
+    });
+    assert.equal(badModelRes.status, 400);
+    assert.equal(((await badModelRes.json()) as any).error.code, "UNSUPPORTED_AI_MODEL");
+
+    const goodModelRes = await fetch(`${baseUrl}/api/admin/ai-config`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${staleSuperToken}`,
+        "X-Admin-Step-Up": stepUpToken2
+      },
+      body: JSON.stringify({ ai_daily_user_limit: 120, default_ai_model: "gemini-4-hydrogen", reason: "Upgrade to Gemini 4 Hydrogen" })
+    });
+    assert.equal(goodModelRes.status, 200);
+    const aiUsageAfter = await (await fetch(`${baseUrl}/api/admin/ai-usage`, {
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    })).json() as any;
+    assert.equal(aiUsageAfter.config.default_ai_model, "gemini-4-hydrogen");
+    assert.ok(Array.isArray(aiUsageAfter.allowedModels) && aiUsageAfter.allowedModels.some((m: any) => m.id === "gemini-4-hydrogen"));
+
+    // Non-super-admin with delegated roles:assign CANNOT modify admin role permissions or grant unheld non-critical permissions
+    const unheldPermRes = await fetch(`${baseUrl}/api/admin/roles/support_admin/permissions`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({
+        permissions: ["admin:access", "overview:read", "audit:read"],
+        reason: "Attempting to grant unheld audit:read"
+      })
+    });
+    assert.equal(unheldPermRes.status, 403);
+    assert.equal(((await unheldPermRes.json()) as any).error.code, "HIERARCHY_VIOLATION");
+
+    const { canActorGrantPermission } = await import("../security/rbac");
+    assert.equal(canActorGrantPermission("platform_admin", ["admin:access", "overview:read"], "audit:read"), false);
+    assert.equal(canActorGrantPermission("platform_admin", ["admin:access", "overview:read"], "users:delete"), false);
+    assert.equal(canActorGrantPermission("platform_admin", ["admin:access", "overview:read"], "overview:read"), true);
+    assert.equal(canActorGrantPermission("super_admin", [], "audit:read"), true);
+
+    // Non-super-admin with delegated admin:invite CANNOT invite existing security_auditor into lower role
+    const inviteExistingAdminRes = await fetch(`${baseUrl}/api/admin/invitations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${refreshedPlatform.body.accessToken}` },
+      body: JSON.stringify({
+        email: "auditor@example.com",
+        targetRole: "support_admin",
+        reason: "Attempt overwrite higher-rank auditor"
+      })
+    });
+    assert.equal(inviteExistingAdminRes.status, 403);
+    assert.equal(((await inviteExistingAdminRes.json()) as any).error.code, "ESCALATION_BLOCKED");
+
+    // Cross-user private RAG isolation in Node SQLite
+    const candA = await registerVerifiedCandidate("rag-a@example.com", "+15557008801");
+    const candB = await registerVerifiedCandidate("rag-b@example.com", "+15557008802");
+    const ingestPrivateRes = await fetch(`${baseUrl}/api/rag/ingest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${candA.body.accessToken}` },
+      body: JSON.stringify({
+        title: "Candidate A Private Notes",
+        content: "Confidential secret token ALPHA-998877 architecture notes for Candidate A only."
+      })
+    });
+    assert.equal(ingestPrivateRes.status, 201);
+    const ingestPrivateJson = (await ingestPrivateRes.json()) as any;
+    const candBDocs = await (await fetch(`${baseUrl}/api/rag/documents`, {
+      headers: { Authorization: `Bearer ${candB.body.accessToken}` }
+    })).json() as any;
+    assert.ok(!candBDocs.documents.some((d: any) => d.document_id === ingestPrivateJson.document_id));
+    const candBSearch = await (await fetch(`${baseUrl}/api/rag/search`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${candB.body.accessToken}` },
+      body: JSON.stringify({ query: "ALPHA-998877 Confidential secret" })
+    })).json() as any;
+    assert.ok(!candBSearch.results.some((r: any) => r.document_id === ingestPrivateJson.document_id));
+    const candBDelete = await fetch(`${baseUrl}/api/rag/documents/${ingestPrivateJson.document_id}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${candB.body.accessToken}` }
+    });
+    assert.equal(candBDelete.status, 403);
+
+    // N. New Admin Panel Endpoints & Operational Telemetry Verification
+    const detailRes = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(candA.body.user.id)}`, {
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    });
+    assert.equal(detailRes.status, 200);
+    const detailJson = (await detailRes.json()) as any;
+    assert.equal(detailJson.user.id, candA.body.user.id);
+    assert.ok(detailJson.stats && typeof detailJson.stats.interviewsTotal === "number");
+    assert.equal("passwordHash" in detailJson.user, false);
+    assert.equal("resumeText" in detailJson, false);
+
+    const detailMissing = await fetch(`${baseUrl}/api/admin/users/nonexistent-user-id`, {
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    });
+    assert.equal(detailMissing.status, 404);
+
+    const detailForbidden = await fetch(`${baseUrl}/api/admin/users/${encodeURIComponent(candA.body.user.id)}`, {
+      headers: { Authorization: `Bearer ${candB.body.accessToken}` }
+    });
+    assert.equal(detailForbidden.status, 403);
+
+    const globalIngestRes = await fetch(`${baseUrl}/api/admin/rag/global`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${staleSuperToken}`,
+        "X-Admin-Step-Up": stepUpToken2
+      },
+      body: JSON.stringify({
+        title: "Idempotent Ledger Design Standard",
+        content: "Always enforce deterministic idempotency keys on financial ledger settlement retries.",
+        category: "architecture"
+      })
+    });
+    assert.equal(globalIngestRes.status, 201);
+
+    const retrievalRes = await fetch(`${baseUrl}/api/admin/rag/test-retrieval`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${staleSuperToken}`
+      },
+      body: JSON.stringify({ query: "idempotency keys ledger", topK: 5 })
+    });
+    assert.equal(retrievalRes.status, 200);
+    const retrievalJson = (await retrievalRes.json()) as any;
+    assert.equal(retrievalJson.semanticVectorUsed, false);
+    assert.equal(retrievalJson.engine, "sqlite-lexical-fallback");
+    assert.ok(Array.isArray(retrievalJson.results) && retrievalJson.results.length >= 1);
+
+    const retrievalNoAuth = await fetch(`${baseUrl}/api/admin/rag/test-retrieval`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${candA.body.accessToken}` },
+      body: JSON.stringify({ query: "idempotency" })
+    });
+    assert.equal(retrievalNoAuth.status, 403);
+
+    const reindexNoStepUp = await fetch(`${baseUrl}/api/admin/rag/reindex`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    });
+    assert.equal(reindexNoStepUp.status, 403);
+    assert.equal(((await reindexNoStepUp.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+    const reindexOffline = await fetch(`${baseUrl}/api/admin/rag/reindex`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${staleSuperToken}`, "X-Admin-Step-Up": stepUpToken2 }
+    });
+    assert.equal(reindexOffline.status, 503);
+    assert.equal(((await reindexOffline.json()) as any).error.code, "PYTHON_RAG_OFFLINE");
+
+    const sysHealthRes = await fetch(`${baseUrl}/api/admin/system-health`, {
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    });
+    assert.equal(sysHealthRes.status, 200);
+    const sysHealthJson = (await sysHealthRes.json()) as any;
+    assert.equal(typeof sysHealthJson.health.apiMetrics.totalApiRequests, "number");
+    assert.ok(typeof sysHealthJson.health.persistenceAdvisory === "string" && sysHealthJson.health.persistenceAdvisory.length > 10);
+    assert.ok(sysHealthJson.health.resumeStorage);
+
+    const overviewRes = await fetch(`${baseUrl}/api/admin/overview`, {
+      headers: { Authorization: `Bearer ${staleSuperToken}` }
+    });
+    assert.equal(overviewRes.status, 200);
+    const overviewJson = (await overviewRes.json()) as any;
+    assert.equal(typeof overviewJson.platformHealth.databaseOk, "boolean");
+    assert.equal(typeof overviewJson.platformHealth.geminiConfigured, "boolean");
+
+    const exportFilteredRes = await fetch(
+      `${baseUrl}/api/admin/audit-logs/export?format=json&result=DENIED&action=AUTHZ_DENIED`,
+      { headers: { Authorization: `Bearer ${staleSuperToken}`, "X-Admin-Step-Up": stepUpToken2 } }
+    );
+    assert.equal(exportFilteredRes.status, 200);
+    const exportFilteredJson = (await exportFilteredRes.json()) as any;
+    assert.ok(Array.isArray(exportFilteredJson.logs) && exportFilteredJson.logs.length >= 1);
+    assert.ok(exportFilteredJson.logs.every((l: any) => l.result === "DENIED" && l.action === "AUTHZ_DENIED"));
+
+    // O. External Audit Log Sink Hook & PII-Gated User CSV Export
+    const { setAuditLogSinkForTesting, sanitizeAuditEventForExternalSink } = await import("../services/auditSink.service");
+    const redactedSample = sanitizeAuditEventForExternalSink({
+      id: "e1",
+      timestamp: new Date().toISOString(),
+      actorId: "u1",
+      actorEmail: "a@example.com",
+      actorRole: "super_admin",
+      action: "TEST_REDACTION",
+      targetType: "system",
+      result: "SUCCESS",
+      requestId: "req-1",
+      ipAddress: "127.0.0.1",
+      details: "Redaction check",
+      metadata: { password: "secret", recoveryCodes: ["abc"], safeKey: "visible" }
+    });
+    assert.equal(redactedSample.metadata?.password, "[REDACTED]");
+    assert.equal(redactedSample.metadata?.recoveryCodes, "[REDACTED]");
+    assert.equal(redactedSample.metadata?.safeKey, "visible");
+
+    const capturedSinkEvents: any[] = [];
+    setAuditLogSinkForTesting(async (evt) => {
+      capturedSinkEvents.push(evt);
+    });
+    try {
+      // support_admin lacks audit:export -> 403
+      const supportExportRes = await fetch(`${baseUrl}/api/admin/users/export`, {
+        headers: { Authorization: `Bearer ${support.accessToken}` }
+      });
+      assert.equal(supportExportRes.status, 403);
+
+      // Fresh auditor login (users:read + audit:export, NO users:pii_read)
+      const freshAuditor = await loginAccount("auditor@example.com", "AuditorPass!2026");
+      assert.equal(freshAuditor.status, 200);
+
+      // Auditor masked CSV export -> 200 with masked phones
+      const maskedExportRes = await fetch(`${baseUrl}/api/admin/users/export?includePii=false`, {
+        headers: { Authorization: `Bearer ${freshAuditor.body.accessToken}` }
+      });
+      assert.equal(maskedExportRes.status, 200);
+      const maskedCsv = await maskedExportRes.text();
+      assert.ok(maskedCsv.includes("rag-a@example.com"));
+      assert.equal(maskedCsv.includes("+15557008801"), false);
+      assert.ok(maskedCsv.includes("****8801") || maskedCsv.includes("8801"));
+
+      // Auditor requesting unmasked PII without users:pii_read -> 403 AUTHZ_DENIED
+      const auditorPiiDenied = await fetch(`${baseUrl}/api/admin/users/export?includePii=true`, {
+        headers: { Authorization: `Bearer ${freshAuditor.body.accessToken}` }
+      });
+      assert.equal(auditorPiiDenied.status, 403);
+      assert.equal(((await auditorPiiDenied.json()) as any).error.code, "INSUFFICIENT_PERMISSIONS");
+
+      // super_admin exporting unmasked PII requires fresh step-up when stale -> 403 -> 200 with X-Admin-Step-Up
+      const staleExportPii = await fetch(`${baseUrl}/api/admin/users/export?includePii=true`, {
+        headers: { Authorization: `Bearer ${staleSuperToken}` }
+      });
+      assert.equal(staleExportPii.status, 403);
+      assert.equal(((await staleExportPii.json()) as any).error.code, "STEP_UP_REQUIRED");
+
+      const fullPiiExport = await fetch(`${baseUrl}/api/admin/users/export?includePii=true&reason=Verified%20compliance`, {
+        headers: {
+          Authorization: `Bearer ${staleSuperToken}`,
+          "X-Admin-Step-Up": stepUpToken2
+        }
+      });
+      assert.equal(fullPiiExport.status, 200);
+      const fullCsv = await fullPiiExport.text();
+      assert.ok(fullCsv.includes("+15557008801"));
+
+      assert.ok(capturedSinkEvents.some((e) => e.action === "ADMIN_USERS_EXPORTED"));
+      assert.ok(capturedSinkEvents.some((e) => e.action === "AUTHZ_DENIED" && e.targetType === "user_export"));
+
+      const healthSinkCheck = await (
+        await fetch(`${baseUrl}/api/admin/system-health`, {
+          headers: { Authorization: `Bearer ${staleSuperToken}` }
+        })
+      ).json() as any;
+      assert.equal(healthSinkCheck.health.auditSink.testHookActive, true);
+      assert.ok(healthSinkCheck.health.auditSink.forwardedCount >= 2);
+    } finally {
+      setAuditLogSinkForTesting(null);
+    }
   });
 });

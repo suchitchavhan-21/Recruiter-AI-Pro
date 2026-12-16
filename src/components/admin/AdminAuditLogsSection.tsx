@@ -2,7 +2,7 @@ import React from "react";
 import { ScrollText, Download } from "lucide-react";
 import { UserProfile } from "../../types";
 import { formatDisplayDateTime } from "../../lib/dateUtils";
-import { hasAdminPermission, NeuralDataTable, TableColumn } from "./AdminShared";
+import { hasAdminPermission, NeuralDataTable, SectionFetchState, TableColumn } from "./AdminShared";
 
 export interface AdminAuditLogRowUI {
   id: string;
@@ -24,21 +24,33 @@ export function AdminAuditLogsSection({
   currentUser,
   logs,
   total,
-  loading,
+  page,
+  pageSize,
+  fetchState,
   search,
   resultFilter,
+  actionFilter,
+  onPageChange,
+  onRetry,
   onSearchChange,
   onResultFilterChange,
+  onActionFilterChange,
   onExport
 }: {
   currentUser: UserProfile;
   logs: AdminAuditLogRowUI[];
   total: number;
-  loading?: boolean;
+  page: number;
+  pageSize: number;
+  fetchState?: SectionFetchState;
   search: string;
   resultFilter: string;
+  actionFilter: string;
+  onPageChange: (nextPage: number) => void;
+  onRetry?: () => void;
   onSearchChange: (v: string) => void;
   onResultFilterChange: (v: string) => void;
+  onActionFilterChange: (v: string) => void;
   onExport: (format: "csv" | "json") => Promise<void>;
 }) {
   const canExport = hasAdminPermission(currentUser, "audit:export");
@@ -125,29 +137,45 @@ export function AdminAuditLogsSection({
 
   return (
     <NeuralDataTable
-      title="Immutable Administrator Audit Logs"
-      subtitle="Append-only security & governance trail protected by SQLite UPDATE/DELETE abort triggers"
+      title="Administrator Audit Logs"
+      subtitle="Append-only security & governance trail (enforced by API + SQLite UPDATE/DELETE triggers; host/DB-file access requires OS controls)"
       icon={ScrollText}
       rows={logs}
       columns={columns}
       rowKey={(l) => l.id}
-      totalOverride={total > logs.length ? total : undefined}
-      loading={loading}
+      pageSize={pageSize}
+      totalOverride={total}
+      pageOverride={page}
+      onPageChange={onPageChange}
+      loading={fetchState?.loading}
+      error={fetchState?.error}
+      errorKind={fetchState?.errorKind}
+      onRetry={onRetry}
       searchValue={search}
       onSearchChange={onSearchChange}
       searchPlaceholder="Filter actor, action, target..."
       filterSlot={
-        <select
-          aria-label="Filter audit result"
-          value={resultFilter}
-          onChange={(e) => onResultFilterChange(e.target.value)}
-          className="h-10 px-3 rounded-xl neural-input text-[13px]"
-        >
-          <option value="">All Results</option>
-          <option value="SUCCESS">SUCCESS</option>
-          <option value="DENIED">DENIED</option>
-          <option value="FAILURE">FAILURE</option>
-        </select>
+        <>
+          <input
+            type="text"
+            aria-label="Filter by exact action"
+            value={actionFilter}
+            onChange={(e) => onActionFilterChange(e.target.value)}
+            placeholder="Exact action (e.g. AUTHZ_DENIED)"
+            className="h-10 px-3 rounded-xl neural-input text-xs font-mono min-w-[190px]"
+          />
+          <select
+            aria-label="Filter audit result"
+            value={resultFilter}
+            onChange={(e) => onResultFilterChange(e.target.value)}
+            className="h-10 px-3 rounded-xl neural-input text-[13px]"
+          >
+            <option value="">All Results</option>
+            <option value="SUCCESS">SUCCESS</option>
+            <option value="DENIED">DENIED</option>
+            <option value="FAILURE">FAILURE</option>
+          </select>
+        </>
       }
       headerActions={
         canExport ? (

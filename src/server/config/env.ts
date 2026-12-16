@@ -101,6 +101,11 @@ export const ENV = {
   REQUIRE_ADMIN_MFA: process.env.REQUIRE_ADMIN_MFA === "true",
   ALLOW_ADMIN_DB_RESET: process.env.ALLOW_ADMIN_DB_RESET === "true",
 
+  // External Append-Only Audit Log Sink (Cloud Logging stdout JSON & optional webhook forwarder)
+  AUDIT_LOG_STDOUT_JSON: process.env.AUDIT_LOG_STDOUT_JSON === "true",
+  AUDIT_LOG_SINK_URL: (process.env.AUDIT_LOG_SINK_URL || "").trim(),
+  AUDIT_LOG_SINK_TOKEN: (process.env.AUDIT_LOG_SINK_TOKEN || "").trim(),
+
   // Email Provider Configuration (Google Gmail HTTP API / Resend HTTP API primary; Gmail/SMTP adapter supported)
   EMAIL_PROVIDER: (
     process.env.EMAIL_PROVIDER ||

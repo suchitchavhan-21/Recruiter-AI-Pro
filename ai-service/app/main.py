@@ -135,7 +135,8 @@ def ingest_document(req: DocumentIngestRequest, pipeline: RAGPipeline = Depends(
             content=req.content,
             metadata=metadata_dict,
             chunk_size=req.chunk_size,
-            chunk_overlap=req.chunk_overlap
+            chunk_overlap=req.chunk_overlap,
+            document_id=req.document_id
         )
         if not res.success:
             raise HTTPException(status_code=400, detail=res.message)
@@ -260,23 +261,25 @@ def upload_document_file(
 @app.get("/api/v1/documents", tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
 def list_documents(
     owner_id: Optional[str] = Query(default=None),
+    include_private: bool = Query(default=False),
     pipeline: RAGPipeline = Depends(get_rag_pipeline)
 ):
     """Lists knowledge base documents visible to the caller."""
     return {
         "success": True,
-        "documents": pipeline.vector_store.list_documents(owner_id=owner_id)
+        "documents": pipeline.vector_store.list_documents(owner_id=owner_id, include_private=include_private)
     }
 
 @app.delete("/api/v1/documents/{document_id}", tags=["Documents"], dependencies=[Depends(verify_internal_service_key)])
 def delete_document(
     document_id: str,
     owner_id: Optional[str] = Query(default=None),
+    admin_override: bool = Query(default=False),
     pipeline: RAGPipeline = Depends(get_rag_pipeline)
 ):
     """Deletes an owned document and its chunks from the vector database."""
     try:
-        deleted = pipeline.vector_store.delete_document(document_id, owner_id=owner_id)
+        deleted = pipeline.vector_store.delete_document(document_id, owner_id=owner_id, admin_override=admin_override)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     if not deleted:
@@ -285,6 +288,14 @@ def delete_document(
         "success": True,
         "message": f"Document '{document_id}' successfully removed from vector index."
     }
+
+@app.post("/api/v1/rag/reindex", tags=["RAG"], dependencies=[Depends(verify_internal_service_key)])
+def reindex_rag_corpus(pipeline: RAGPipeline = Depends(get_rag_pipeline)):
+    """Rebuilds vector embeddings and FAISS index across all stored chunks."""
+    try:
+        return pipeline.reindex_all()
+    except EmbeddingServiceError as e:
+        raise HTTPException(status_code=503, detail="Embedding service unavailable." if _is_prod else str(e))
 
 # ----------------------------------------------------
 # 3. RETRIEVAL & SEARCH ENDPOINT
